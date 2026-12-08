@@ -514,7 +514,7 @@ describe("OpenGame Stage 1 — Game Studio Market, Guest Zero-Error & Independen
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (input.toString() === gameCatalogPath) {
+        if (input.toString().split("?")[0] === gameCatalogPath) {
           return Response.json({
             games: [{ ...sampleOfficialTemplate, bundleUrl: null }],
             playOrigin: "https://play.example.test",
@@ -554,7 +554,7 @@ describe("OpenGame Stage 1 — Game Studio Market, Guest Zero-Error & Independen
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === "string" ? input : input.toString();
         calls.push({ url, method: init?.method ?? "GET" });
-        if (url === gameCatalogPath) {
+        if (url.split("?")[0] === gameCatalogPath) {
           return Response.json({
             games: [sampleOfficialTemplate],
             playOrigin: "https://play.example.test",
@@ -1404,7 +1404,7 @@ describe("OpenGame Stage 1 — Analytics Schema & Domain Hygiene", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        if (input.endsWith(gameCatalogPath)) {
+        if (input.split("?")[0].endsWith(gameCatalogPath)) {
           return Response.json({ games: [sameOriginTemplate], playOrigin: null });
         }
         if (input.includes(gameTemplatePath("missing-template") + "/play/")) {

@@ -50,6 +50,9 @@ const rawConfigSchema = z.object({
     z.enum(["dev", "prod"]).optional(),
   ),
   PRISM_PUBLIC_ORIGIN: optionalUrl,
+  PRISM_GAME_CATALOG_ENABLED: booleanEnv.default(false),
+  PRISM_INTERNAL_ORIGIN: optionalUrl,
+  PRISM_GAME_CACHE_DIR: optionalNonEmptyString,
   CATALOG_FILMSTRIP_AUTO_BAKE: booleanEnv.default(true),
   PREVIEW_TOKEN_TTL_SEC: z.coerce.number().int().positive().default(900),
   PORT: z.coerce.number().int().min(1).max(65535).default(4173),
@@ -235,6 +238,28 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     } catch (error) {
       throw new Error(
         `INVALID_CONFIG (GAME_PLAY_PUBLIC_ORIGIN): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  if (config.PRISM_GAME_CATALOG_ENABLED && !config.PRISM_CONTENT_ENV) {
+    throw new Error(
+      'INVALID_CONFIG (PRISM_GAME_CATALOG_ENABLED): PRISM_CONTENT_ENV must be set to "dev" or "prod" when PRISM_GAME_CATALOG_ENABLED=true.',
+    );
+  }
+
+  if (config.PRISM_INTERNAL_ORIGIN) {
+    const parsed = new URL(config.PRISM_INTERNAL_ORIGIN);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      throw new Error(
+        "INVALID_CONFIG (PRISM_INTERNAL_ORIGIN): must be a clean HTTPS origin without credentials, path, query, or hash.",
       );
     }
   }

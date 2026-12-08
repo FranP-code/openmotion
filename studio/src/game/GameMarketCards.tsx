@@ -138,16 +138,32 @@ export function GameTile({
  * - Social reactions, favorites, trailer generation, and comments stay hidden in Stage 1 (`!cloudHostedGames`)
  *   to prevent 501/401 errors while remaining 1-flag ready for Stage 2.
  */
-export function interleavePortrait(list: GameCardWithMeta[]) {
-  const portrait = list.filter((game) => game.orientation === "portrait"),
-    others = list.filter((game) => game.orientation !== "portrait");
-  if (!portrait.length || !others.length) return list;
-  const mixed: GameCardWithMeta[] = [];
-  others.forEach((game, index) => {
-    mixed.push(game);
-    if (index % 2 === 1 && portrait.length) mixed.push(portrait.shift()!);
-  });
-  return [...mixed, ...portrait];
+export function GameLoadMore({
+  sentinel,
+  pending,
+  failed,
+  onLoad,
+}: {
+  sentinel: React.RefObject<HTMLDivElement | null>;
+  pending: boolean;
+  failed: boolean;
+  onLoad: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="om-game-load-more">
+      <div ref={sentinel} className="om-game-load-more-sentinel" aria-hidden="true" />
+      <Button
+        type="button"
+        variant="ghost"
+        className="om-button om-game-load-more-btn"
+        disabled={pending}
+        onClick={onLoad}
+      >
+        {pending ? t("Loading more…") : failed ? t("Retry") : t("Load more")}
+      </Button>
+    </div>
+  );
 }
 
 const masonryGap = 12,

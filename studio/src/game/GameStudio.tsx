@@ -11,6 +11,7 @@ import {
   type GameSetting,
   type GameStyle,
 } from "../../../shared/game-contract";
+import { interleavePortrait } from "../../../shared/game-gallery";
 import { StudioToastViewport } from "../components/StudioToastViewport";
 import { useToast } from "../hooks/useToast";
 import { useI18n, useRouteDocumentTitle } from "@/shell/i18n";
@@ -32,7 +33,7 @@ import {
   popularGameSearchTopics,
   searchGamesWithFallback,
 } from "./gameSearch";
-import { GameMasonry, GameSidebar, GameTile, interleavePortrait } from "./GameMarketCards";
+import { GameLoadMore, GameMasonry, GameSidebar, GameTile } from "./GameMarketCards";
 import { GameProject } from "./GameProject";
 import { pending, useGameTitle } from "./gameDisplay";
 import {
@@ -54,6 +55,8 @@ import {
   reportGameSearchResult,
   reportOpenGameMcpGuideClick,
 } from "./gameTracking";
+import { useGameDockScroll } from "./useGameDockScroll";
+import { usePagedGameMarket } from "./usePagedGameMarket";
 import { FableCollectionSpotlight } from "./FableShowcasePrimitives";
 import { FABLE_5_2_HUB_ID } from "../motion/modelHubMeta";
 import "./gameStudio.css";
@@ -146,13 +149,11 @@ export function GameStudio({
     consumeRequestedGameRef.current?.();
   }, [requestedGameId]);
 
-  const [scrolledUp, setScrolledUp] = useState(false);
-  const [heroVisible, setHeroVisible] = useState(true);
   const hero = useRef<HTMLElement>(null);
   const [focused, setFocused] = useState(false);
-  const [toggled, setToggled] = useState<boolean | null>(null);
   const root = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
+  const { scrolledUp, heroVisible, toggled, setToggled } = useGameDockScroll(root, hero);
   const notify = (message: string, tone: "info" | "error") => toast.showToast(message, tone);
 
   const statuses = useRef(new Map<string, GameCard["status"]>());
@@ -164,8 +165,7 @@ export function GameStudio({
     gameApi
       .catalog()
       .then((catalog) => {
-        if (requireIsolatedPlay) setCatalogPlayOrigin(isolatedGamePlayOrigin(catalog.playOrigin));
-        else if (catalog.playOrigin !== undefined) setCatalogPlayOrigin(catalog.playOrigin);
+        acceptCatalogPlayOrigin(catalog.playOrigin);
         if (cloudHostedGames && loaded.current) {
           const fresh = catalog.games.find(
             (game) => game.source === "mine" && pending(game) && !statuses.current.has(game.id),
@@ -219,8 +219,40 @@ export function GameStudio({
   );
 
   useEffect(() => {
+    if (!cloudHostedGames) return;
     void load();
   }, [cloudHostedGames, playOriginAttempt]);
+
+  const acceptCatalogPlayOrigin = (origin: string | null | undefined) => {
+    if (requireIsolatedPlay) setCatalogPlayOrigin(isolatedGamePlayOrigin(origin));
+    else if (origin !== undefined) setCatalogPlayOrigin(origin);
+  };
+  const marketCategory = category === "mine" && !cloudHostedGames ? "all" : category;
+  const market = usePagedGameMarket({
+    enabled: !cloudHostedGames,
+    category: marketCategory,
+    tag,
+    query,
+    sort,
+    locale,
+    t,
+    games,
+    openId,
+    scrollRoot: root,
+    onPlayOrigin: acceptCatalogPlayOrigin,
+  });
+  const { gallery } = market;
+  useEffect(() => {
+    if (cloudHostedGames || !gallery.settled) return;
+    if (!gallery.initialFailed) acceptCatalogPlayOrigin(gallery.playOrigin);
+    else if (requireIsolatedPlay) setCatalogPlayOrigin((current) => current ?? null);
+  }, [
+    cloudHostedGames,
+    gallery.settled,
+    gallery.initialFailed,
+    gallery.playOrigin,
+    playOriginAttempt,
+  ]);
 
   useEffect(() => {
     if (!readGamePlayOrigin) return;
@@ -246,45 +278,6 @@ export function GameStudio({
       document.removeEventListener("visibilitychange", tick);
     };
   }, [cloudHostedGames, deferred]);
-
-  useEffect(() => {
-    const scroller = root.current;
-    if (!scroller) return;
-    let last = scroller.scrollTop,
-      settledAt = 0;
-    const onScroll = () => {
-      const top = scroller.scrollTop;
-      if (performance.now() - settledAt < 250) {
-        last = top;
-        return;
-      }
-      if (top < last - 24) {
-        setScrolledUp(true);
-        settledAt = performance.now();
-      } else if (top > last + 24) {
-        setScrolledUp(false);
-        settledAt = performance.now();
-      } else return;
-      if (Math.abs(top - last) > 6) setToggled(null);
-      last = top;
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setHeroVisible(entry.isIntersecting);
-        if (entry.isIntersecting) {
-          setScrolledUp(false);
-          setToggled(null);
-        }
-      },
-      { root: scroller, threshold: 0.15 },
-    );
-    if (hero.current) observer.observe(hero.current);
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-    };
-  }, []);
 
   const update = (card: GameCardWithMeta) =>
     setGames((list) => list.map((game) => (game.id === card.id ? card : game)));
@@ -370,10 +363,12 @@ export function GameStudio({
           structuredBrief: communityBriefFor(game),
         });
       } else {
+        const resolved = await market.resolveForRemix(game, (id) => openRef.current === id);
+        if (!canRemixGame(resolved)) return;
         setLaunchModal({
           kind: "official-remix",
-          game,
-          isTopEarning: isTopEarningGame(game),
+          game: resolved,
+          isTopEarning: isTopEarningGame(resolved),
         });
       }
       return;
@@ -410,11 +405,11 @@ export function GameStudio({
   };
 
   const all = useMemo(() => {
-    const officialAndMine = games.filter((game) => game.source !== "community");
+    const officialAndMine = market.sourceGames.filter((game) => game.source !== "community");
     return [...officialAndMine, ...communityGames];
-  }, [games]);
+  }, [market.sourceGames]);
 
-  const opened = openId ? (all.find((game) => game.id === openId) ?? null) : null;
+  const opened = market.openedFrom(all);
   const openedTitle = opened ? (opened.i18n?.[locale]?.title ?? opened.title) : null;
   useRouteDocumentTitle(
     openedTitle
@@ -436,8 +431,8 @@ export function GameStudio({
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [games],
   );
-  const marketCategory = category === "mine" && !cloudHostedGames ? "all" : category;
   const searchOutcome = useMemo(() => {
+    if (market.searchOutcome) return market.searchOutcome;
     const scoped =
       marketCategory === "mine"
         ? mine
@@ -466,7 +461,7 @@ export function GameStudio({
               ? result.matches
               : interleavePortrait(result.matches);
     return { ...result, matches };
-  }, [taggedPublished, mine, marketCategory, query, sort, t, locale]);
+  }, [market.searchOutcome, taggedPublished, mine, marketCategory, query, sort, t, locale]);
 
   const lastReportedSearch = useRef<string>("");
   const visibleCountRef = useRef<number>(searchOutcome.matches.length);
@@ -641,8 +636,18 @@ export function GameStudio({
                 onQueryChange={setQuery}
                 sort={sort}
                 onSortChange={setSort}
+                categoryCounts={market.categoryCounts}
+                availableTagsOverride={market.availableTags}
+                hasRandomTarget={
+                  market.pagedMode
+                    ? (market.categoryCounts?.all ?? 0) > 0
+                    : taggedPublished.length > 0
+                }
                 onRandom={() => {
-                  const game = taggedPublished[Math.floor(Math.random() * taggedPublished.length)];
+                  const pool = market.pagedMode
+                    ? [...gallery.page.games, ...market.communityTagged]
+                    : taggedPublished;
+                  const game = pool[Math.floor(Math.random() * pool.length)];
                   if (game) open(game);
                 }}
                 scrollRoot={root}
@@ -666,14 +671,24 @@ export function GameStudio({
               )}
               {marketCategory === "leaderboard" ? (
                 <GameLeaderboards
-                  games={published}
+                  games={market.leaderboardGames ?? published}
                   getTitle={(game) => gameTitle(game as GameCardWithMeta)}
                   onOpen={(game) => open(game as GameCardWithMeta)}
                   onRemix={(game) => void remix(game as GameCardWithMeta)}
                   onCreateFromTrend={createFromTrend}
                 />
               ) : searchOutcome.matches.length > 0 ? (
-                <GameMasonry games={searchOutcome.matches} render={renderMarketTile} />
+                <>
+                  <GameMasonry games={searchOutcome.matches} render={renderMarketTile} />
+                  {market.hasMorePages && (
+                    <GameLoadMore
+                      sentinel={market.loadMoreSentinel}
+                      pending={gallery.pending}
+                      failed={gallery.error}
+                      onLoad={() => void gallery.fetchPage()}
+                    />
+                  )}
+                </>
               ) : query.trim() ? (
                 <div
                   className="om-game-search-recovery"

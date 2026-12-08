@@ -74,6 +74,36 @@ spec:
                   name: openmotion-config
                   key: GAME_PLAY_PUBLIC_ORIGIN
                   optional: true
+            - name: PRISM_CONTENT_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_CONTENT_ENV
+                  optional: true
+            - name: PRISM_PUBLIC_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_PUBLIC_ORIGIN
+                  optional: true
+            - name: PRISM_GAME_CATALOG_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_GAME_CATALOG_ENABLED
+                  optional: true
+            - name: PRISM_INTERNAL_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_INTERNAL_ORIGIN
+                  optional: true
+            - name: PRISM_GAME_CACHE_DIR
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_GAME_CACHE_DIR
+                  optional: true
             - name: APP_REDIRECT_FROM_HOSTS
               valueFrom:
                 configMapKeyRef:
@@ -429,10 +459,15 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: prism-game-cache
+              mountPath: /var/cache/openmotion-games
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: prism-game-cache
+          emptyDir:
+            sizeLimit: 4Gi
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
