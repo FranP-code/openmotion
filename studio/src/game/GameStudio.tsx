@@ -153,7 +153,10 @@ export function GameStudio({
   const [focused, setFocused] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
-  const { scrolledUp, heroVisible, toggled, setToggled } = useGameDockScroll(root, hero);
+  const dockInput = useRef<HTMLTextAreaElement>(null);
+  const { heroVisible, toggled, setToggled } = useGameDockScroll(root, hero, () =>
+    setFocused(false),
+  );
   const notify = (message: string, tone: "info" | "error") => toast.showToast(message, tone);
 
   const statuses = useRef(new Map<string, GameCard["status"]>());
@@ -506,7 +509,7 @@ export function GameStudio({
     else setMultiplayer(false);
     setOrientation(next);
   };
-  const expanded = toggled ?? (scrolledUp || focused);
+  const expanded = toggled ?? focused;
   const createFromTrend = (opportunity: OpportunitySelection) => {
     if (!cloudHostedGames) {
       setLaunchModal({
@@ -560,6 +563,7 @@ export function GameStudio({
     expanded,
     setFocused,
     input,
+    dockInput,
   };
 
   return (

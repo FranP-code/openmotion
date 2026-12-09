@@ -178,3 +178,107 @@ describe("Game Studio landing hero (ported from OpenGame)", () => {
     expect(dockLabel).toBe(landingLabel);
   });
 });
+
+describe("Game Studio docked composer", () => {
+  async function mountDock() {
+    const observers = new Map<Element, IntersectionObserverCallback>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          observers.set(target, this.callback);
+        }
+        unobserve(target: Element) {
+          observers.delete(target);
+        }
+        disconnect() {}
+      },
+    );
+    await mount();
+    const hero = document.querySelector<HTMLElement>(".om-game-hero")!;
+    const scroller = document.querySelector<HTMLElement>(".om-game-scroll")!;
+    const dock = document.querySelector<HTMLElement>(".om-game-dock")!;
+    const toggle = dock.querySelector<HTMLButtonElement>(".om-game-dock-toggle")!;
+    const options = dock.querySelector<HTMLElement>(".om-sa-composer-top-bar")!;
+    const input = dock.querySelector<HTMLTextAreaElement>("textarea")!;
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now");
+    const scroll = async (top: number) => {
+      clock.mockReturnValue((now += 300));
+      await act(async () => {
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+    };
+    const showHero = async (isIntersecting: boolean) => {
+      await act(async () => {
+        observers.get(hero)!(
+          [{ isIntersecting } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+    };
+    const expectExpanded = (expanded: boolean) => {
+      expect(dock.dataset.expanded).toBe(String(expanded));
+      expect(toggle.getAttribute("aria-expanded")).toBe(String(expanded));
+      expect(options.dataset.collapsed).toBe(String(!expanded));
+    };
+    return { dock, toggle, input, scroll, showHero, expectExpanded };
+  }
+
+  it("keeps the dock collapsed while browsing up and down, without changing hero-based visibility", async () => {
+    const { dock, scroll, showHero, expectExpanded } = await mountDock();
+    expect(dock.dataset.visible).toBe("false");
+    await scroll(800);
+    await showHero(false);
+    expect(dock.dataset.visible).toBe("true");
+    expectExpanded(false);
+
+    await scroll(600);
+    expectExpanded(false);
+    expect(dock.dataset.visible).toBe("true");
+    await scroll(700);
+    expectExpanded(false);
+
+    await showHero(true);
+    expect(dock.dataset.visible).toBe("false");
+    expectExpanded(false);
+  });
+
+  it("supports explicit expansion, collapse and prompt focus without reopening on upward scroll", async () => {
+    const { toggle, input, scroll, showHero, expectExpanded } = await mountDock();
+    await showHero(false);
+    await scroll(800);
+
+    // Pointer and keyboard activation first focus the toggle, then activate it.
+    await act(async () => toggle.focus());
+    expectExpanded(false);
+    await act(async () => toggle.click());
+    expectExpanded(true);
+    await scroll(600);
+    expectExpanded(true);
+
+    // Downward browsing retains its existing collapse behavior.
+    await scroll(800);
+    expectExpanded(false);
+    await act(async () => toggle.click());
+    expectExpanded(true);
+    await act(async () => toggle.click());
+    expectExpanded(false);
+    await scroll(600);
+    expectExpanded(false);
+
+    await act(async () => input.focus());
+    expectExpanded(true);
+    await act(async () => toggle.focus());
+    await act(async () => toggle.click());
+    expectExpanded(false);
+
+    await act(async () => toggle.click());
+    expectExpanded(true);
+    await showHero(true);
+    await showHero(false);
+    expectExpanded(false);
+  });
+});

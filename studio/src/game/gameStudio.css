@@ -68,7 +68,7 @@
   margin: var(--od-space-6) 0 0;
 }
 
-/* Docked composer: one line while browsing, full controls when the page scrolls up or the composer is in use. */
+/* Docked composer: one line while browsing, full controls when explicitly expanded or the composer is in use. */
 .om-game-dock {
   position: absolute;
   inset-inline: 0;

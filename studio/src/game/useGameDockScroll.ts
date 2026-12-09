@@ -3,8 +3,8 @@ import { useEffect, useState, type RefObject } from "react";
 export function useGameDockScroll(
   root: RefObject<HTMLDivElement | null>,
   hero: RefObject<HTMLElement | null>,
+  onHeroVisible: () => void,
 ) {
-  const [scrolledUp, setScrolledUp] = useState(false);
   const [heroVisible, setHeroVisible] = useState(true);
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
@@ -18,14 +18,10 @@ export function useGameDockScroll(
         last = top;
         return;
       }
-      if (top < last - 24) {
-        setScrolledUp(true);
-        settledAt = performance.now();
-      } else if (top > last + 24) {
-        setScrolledUp(false);
-        settledAt = performance.now();
-      } else return;
-      if (Math.abs(top - last) > 6) setToggled(null);
+      if (Math.abs(top - last) <= 24) return;
+      // Downward browsing still releases a manual expansion; scrolling back up never opens the dock.
+      if (top > last) setToggled(null);
+      settledAt = performance.now();
       last = top;
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
@@ -33,7 +29,7 @@ export function useGameDockScroll(
       ([entry]) => {
         setHeroVisible(entry.isIntersecting);
         if (entry.isIntersecting) {
-          setScrolledUp(false);
+          onHeroVisible();
           setToggled(null);
         }
       },
@@ -46,5 +42,5 @@ export function useGameDockScroll(
     };
   }, []);
 
-  return { scrolledUp, heroVisible, toggled, setToggled };
+  return { heroVisible, toggled, setToggled };
 }
