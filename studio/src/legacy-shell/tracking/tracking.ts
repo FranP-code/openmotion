@@ -18,6 +18,7 @@ import { captureWebAttributionFromWindow, getWebAttribution } from "../../motion
 import {
   captureTracertEvent,
   configureTracert,
+  detectClientType,
   flushTracert,
   getTracertStatus,
   isTracertEnabled,
@@ -69,6 +70,7 @@ const tracking =
         isEnabled: () => !isDoNotTrackEnabled(),
         getDeviceId: () => getBrowserTrackingDeviceId(),
         getAttribution: () => getWebAttribution(),
+        getClientType: detectClientType,
       })
     : createNoopBrowserTracker();
 

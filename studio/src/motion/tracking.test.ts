@@ -45,6 +45,30 @@ it("keeps the project token out of browser packets and sends only explicitly inv
   );
 });
 
+it("marks desktop bridge batches without sending arbitrary host metadata", async () => {
+  Object.defineProperty(window, "__OPENMOTION_HOST__", {
+    configurable: true,
+    value: {
+      info: async () => ({}),
+      capabilities: async () => [],
+      invoke: async () => ({ ok: true, data: { enabled: true } }),
+      subscribe: () => () => {},
+    },
+  });
+  try {
+    const fetcher = vi.fn(async (_url, _init?: RequestInit) => Response.json({ enabled: true }));
+    vi.stubGlobal("fetch", fetcher);
+    const tracking = await import("../legacy-shell/tracking/tracking");
+    expect(await tracking.trackMotion("ui_click", click)).toBe("queued");
+    await tracking.flushMotionTracking();
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toMatchObject({
+      client_type: "desktop",
+    });
+  } finally {
+    Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
+  }
+});
+
 it("honors both local disablement and browser Do Not Track", async () => {
   for (const [enabled, dnt] of [
     [false, "0"],

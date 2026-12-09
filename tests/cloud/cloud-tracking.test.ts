@@ -1505,6 +1505,71 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(failed.properties.model_id, "flux-pro");
   });
 
+  it("preserves landing attribution while attributing only bridge-marked Electron batches to desktop/electron", async () => {
+    const sent: Array<{ batch: Array<{ properties: Record<string, unknown> }> }> = [];
+    const tracker = createCloudTracking(
+      "0.0.1-test",
+      {
+        OPENMOTION_TRACKING_ENABLED: "1",
+        OPENMOTION_POSTHOG_TOKEN: "phc_test_token_1234567890",
+        OPENMOTION_POSTHOG_HOST: "https://us.i.posthog.com",
+        OPENMOTION_TRACKING_ENV: "test",
+      },
+      {
+        posthogFetch: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: 1 });
+        },
+      },
+    );
+    const electron = parseBrowserClientHeaders(
+      "Mozilla/5.0 Chrome/128.0 Electron/39.1.0 Safari/537.36",
+      "en-US",
+    );
+    const browser = parseBrowserClientHeaders("Mozilla/5.0 Chrome/128.0 Safari/537.36", "en-US");
+    for (const [client, actor] of [
+      ["desktop", electron],
+      ["desktop", browser],
+      ["web", electron],
+    ] as const) {
+      assert.equal(
+        tracker.acceptBrowserBatch(
+          {
+            client_type: client,
+            attribution: { utm_source: "desktop_campaign" },
+            events: [
+              makePacket("page_view", {
+                page_name: "explore",
+                view_id: crypto.randomUUID(),
+                embedded: false,
+                has_project: false,
+              }),
+            ],
+          },
+          { ...actor, siteHost: "apps.open-design.ai" },
+        ),
+        1,
+      );
+    }
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+    assert.deepEqual(
+      sent.flatMap(({ batch }) =>
+        batch.map(({ properties }) => [
+          properties.client_type,
+          properties.runtime,
+          properties.utm_source,
+          properties.site_host,
+        ]),
+      ),
+      [
+        ["desktop", "electron", "desktop_campaign", "apps.open-design.ai"],
+        ["web", "browser", "desktop_campaign", "apps.open-design.ai"],
+        ["web", "browser", "desktop_campaign", "apps.open-design.ai"],
+      ],
+    );
+  });
+
   it("preserves browser OS/locale on acceptBrowserBatch and admits OpenGame #supply events", async () => {
     const parsedMac = parseBrowserClientHeaders(
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
