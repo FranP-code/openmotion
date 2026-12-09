@@ -146,6 +146,7 @@ it.each([
         challengeId: "otc_fixture",
         nonce: "nonce_fixture",
         clientId: "gid-fixture",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     throw new Error(`Unexpected fetch: ${url}`);
