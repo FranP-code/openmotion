@@ -9,6 +9,7 @@ import * as tracking from "../../motion/pageTracking";
 import { isBrowserTrackingSuppressed } from "../tracking/tracking";
 import { getBrowserTrackingDeviceId } from "../tracking/trackingDeviceId";
 import { resetMotionTrackingIdentity } from "../tracking/trackingIdentity";
+import { appendWebAttributionParams } from "../../motion/webAttribution";
 import { Tooltip } from "../../components/ui/Tooltip";
 import {
   useCallback,
@@ -236,6 +237,9 @@ export function buildLoginUrl(
       ? getBrowserTrackingDeviceId()
       : undefined);
   if (deviceId) params.set("device_id", deviceId);
+  if (typeof window !== "undefined" && !isBrowserTrackingSuppressed()) {
+    appendWebAttributionParams(params);
+  }
   return `/auth/login?${params.toString()}`;
 }
 

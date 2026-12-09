@@ -72,6 +72,17 @@ import {
   verifyCsrfOrigin,
 } from "./session.ts";
 import { assertSafeReturnTo, randomBase64Url, sha256Hex, timingSafeStringEqual } from "./store.ts";
+import {
+  ATTRIBUTION_KEYS,
+  OD_ATTRIBUTION_KEYS,
+  extractAttributionFromSearchParams,
+  maxAttributionLength,
+  parseOdAttrCookieValue,
+  resolveEffectiveAttributionSource,
+  sanitizeAttributionValue,
+  sanitizeLandingPath,
+  sanitizeReferringDomain,
+} from "../../tracking/attribution.ts";
 
 const OAUTH_CONSENT_TTL_SEC = 600;
 const ONETAP_CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
@@ -85,16 +96,33 @@ const UPGRADE_ALLOWED_TARGET_PREFIXES = [
 const PUBLIC_PRICING_TARGET_PREFIXES = ["/pricing", "/plans", "/zh/pricing"] as const;
 const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   "billing",
-  "od_origin",
-  "od_entry_source",
-  "od_entry_id",
-  "od_entry_at",
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "utm_content",
-  "utm_term",
+  ...OD_ATTRIBUTION_KEYS,
+  ...ATTRIBUTION_KEYS,
 ] as const;
+
+const ONETAP_ATTR_FIELD_MAP: ReadonlyArray<readonly [keyof AmrOneTapAttribution, string]> = [
+  ["utmSource", "utm_source"],
+  ["utmMedium", "utm_medium"],
+  ["utmCampaign", "utm_campaign"],
+  ["utmContent", "utm_content"],
+  ["utmTerm", "utm_term"],
+  ["utmId", "utm_id"],
+  ["gclid", "gclid"],
+  ["gbraid", "gbraid"],
+  ["wbraid", "wbraid"],
+  ["dclid", "dclid"],
+  ["gadSource", "gad_source"],
+  ["gadCampaignid", "gad_campaignid"],
+  ["gadsAdgroupId", "gads_adgroup_id"],
+  ["gadsCreativeId", "gads_creative_id"],
+  ["gadsKeyword", "gads_keyword"],
+  ["msclkid", "msclkid"],
+  ["fbclid", "fbclid"],
+  ["ttclid", "ttclid"],
+  ["twclid", "twclid"],
+  ["liFatId", "li_fat_id"],
+  ["_gl", "_gl"],
+];
 
 function sanitizeOptionalShortString(raw: unknown, maxLength = 256): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -113,17 +141,14 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const key of [
-    "utmSource",
-    "utmMedium",
-    "utmCampaign",
-    "utmContent",
-    "utmTerm",
-    "landingPath",
-  ] as const) {
-    const val = sanitizeOptionalShortString(obj[key], 256);
-    if (val) out[key] = val;
+  for (const [camelKey, snakeKey] of ONETAP_ATTR_FIELD_MAP) {
+    const val = sanitizeAttributionValue(snakeKey, obj[camelKey] ?? obj[snakeKey]);
+    if (val) out[camelKey] = val;
   }
+  const landingPath = sanitizeLandingPath(obj.landingPath ?? obj.landing_path);
+  if (landingPath) out.landingPath = landingPath;
+  const referringDomain = sanitizeReferringDomain(obj.referringDomain ?? obj.referring_domain);
+  if (referringDomain) out.referringDomain = referringDomain;
   if (obj.odEntry && typeof obj.odEntry === "object" && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
     const sanitizedEntry: Record<string, string> = {};
@@ -178,18 +203,70 @@ function resolveGuestPricingRedirectUrl(targetPath: string, config: AppConfig): 
   }
 }
 
-function extractUpgradeAttributionParams(reqUrl: string): URLSearchParams {
+function extractUpgradeAttributionParams(
+  reqUrl: string,
+  cookieHeader?: string | null,
+): URLSearchParams {
   const params = new URLSearchParams();
+  let ownHost: string | undefined;
   try {
     const parsed = new URL(reqUrl);
+    ownHost = parsed.hostname;
     for (const key of UPGRADE_ATTRIBUTION_QUERY_KEYS) {
-      const value = sanitizeOptionalShortString(parsed.searchParams.get(key), 256);
+      const limit = key === "billing" ? 64 : maxAttributionLength(key);
+      const value = sanitizeOptionalShortString(parsed.searchParams.get(key), limit);
       if (value) params.set(key, value);
     }
   } catch {
     // Ignore unparseable request URL.
   }
+  if (cookieHeader) {
+    const cookies = parseCookies(cookieHeader);
+    const cookieAttr = parseOdAttrCookieValue(cookies.od_attr, ownHost);
+    for (const key of ATTRIBUTION_KEYS) {
+      const val = cookieAttr[key];
+      if (val && !params.has(key)) params.set(key, val);
+    }
+  }
   return params;
+}
+
+function extractLoginAttributionForOidc(
+  reqUrl: string,
+  cookieHeader: string | undefined,
+  options: { silent: boolean },
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  let ownHost: string | undefined;
+  try {
+    const parsed = new URL(reqUrl);
+    ownHost = parsed.hostname;
+    const urlAttr = extractAttributionFromSearchParams(parsed.searchParams);
+    for (const [k, v] of Object.entries(urlAttr)) {
+      if (v) out[k] = v;
+    }
+    for (const key of OD_ATTRIBUTION_KEYS) {
+      const val = sanitizeAttributionValue(key, parsed.searchParams.get(key));
+      if (val) out[key] = val;
+    }
+  } catch {
+    // Ignore unparseable request URL.
+  }
+  const cookies = parseCookies(cookieHeader);
+  const cookieAttr = parseOdAttrCookieValue(cookies.od_attr, ownHost);
+  for (const key of ATTRIBUTION_KEYS) {
+    const val = cookieAttr[key];
+    if (val && !out[key]) out[key] = val;
+  }
+  if (!options.silent && !out.utm_source) {
+    const resolved = resolveEffectiveAttributionSource({ ...cookieAttr, ...out }, "openmotion_web");
+    if (resolved.utmSource) out.utm_source = resolved.utmSource;
+    if (resolved.utmMedium && !out.utm_medium) out.utm_medium = resolved.utmMedium;
+    else if (!out.utm_medium && resolved.utmSource === "openmotion_web") {
+      out.utm_medium = "satellite";
+    }
+  }
+  return out;
 }
 
 function resolveSafeUpgradeTargetPath(
@@ -215,9 +292,10 @@ function resolveSafeUpgradeTargetPath(
       if (allowed) {
         pathname = parsed.pathname;
         for (const [key, value] of parsed.searchParams.entries()) {
+          const limit = key === "billing" ? 64 : maxAttributionLength(key);
           if (
             (UPGRADE_ATTRIBUTION_QUERY_KEYS as readonly string[]).includes(key) &&
-            sanitizeOptionalShortString(value, 256)
+            sanitizeOptionalShortString(value, limit)
           ) {
             merged.set(key, value.trim());
           }
@@ -660,10 +738,14 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     if (!deps.oidc) {
       return c.json({ code: "SERVICE_UNAVAILABLE", error: "OIDC service is not configured" }, 503);
     }
+    const oidcAttribution = extractLoginAttributionForOidc(c.req.url, c.req.header("cookie"), {
+      silent,
+    });
     const { authorizationUrl, txCookieValue, state } = await deps.oidc
       .startLogin(returnTo, {
         prompt: switchAccount ? "login" : prompt,
         ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : {}),
+        ...(Object.keys(oidcAttribution).length > 0 ? { attribution: oidcAttribution } : {}),
       })
       .catch((error) => {
         deps.cloudTracking?.trackWebSignInResult({
@@ -1387,7 +1469,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       const acceptHeader = (c.req.header("accept") ?? "").toLowerCase();
       const prefersHtml =
         acceptHeader.includes("text/html") && !acceptHeader.includes("application/json");
-      const attributionParams = extractUpgradeAttributionParams(c.req.url);
+      const attributionParams = extractUpgradeAttributionParams(c.req.url, c.req.header("cookie"));
       const targetPath = resolveSafeUpgradeTargetPath(c.req.query("targetPath"), attributionParams);
       const parsedReqUrl = new URL(c.req.url);
       const expectedAppUserIdParam = c.req.query("expectedAppUserId")?.trim() || null;
@@ -1702,7 +1784,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         );
       }
 
-      const attributionParams = extractUpgradeAttributionParams(c.req.url);
+      const attributionParams = extractUpgradeAttributionParams(c.req.url, c.req.header("cookie"));
       const targetPath = resolveSafeUpgradeTargetPath(c.req.query("targetPath"), attributionParams);
       const fallbackUrl = resolveFallbackUpgradeRedirectUrl(targetPath, deps.config);
       if (fallbackUrl) {

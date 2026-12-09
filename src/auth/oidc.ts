@@ -1,5 +1,15 @@
 import type { WebLoginStage } from "../../tracking/tool-fields.ts";
 import {
+  ATTRIBUTION_KEYS,
+  OD_ATTRIBUTION_KEYS,
+  sanitizeAttributionValue,
+} from "../../tracking/attribution.ts";
+
+const OIDC_FORWARDABLE_ATTRIBUTION_KEYS: readonly string[] = [
+  ...ATTRIBUTION_KEYS,
+  ...OD_ATTRIBUTION_KEYS,
+];
+import {
   createRemoteJWKSet,
   decodeProtectedHeader,
   jwtVerify,
@@ -256,7 +266,11 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null; statePrefix?: string } = {},
+    options: {
+      prompt?: string | null;
+      statePrefix?: string;
+      attribution?: Record<string, string | undefined> | null;
+    } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
@@ -291,6 +305,13 @@ export class OidcService {
     // signs the user in silently, otherwise it returns `login_required` (see OIDC_CANCELLED_ERRORS).
     if (options.prompt && ["none", "login", "select_account", "consent"].includes(options.prompt)) {
       authUrl.searchParams.set("prompt", options.prompt);
+    }
+    if (options.attribution) {
+      for (const key of OIDC_FORWARDABLE_ATTRIBUTION_KEYS) {
+        if (authUrl.searchParams.has(key)) continue;
+        const val = sanitizeAttributionValue(key, options.attribution[key]);
+        if (val) authUrl.searchParams.set(key, val);
+      }
     }
 
     return {

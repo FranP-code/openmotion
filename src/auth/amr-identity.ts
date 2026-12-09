@@ -45,6 +45,23 @@ export interface AmrOneTapAttribution {
   readonly utmCampaign?: string;
   readonly utmContent?: string;
   readonly utmTerm?: string;
+  readonly utmId?: string;
+  readonly gclid?: string;
+  readonly gbraid?: string;
+  readonly wbraid?: string;
+  readonly dclid?: string;
+  readonly gadSource?: string;
+  readonly gadCampaignid?: string;
+  readonly gadsAdgroupId?: string;
+  readonly gadsCreativeId?: string;
+  readonly gadsKeyword?: string;
+  readonly msclkid?: string;
+  readonly fbclid?: string;
+  readonly ttclid?: string;
+  readonly twclid?: string;
+  readonly liFatId?: string;
+  readonly _gl?: string;
+  readonly referringDomain?: string;
   readonly landingPath?: string;
   readonly odEntry?: Record<string, unknown>;
 }

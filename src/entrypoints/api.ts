@@ -3558,9 +3558,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
       c.req.header("user-agent"),
       c.req.header("accept-language"),
     );
+    const rawAttribution =
+      body && typeof body === "object" && !Array.isArray(body)
+        ? (body as { attribution?: unknown }).attribution
+        : undefined;
+    const rawSiteHost = resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
     const acceptedCount = cloudTracking.acceptBrowserBatch(body, {
       userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
       deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,
+      attribution: rawAttribution,
+      siteHost: rawSiteHost,
       ...browserClient,
     });
     return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);

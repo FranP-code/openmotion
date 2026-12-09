@@ -6,6 +6,7 @@ import type { Entry, Registry, PendingEvent, Receipt } from "./core.ts";
 import { unknownHost } from "./host.ts";
 import { unknownDevice } from "./device.ts";
 import type { DeviceIdentity } from "./device.ts";
+import { toPosthogAttributionProperties, type BrowserAttribution } from "./attribution.ts";
 
 export type Identity = { installation_id: string; utm_source: string | null; created_at: string };
 const sourcePattern = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -79,6 +80,8 @@ export type PosthogEventIdentity = {
   os?: string;
   locale?: string;
   client_type?: "web" | "cloud" | "local";
+  attribution?: BrowserAttribution;
+  site_host?: string;
 };
 
 export function createPosthogSender(options: {
@@ -129,12 +132,14 @@ export function createPosthogSender(options: {
                 : override.user_id,
           }
         : {};
-      // One Tap sign-in events carry their landing utm_source; other events keep the installation source.
+      // Preserve explicit event-level attribution (e.g. One Tap), then browser landing attribution
+      // (21 UTM/ClickID keys + referring_domain + landing_path), falling back to installation source.
+      const baseAttrProps = toPosthogAttributionProperties(override?.attribution, source);
       const eventUtmSource =
         typeof event.properties?.utm_source === "string" && event.properties.utm_source.length > 0
           ? event.properties.utm_source
           : null;
-      const resolvedUtmSource = eventUtmSource ?? source;
+      const resolvedUtmSource = eventUtmSource ?? baseAttrProps.utm_source;
       const effectiveChannel = options.channel ?? "standalone";
       const defaultClientType =
         event.entrypoint === "studio"
@@ -147,6 +152,7 @@ export function createPosthogSender(options: {
         uuid: event.event_id,
         timestamp: event.occurred_at,
         properties: {
+          ...baseAttrProps,
           ...event.properties,
           event_schema_version: 1,
           schema_version: 1,
@@ -155,6 +161,7 @@ export function createPosthogSender(options: {
           app_version: options.appVersion,
           env: options.env,
           channel: effectiveChannel,
+          ...(override?.site_host ? { site_host: override.site_host } : {}),
           ...(options.testRunId ? { test_run_id: options.testRunId } : {}),
           event_id: event.event_id,
           $insert_id: event.event_id,

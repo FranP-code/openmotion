@@ -4,6 +4,7 @@ import {
   deriveOpenDesignConsoleUrlFromOrigin,
   deriveOpenDesignPricingOrigin,
 } from "../../../../shared/opendesign-urls";
+import { appendWebAttributionParams, getWebAttribution } from "../webAttribution";
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -113,6 +114,10 @@ export function buildSubscriptionUrl(
     }
     for (const [key, value] of params.entries()) {
       handoff.searchParams.set(key, value);
+    }
+    const webAttr = getWebAttribution();
+    if (webAttr) {
+      appendWebAttributionParams(handoff.searchParams, { attribution: webAttr });
     }
     return handoff.href;
   }

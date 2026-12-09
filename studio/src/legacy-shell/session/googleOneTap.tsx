@@ -10,6 +10,7 @@ import { campaignPricingHref, newCampaignEntryId } from "../../motion/campaignAt
 import { clearPrivateSwrCache } from "../../motion/swrCache";
 import { trackMotion } from "../tracking/tracking";
 import { syncMotionTrackingIdentity } from "../tracking/trackingIdentity";
+import { captureWebAttributionFromWindow, getWebAttribution } from "../../motion/webAttribution";
 
 export const GOOGLE_GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client" as const;
 export const GOOGLE_GIS_LOAD_TIMEOUT_MS = 5000;
@@ -548,6 +549,7 @@ function readUrlAttribution(): StoredAttribution {
  */
 export function persistOneTapLandingAttribution(): void {
   if (typeof window === "undefined") return;
+  captureWebAttributionFromWindow();
   const fromUrl = readUrlAttribution();
   if (Object.values(fromUrl).every((v) => v === undefined)) return;
   try {
@@ -581,21 +583,28 @@ export function collectOneTapAttribution() {
     // Ignore storage unavailability.
   }
   const fromOdAttrCookie = readOdAttrCookie();
+  const fromWebAttr = getWebAttribution() ?? {};
 
   const pick = <K extends keyof StoredAttribution>(key: K): string | undefined =>
     fromUrl[key] ?? fromStorage[key] ?? fromOdAttrStorage[key] ?? fromOdAttrCookie[key];
 
-  const utmSource = pick("utmSource");
-  const utmMedium = pick("utmMedium");
-  const utmCampaign = pick("utmCampaign");
-  const utmContent = pick("utmContent");
-  const utmTerm = pick("utmTerm");
+  const utmSource = pick("utmSource") ?? fromWebAttr.utm_source ?? fromWebAttr.referring_domain;
+  const utmMedium =
+    pick("utmMedium") ??
+    fromWebAttr.utm_medium ??
+    (!pick("utmSource") && !fromWebAttr.utm_source && fromWebAttr.referring_domain
+      ? "referrer"
+      : undefined);
+  const utmCampaign = pick("utmCampaign") ?? fromWebAttr.utm_campaign;
+  const utmContent = pick("utmContent") ?? fromWebAttr.utm_content;
+  const utmTerm = pick("utmTerm") ?? fromWebAttr.utm_term;
   const referralCode = pick("referralCode");
   const landingPath =
     fromUrl.landingPath ??
     fromStorage.landingPath ??
     fromOdAttrStorage.landingPath ??
     fromOdAttrCookie.landingPath ??
+    fromWebAttr.landing_path ??
     (typeof window !== "undefined" ? window.location.pathname || "/" : "/");
 
   const sourceProduct = pick("odOrigin");
@@ -631,6 +640,23 @@ export function collectOneTapAttribution() {
     ...(utmCampaign ? { utmCampaign } : {}),
     ...(utmContent ? { utmContent } : {}),
     ...(utmTerm ? { utmTerm } : {}),
+    ...(fromWebAttr.utm_id ? { utmId: fromWebAttr.utm_id } : {}),
+    ...(fromWebAttr.gclid ? { gclid: fromWebAttr.gclid } : {}),
+    ...(fromWebAttr.gbraid ? { gbraid: fromWebAttr.gbraid } : {}),
+    ...(fromWebAttr.wbraid ? { wbraid: fromWebAttr.wbraid } : {}),
+    ...(fromWebAttr.dclid ? { dclid: fromWebAttr.dclid } : {}),
+    ...(fromWebAttr.gad_source ? { gadSource: fromWebAttr.gad_source } : {}),
+    ...(fromWebAttr.gad_campaignid ? { gadCampaignid: fromWebAttr.gad_campaignid } : {}),
+    ...(fromWebAttr.gads_adgroup_id ? { gadsAdgroupId: fromWebAttr.gads_adgroup_id } : {}),
+    ...(fromWebAttr.gads_creative_id ? { gadsCreativeId: fromWebAttr.gads_creative_id } : {}),
+    ...(fromWebAttr.gads_keyword ? { gadsKeyword: fromWebAttr.gads_keyword } : {}),
+    ...(fromWebAttr.msclkid ? { msclkid: fromWebAttr.msclkid } : {}),
+    ...(fromWebAttr.fbclid ? { fbclid: fromWebAttr.fbclid } : {}),
+    ...(fromWebAttr.ttclid ? { ttclid: fromWebAttr.ttclid } : {}),
+    ...(fromWebAttr.twclid ? { twclid: fromWebAttr.twclid } : {}),
+    ...(fromWebAttr.li_fat_id ? { liFatId: fromWebAttr.li_fat_id } : {}),
+    ...(fromWebAttr._gl ? { _gl: fromWebAttr._gl } : {}),
+    ...(fromWebAttr.referring_domain ? { referringDomain: fromWebAttr.referring_domain } : {}),
     landingPath,
     ...(odEntry ? { odEntry } : {}),
   };
