@@ -327,6 +327,8 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.ok(ctxHeader.includes("SameSite=Lax"));
     assert.ok(ctxHeader.includes("Path=/auth"));
     assert.ok(ctxHeader.includes("Secure"));
+    assert.ok(ctxHeader.includes("Max-Age=900"));
+    assert.ok(Number.isFinite(Date.parse(challengeRes.headers.get("date") ?? "")));
     const ctxToken = extractCookieValue(challengeCookies, expectedCookieName)!;
     assert.equal(sha256Hex(ctxToken), savedBindingHash);
 
@@ -500,8 +502,99 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
       });
 
       assert.equal(res.status, tc.status, `Unexpected status for ${tc.label}`);
-      const payload = (await res.json()) as { code: string; message: string };
+      const payload = (await res.json()) as {
+        code: string;
+        message: string;
+        reason: string;
+        upstreamStatus?: number;
+      };
       assert.equal(payload.code, tc.code, `Unexpected code for ${tc.label}`);
+      assert.equal(
+        payload.reason,
+        tc.networkThrow ? "upstream_network_error" : "upstream_http_error",
+      );
+      assert.equal(payload.upstreamStatus, tc.networkThrow ? undefined : tc.status);
+    }
+  });
+
+  it("reports bounded AMR failure diagnostics and records S2S duration including response-body time", async () => {
+    const cases = [
+      { kind: "timeout", reason: "upstream_timeout", upstreamStatus: undefined },
+      { kind: "body-timeout", reason: "upstream_timeout", upstreamStatus: 200 },
+      { kind: "network", reason: "upstream_network_error", upstreamStatus: undefined },
+      { kind: "http", reason: "upstream_http_error", upstreamStatus: 502 },
+      { kind: "invalid", reason: "upstream_invalid_response", upstreamStatus: 200 },
+      { kind: "invalid-expiry", reason: "upstream_invalid_response", upstreamStatus: 200 },
+    ] as const;
+
+    for (const tc of cases) {
+      const logs: Record<string, unknown>[] = [];
+      const amrIdentity = new AmrIdentityClient({
+        apiUrl: AMR_API_URL,
+        internalToken: INTERNAL_TOKEN,
+        oneTapApiUrl: AMR_INTERNAL_ONE_TAP_URL,
+        oneTapInternalToken: ONE_TAP_INTERNAL_TOKEN,
+        timeoutMs: 25,
+        logger: {
+          warn: (_message, fields) => logs.push(fields!),
+          info: (_message, fields) => logs.push(fields!),
+        },
+        fetcher: (async (_url, init) => {
+          if (tc.kind === "network") throw new TypeError("Network unavailable");
+          if (tc.kind === "http") return new Response("Bad gateway", { status: 502 });
+          if (tc.kind === "invalid") return Response.json({});
+          if (tc.kind === "invalid-expiry")
+            return Response.json({
+              challengeId: "challenge",
+              nonce: "nonce",
+              clientId: "client",
+              expiresAt: "not-a-date",
+            });
+          const signal = init!.signal!;
+          const waitForAbort = () =>
+            new Promise<never>((_resolve, reject) => {
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          if (tc.kind === "timeout") return waitForAbort();
+          const response = new Response(null, { status: 200 });
+          response.json = waitForAbort;
+          return response;
+        }) as typeof fetch,
+      });
+      const app = new Hono<AuthEnv>();
+      app.route(
+        "/",
+        createAuthRoutes({ config: makeConfig(), store: new InMemoryAuthStore(), amrIdentity }),
+      );
+      // Keep the test process alive while the native AbortSignal timeout fires.
+      const keepAlive = setTimeout(() => {}, 1000);
+      let res: Response;
+      try {
+        res = await app.request("/auth/one-tap/challenge", {
+          method: "POST",
+          headers: { Origin: PUBLIC_ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({ attemptId: "test-diagnostics" }),
+        });
+      } finally {
+        clearTimeout(keepAlive);
+      }
+      assert.equal(res.status, 503, tc.kind);
+      const body = (await res.json()) as { reason: string; upstreamStatus?: number; code: string };
+      assert.equal(body.reason, tc.reason);
+      assert.equal(body.upstreamStatus, tc.upstreamStatus);
+      assert.equal(
+        body.code,
+        tc.reason === "upstream_invalid_response" ? "ONE_TAP_UNAVAILABLE" : "AUTH_UNAVAILABLE",
+      );
+      assert.equal(logs.length, 1);
+      assert.equal(logs[0].stage, "challenge");
+      assert.equal(logs[0].outcome, "failure");
+      assert.equal(logs[0].reason, tc.reason);
+      assert.equal(logs[0].upstreamStatus, tc.upstreamStatus);
+      assert.ok(Number.isInteger(logs[0].durationMs));
+      assert.ok(Number(logs[0].durationMs) >= 0);
+      if (tc.reason === "upstream_timeout") assert.ok(Number(logs[0].durationMs) >= 15);
+      assert.ok(!res.headers.get("set-cookie"));
     }
   });
 

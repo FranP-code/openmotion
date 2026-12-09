@@ -1314,6 +1314,16 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
           modality: "video",
           gate_reason: "plan_locked",
         }),
+        makePacket("onetap_request_result", {
+          surface: "motion_web",
+          attempt_id: "attempt-1",
+          stage: "challenge",
+          elapsed_ms: 5000,
+          outcome: "failure",
+          error_code: "AUTH_UNAVAILABLE",
+          failure_reason: "upstream_timeout",
+          http_status: 503,
+        }),
         makePacket("surface_view", {
           page_name: "explore",
           area: "template_card",
@@ -1323,11 +1333,12 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
         makePacket("sdk_resolver_shadow", { mismatchCount: 0 }),
       ],
     });
-    assert.equal(accepted, 3);
+    assert.equal(accepted, 4);
     // Budget raised from 45 for the three OpenGame Stage 1 action events (PRD S10),
     // to 48 for the two OpenGame Leaderboards events, to 50 for the two #supply alignment events
-    // (game_search_result, game_action_result), and to 51 for webmcp_tool_finished.
-    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 51);
+    // (game_search_result, game_action_result), to 51 for webmcp_tool_finished, and to 52 for the bounded One Tap request timings.
+    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 52);
+    assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has("onetap_request_result"), true);
     assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has("webmcp_tool_finished"), true);
     assert.equal(CLOUD_BLOCKED_SURFACE_AREAS.has("template_card"), true);
   });

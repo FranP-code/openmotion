@@ -2,6 +2,12 @@ import { usePricingNavigation } from "../../motion/shell/chromeActions";
 import { motionPortalContainer } from "../../utils/motionDomTarget";
 import { notifyLegacyAccountChanged } from "../../legacy-host/accountChanges";
 import { useEffect, useRef, useState } from "react";
+import {
+  isOneTapHttpStatus,
+  isOneTapUpstreamFailureReason,
+  ONE_TAP_CHALLENGE_TTL_SEC,
+  type OneTapRequestFailureReason,
+} from "../../../../shared/one-tap-diagnostics";
 import { normalizeDesktopHandoffPlanTier } from "../../../../shared/desktop-auth-handoff";
 import { isDesktopApp } from "../runtime/platformHost";
 import { isOdSilentSignInOptedOut } from "./odSilentSignIn";
@@ -16,6 +22,9 @@ export const GOOGLE_GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client" as
 export const GOOGLE_GIS_LOAD_TIMEOUT_MS = 5000;
 export const MOTION_ONETAP_DELAY_MS = 2000;
 export const ONETAP_EXCHANGE_TIMEOUT_MS = 15_000;
+// FedCM can suppress a prompt without reporting a terminal moment. At most one
+// automatic renewal per run bounds background requests/cookies without user interaction.
+const MAX_AUTOMATIC_CHALLENGE_RENEWALS = 1;
 export const ONETAP_SUPPRESSED_ONCE_KEY = "od_onetap_suppressed_once" as const;
 export const ONETAP_SUPPRESS_QUERY_PARAM = "od_onetap_suppress" as const;
 export const ONETAP_SYNC_STORAGE_KEY = "om_onetap_logout_sync" as const;
@@ -134,9 +143,179 @@ function normalizeLoginErrorCode(raw: unknown): RegisteredLoginErrorCode {
   return "UNKNOWN";
 }
 
-function createFetchSignal(parentSignal: AbortSignal, timeoutMs: number): AbortSignal {
+interface OneTapChallenge {
+  challengeId: string;
+  nonce: string;
+  clientId: string;
+  expiresAt: string;
+}
+
+interface OneTapExchange {
+  authenticated?: boolean;
+  user?: { id?: string; appUserId?: string | null; email?: string | null; displayName?: string };
+  isNewUser?: boolean;
+  planTier?: string;
+}
+
+interface OneTapFailure {
+  code?: unknown;
+  message?: string;
+  reason?: unknown;
+  upstreamStatus?: unknown;
+}
+
+type OneTapStage = "challenge" | "exchange";
+type RequestDiagnostics = {
+  stage: OneTapStage;
+  elapsed_ms: number;
+  http_status?: number;
+  upstream_status?: number;
+  failure_reason?: OneTapRequestFailureReason;
+};
+type OneTapRequestResult<T> =
+  | { ok: true; data: T; diagnostics: RequestDiagnostics; serverDateMs: number }
+  | {
+      ok: false;
+      data?: OneTapFailure;
+      errorCode?: RegisteredLoginErrorCode;
+      diagnostics: RequestDiagnostics;
+    };
+
+function validChallenge(data: Partial<OneTapChallenge>): data is OneTapChallenge {
+  return (
+    typeof data.challengeId === "string" &&
+    Boolean(data.challengeId.trim()) &&
+    typeof data.nonce === "string" &&
+    Boolean(data.nonce.trim()) &&
+    typeof data.clientId === "string" &&
+    Boolean(data.clientId.trim()) &&
+    typeof data.expiresAt === "string" &&
+    Number.isFinite(Date.parse(data.expiresAt))
+  );
+}
+
+function isErrorNamed(error: unknown, name: string): boolean {
+  return typeof error === "object" && error !== null && "name" in error && error.name === name;
+}
+
+function challengeRemainingMs(expiresAt: string, serverDateMs: number, elapsedMs: number): number {
+  const serverExpiry = Date.parse(expiresAt);
+  const remaining = Number.isFinite(serverDateMs)
+    ? serverExpiry - serverDateMs - elapsedMs - 1000
+    : serverExpiry - Date.now();
+  // Leave an exchange budget before AMR expiry, and never schedule beyond the
+  // contract's maximum lifetime even if the clocks or upstream expiry are wrong.
+  return Math.min(ONE_TAP_CHALLENGE_TTL_SEC * 1000, remaining) - ONETAP_EXCHANGE_TIMEOUT_MS;
+}
+
+async function requestOneTapJson<T>(
+  stage: OneTapStage,
+  body: object,
+  attemptId: string,
+  parentSignal: AbortSignal,
+  timeoutMs: number,
+  valid: (data: Partial<T>) => boolean,
+): Promise<OneTapRequestResult<T>> {
+  const startedAt = performance.now();
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  return AbortSignal.any([parentSignal, timeoutSignal]);
+  const signal = AbortSignal.any([parentSignal, timeoutSignal]);
+  let httpStatus: number | undefined;
+  const diagnostics = (
+    failureReason?: OneTapRequestFailureReason,
+    data?: OneTapFailure,
+  ): RequestDiagnostics => ({
+    stage,
+    elapsed_ms: Math.max(0, Math.min(86_400_000, Math.round(performance.now() - startedAt))),
+    ...(isOneTapHttpStatus(httpStatus) ? { http_status: httpStatus } : {}),
+    ...(isOneTapHttpStatus(data?.upstreamStatus) ? { upstream_status: data.upstreamStatus } : {}),
+    ...(failureReason ? { failure_reason: failureReason } : {}),
+  });
+  const fail = (
+    reason: OneTapRequestFailureReason,
+    code?: RegisteredLoginErrorCode,
+    data?: OneTapFailure,
+  ): OneTapRequestResult<T> => {
+    const details = diagnostics(reason, data);
+    void trackMotion("onetap_request_result", {
+      surface: "motion_web",
+      attempt_id: attemptId,
+      ...details,
+      outcome: reason === "cancelled" ? "cancelled" : "failure",
+      ...(code ? { error_code: code } : {}),
+    });
+    return { ok: false, data, errorCode: code, diagnostics: details };
+  };
+  try {
+    const response = await fetch(
+      stage === "challenge" ? "/auth/one-tap/challenge" : "/auth/one-tap",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      },
+    );
+    httpStatus = response.status;
+    // HTTP failures need their status even if the proxy returns HTML instead of JSON.
+    // Do not swallow a timeout or cancellation while reading the body.
+    const data = (await response.json().catch((error) => {
+      if (signal.aborted || !isErrorNamed(error, "SyntaxError")) throw error;
+      return null;
+    })) as (Partial<T> & OneTapFailure) | null;
+    signal.throwIfAborted();
+    if (!response.ok) {
+      return fail(
+        isOneTapUpstreamFailureReason(data?.reason) ? data.reason : "http_error",
+        normalizeLoginErrorCode(
+          data?.code ??
+            (stage === "challenge"
+              ? response.status === 404
+                ? "ONE_TAP_UNAVAILABLE"
+                : "AUTH_UNAVAILABLE"
+              : "UNKNOWN"),
+        ),
+        data ?? undefined,
+      );
+    }
+    if (!data || !valid(data)) {
+      return fail(
+        "invalid_response",
+        stage === "challenge" ? "ONE_TAP_UNAVAILABLE" : normalizeLoginErrorCode(data?.code),
+        data ?? undefined,
+      );
+    }
+    const details = diagnostics();
+    const serverDateMs = Date.parse(response.headers.get("date") ?? "");
+    if (
+      stage === "challenge" &&
+      challengeRemainingMs(
+        (data as Partial<OneTapChallenge>).expiresAt!,
+        serverDateMs,
+        details.elapsed_ms,
+      ) <= 0
+    ) {
+      return fail("challenge_expired", "CHALLENGE_INVALID");
+    }
+    void trackMotion("onetap_request_result", {
+      surface: "motion_web",
+      attempt_id: attemptId,
+      ...details,
+      outcome: "success",
+    });
+    return { ok: true, data: data as T, diagnostics: details, serverDateMs };
+  } catch (error) {
+    if (
+      (signal.aborted && timeoutSignal.aborted && signal.reason === timeoutSignal.reason) ||
+      isErrorNamed(error, "TimeoutError")
+    ) {
+      return fail("browser_timeout", "NETWORK_TIMEOUT");
+    }
+    if (parentSignal.aborted || isErrorNamed(error, "AbortError")) {
+      return fail("cancelled");
+    }
+    return fail("network_error", "AUTH_UNAVAILABLE");
+  }
 }
 
 export function getOneTapGeneration(): number {
@@ -805,13 +984,13 @@ export function useMotionGoogleOneTap({
     if (!eligible) return;
 
     const isExplicitRetry = retrySeq > 0;
-    const attemptId = crypto.randomUUID();
     const deviceType: "desktop" | "mobile" =
       window.innerWidth >= ONETAP_DESKTOP_MIN_WIDTH ? "desktop" : "mobile";
 
     // After a manual Studio sign-out One Tap stays hidden until the user signs in again (product requirement:
     // signing out must not invite an immediate re-login); the one-shot flag still covers in-place logout.
     if (!isExplicitRetry && (consumeOneTapLogoutSuppression() || isOdSilentSignInOptedOut())) {
+      const attemptId = crypto.randomUUID();
       void trackMotion("onetap_prompt_attempt", {
         surface: "motion_web",
         attempt_id: attemptId,
@@ -832,6 +1011,7 @@ export function useMotionGoogleOneTap({
     let disposed = false;
     let timerId: number | null = null;
     const abortController = new AbortController();
+    let resumeOnVisible: (() => void) | undefined;
 
     const cancelRun = () => {
       disposed = true;
@@ -839,76 +1019,76 @@ export function useMotionGoogleOneTap({
         window.clearTimeout(timerId);
         timerId = null;
       }
+      if (resumeOnVisible) document.removeEventListener("visibilitychange", resumeOnVisible);
+      resumeOnVisible = undefined;
       abortController.abort();
     };
     activeCancelHooks.add(cancelRun);
 
-    const isStale = () => disposed || generationAtStart !== oneTapGeneration;
+    const isRunStale = () => disposed || generationAtStart !== oneTapGeneration;
+    let attemptGeneration = 0;
+    let automaticRenewals = 0;
     // Business pages prompt no earlier than `delayMs` after the page was entered (an explicit retry prompts at
     // once). The challenge and then the GIS script are fetched right away, so their round trips overlap that wait
     // instead of following it.
     const promptNotBefore =
       Date.now() + (isExplicitRetry ? 0 : Math.max(0, delayMs - pageAgeRef.current()));
 
-    void (async () => {
+    const startAttempt = async () => {
+      if (isRunStale()) return;
+      const attemptId = crypto.randomUUID();
+      const thisAttempt = ++attemptGeneration;
+      const isStale = () => isRunStale() || thisAttempt !== attemptGeneration;
       // Acquire a one-time anti-replay challenge bound to a same-origin HttpOnly cookie.
-      let challenge: { challengeId: string; nonce: string; clientId: string; expiresAt: string };
-      try {
-        const challengeRes = await fetch("/auth/one-tap/challenge", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ attemptId }),
-          signal: createFetchSignal(abortController.signal, exchangeTimeoutMs),
+      const result = await requestOneTapJson<OneTapChallenge>(
+        "challenge",
+        { attemptId },
+        attemptId,
+        abortController.signal,
+        exchangeTimeoutMs,
+        validChallenge,
+      );
+      if (!result.ok) {
+        // No credential has been received yet. A disabled (404) endpoint is still silent in the UI.
+        void trackMotion("onetap_prompt_observed", {
+          surface: "motion_web",
+          attempt_id: attemptId,
+          outcome:
+            result.diagnostics.failure_reason === "cancelled"
+              ? "challenge_cancelled"
+              : "challenge_failed",
+          reason:
+            result.diagnostics.failure_reason === "cancelled"
+              ? "cancelled"
+              : (result.errorCode ?? "UNKNOWN"),
+          ...result.diagnostics,
         });
-        if (!challengeRes.ok) {
-          if (challengeRes.status !== 404 && !isStale()) {
-            const errData = (await challengeRes.json().catch(() => null)) as {
-              code?: string;
-              message?: string;
-              error?: string;
-            } | null;
-            void trackMotion("onetap_login_failed", {
-              surface: "motion_web",
-              attempt_id: attemptId,
-              error_code: normalizeLoginErrorCode(errData?.code ?? "AUTH_UNAVAILABLE"),
-            });
-            // Prompt was never shown and the user never clicked One Tap; degrade
-            // silently without showing a failure alert (ERR-01/06).
-          }
-          return;
-        }
-        const payload = (await challengeRes.json()) as Partial<typeof challenge>;
-        if (!payload.challengeId || !payload.nonce || !payload.clientId) {
-          if (!isStale()) {
-            void trackMotion("onetap_login_failed", {
-              surface: "motion_web",
-              attempt_id: attemptId,
-              error_code: "ONE_TAP_UNAVAILABLE",
-            });
-          }
-          return;
-        }
-        challenge = {
-          challengeId: payload.challengeId,
-          nonce: payload.nonce,
-          clientId: payload.clientId,
-          expiresAt: payload.expiresAt ?? "",
-        };
-      } catch (err) {
-        if (!isStale()) {
-          const isTimeout =
-            err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-          void trackMotion("onetap_login_failed", {
-            surface: "motion_web",
-            attempt_id: attemptId,
-            error_code: isTimeout ? "NETWORK_TIMEOUT" : "AUTH_UNAVAILABLE",
-          });
-        }
         return;
       }
-
       if (isStale()) return;
+      const challenge = result.data;
+      // Anchor expiry to server time when present, conservatively allowing for HTTP Date
+      // rounding and the round trip. Keep both wall and monotonic deadlines for suspended tabs.
+      const remainingMs = challengeRemainingMs(
+        challenge.expiresAt,
+        result.serverDateMs,
+        result.diagnostics.elapsed_ms,
+      );
+      const expiresAt = Date.now() + remainingMs;
+      const monotonicExpiry = performance.now() + remainingMs;
+      const isExpired = () => Date.now() >= expiresAt || performance.now() >= monotonicExpiry;
+      if (isExpired()) {
+        // Do not spin if an upstream response is already expired (or the client clock is wrong).
+        void trackMotion("onetap_prompt_observed", {
+          surface: "motion_web",
+          attempt_id: attemptId,
+          outcome: "challenge_failed",
+          reason: "CHALLENGE_INVALID",
+          ...result.diagnostics,
+          failure_reason: "challenge_expired",
+        });
+        return;
+      }
 
       // Contact Google only once a valid challenge shows One Tap is available here (5000ms load timeout).
       const gis = await loadGoogleGisScript(loadTimeoutMs).then(
@@ -943,6 +1123,51 @@ export function useMotionGoogleOneTap({
 
       if (isStale()) return;
 
+      let exchangeStarted = false;
+      let promptEnded = false;
+      const clearPromptExpiry = () => {
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+      };
+      const renewExpiredChallenge = () => {
+        if (isStale() || exchangeStarted) return;
+        clearPromptExpiry();
+        // Invalidate old callbacks before GIS cancellation can synchronously deliver a moment.
+        attemptGeneration += 1;
+        void trackMotion("onetap_prompt_observed", {
+          surface: "motion_web",
+          attempt_id: attemptId,
+          outcome: "challenge_expired",
+          reason: "challenge_expired",
+          stage: "challenge",
+        });
+        try {
+          gis.cancel?.();
+        } catch {
+          /* Best-effort dismissal. */
+        }
+        removeOneTapAnchor();
+        if (automaticRenewals >= MAX_AUTOMATIC_CHALLENGE_RENEWALS) return;
+        automaticRenewals += 1;
+        if (document.visibilityState === "hidden") {
+          resumeOnVisible = () => {
+            if (document.visibilityState !== "visible") return;
+            document.removeEventListener("visibilitychange", resumeOnVisible!);
+            resumeOnVisible = undefined;
+            void startAttempt();
+          };
+          document.addEventListener("visibilitychange", resumeOnVisible);
+        } else {
+          void startAttempt();
+        }
+      };
+      if (isExpired()) {
+        renewExpiredChallenge();
+        return;
+      }
+
       const isDesktopViewport = window.innerWidth >= ONETAP_DESKTOP_MIN_WIDTH;
       const currentDeviceType: "desktop" | "mobile" = isDesktopViewport ? "desktop" : "mobile";
       if (isDesktopViewport) {
@@ -974,15 +1199,24 @@ export function useMotionGoogleOneTap({
         cancel_on_tap_outside: false,
         ...(isDesktopViewport ? { prompt_parent_id: ONETAP_ANCHOR_ID } : {}),
         callback: (credentialResponse: GoogleCredentialResponse) => {
-          if (isStale()) return;
+          if (isStale() || exchangeStarted) return;
           const idToken = credentialResponse.credential?.trim();
           if (!idToken) return;
-
+          // Record a credential delivered to the still-current attempt even if its
+          // challenge has just expired. The expiry outcome is observable without
+          // submitting the credential or hiding real user interaction from the funnel.
           void trackMotion("onetap_credential_received", {
             surface: "motion_web",
             attempt_id: attemptId,
             select_by: sanitizeTelemetryCode(credentialResponse.select_by) ?? "unknown",
           });
+
+          if (isExpired()) {
+            renewExpiredChallenge();
+            return;
+          }
+          exchangeStarted = true;
+          clearPromptExpiry();
 
           void (async () => {
             const {
@@ -995,63 +1229,30 @@ export function useMotionGoogleOneTap({
               utmTerm,
             } = collectOneTapAttribution();
 
-            let exchangeRes: Response;
-            try {
-              exchangeRes = await fetch("/auth/one-tap", {
-                method: "POST",
-                credentials: "same-origin",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                  challengeId: challenge.challengeId,
-                  idToken,
-                  attribution,
-                  ...(referralCode ? { referralCode } : {}),
-                }),
-                signal: createFetchSignal(abortController.signal, exchangeTimeoutMs),
-              });
-            } catch (err) {
-              if (isStale()) return;
-              const isTimeout =
-                err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-              const errorCode: RegisteredLoginErrorCode = isTimeout
-                ? "NETWORK_TIMEOUT"
-                : "AUTH_UNAVAILABLE";
-              void trackMotion("onetap_login_failed", {
-                surface: "motion_web",
-                attempt_id: attemptId,
-                error_code: errorCode,
-              });
-              onErrorRef.current?.(
-                "Sign-in failed. Please try again or choose another sign-in method.",
-                errorCode,
-              );
-              return;
-            }
-
+            const exchanged = await requestOneTapJson<OneTapExchange>(
+              "exchange",
+              {
+                challengeId: challenge.challengeId,
+                idToken,
+                attribution,
+                ...(referralCode ? { referralCode } : {}),
+              },
+              attemptId,
+              abortController.signal,
+              exchangeTimeoutMs,
+              (data) => data.authenticated === true,
+            );
             if (isStale()) return;
 
-            const data = (await exchangeRes.json().catch(() => null)) as {
-              authenticated?: boolean;
-              user?: {
-                id?: string;
-                appUserId?: string | null;
-                email?: string | null;
-                displayName?: string;
-              };
-              activeWorkspaceId?: string;
-              isNewUser?: boolean;
-              planTier?: string;
-              code?: string;
-              message?: string;
-              error?: string;
-            } | null;
-
-            if (!exchangeRes.ok || !data?.authenticated) {
-              const errorCode = normalizeLoginErrorCode(data?.code);
+            if (!exchanged.ok) {
+              const { diagnostics, data } = exchanged;
+              if (diagnostics.failure_reason === "cancelled") return;
+              const errorCode = exchanged.errorCode ?? "UNKNOWN";
               void trackMotion("onetap_login_failed", {
                 surface: "motion_web",
                 attempt_id: attemptId,
                 error_code: errorCode,
+                ...diagnostics,
               });
               const fallbackMessage =
                 errorCode === "ACCOUNT_BANNED"
@@ -1063,6 +1264,8 @@ export function useMotionGoogleOneTap({
             }
 
             if (isStale()) return;
+
+            const data = exchanged.data;
 
             // Identify the new account before reporting the sign-in so Tracert attributes it; PostHog
             // attribution comes from the session cookie this exchange just set.
@@ -1134,19 +1337,40 @@ export function useMotionGoogleOneTap({
         suppressed: false,
       });
 
+      // Renew only a live prompt. Browsers may throttle timers in suspended tabs;
+      // the callback independently checks the deadline before any exchange.
+      const scheduleExpiryCheck = () => {
+        timerId = window.setTimeout(
+          () => {
+            timerId = null;
+            if (isStale() || promptEnded || exchangeStarted) return;
+            if (isExpired()) renewExpiredChallenge();
+            else scheduleExpiryCheck();
+          },
+          Math.max(1, Math.min(expiresAt - Date.now(), monotonicExpiry - performance.now())),
+        );
+      };
+      scheduleExpiryCheck();
       gis.prompt((notification: GooglePromptMomentNotification) => {
         if (isStale()) return;
         if (notification?.isDisplayed?.()) {
           reportObserved("displayed", "displayed");
         } else if (notification?.isDismissedMoment?.()) {
+          promptEnded = true;
+          clearPromptExpiry();
           reportObserved("dismissed", notification.getDismissedReason?.());
         } else if (notification?.isNotDisplayed?.()) {
+          promptEnded = true;
+          clearPromptExpiry();
           reportObserved("skipped", notification.getNotDisplayedReason?.());
         } else if (notification?.isSkippedMoment?.()) {
+          promptEnded = true;
+          clearPromptExpiry();
           reportObserved("skipped", notification.getSkippedReason?.());
         }
       });
-    })();
+    };
+    void startAttempt();
 
     return () => {
       activeCancelHooks.delete(cancelRun);

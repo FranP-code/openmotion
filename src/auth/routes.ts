@@ -1116,6 +1116,26 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     const amrIdentity = deps.amrIdentity;
     const expectedOrigin = new URL(deps.config.APP_PUBLIC_ORIGIN).origin;
 
+    const oneTapLog = createLogger({ bindings: { component: "auth-one-tap" } });
+    for (const [path, stage] of [
+      ["/auth/one-tap/challenge", "challenge"],
+      ["/auth/one-tap", "exchange"],
+    ] as const) {
+      app.use(path, async (c, next) => {
+        if (c.req.method !== "POST") return next();
+        const startedAt = performance.now();
+        try {
+          await next();
+        } finally {
+          oneTapLog.info("Motion One Tap request result", {
+            stage,
+            httpStatus: c.res.status,
+            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+          });
+        }
+      });
+    }
+
     app.post("/auth/one-tap/challenge", async (c) => {
       c.header("Cache-Control", "no-store");
       c.header("Pragma", "no-cache");
@@ -1191,6 +1211,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           "content-type": "application/json; charset=utf-8",
           "cache-control": "no-store",
           pragma: "no-cache",
+          date: new Date().toUTCString(),
         });
         headers.append(
           "Set-Cookie",
@@ -1213,7 +1234,16 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         );
       } catch (error) {
         if (isAmrOneTapError(error)) {
-          return c.json(error.toJSON(), error.status);
+          return c.json(
+            {
+              ...error.toJSON(),
+              ...(error.reason ? { reason: error.reason } : {}),
+              ...(error.upstreamStatus !== undefined
+                ? { upstreamStatus: error.upstreamStatus }
+                : {}),
+            },
+            error.status,
+          );
         }
         if (isCloudError(error)) {
           return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 409 | 500 | 503);
@@ -1443,7 +1473,16 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         );
       } catch (error) {
         if (isAmrOneTapError(error)) {
-          return c.json(error.toJSON(), error.status);
+          return c.json(
+            {
+              ...error.toJSON(),
+              ...(error.reason ? { reason: error.reason } : {}),
+              ...(error.upstreamStatus !== undefined
+                ? { upstreamStatus: error.upstreamStatus }
+                : {}),
+            },
+            error.status,
+          );
         }
         if (isCloudError(error)) {
           return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 409 | 500 | 503);
