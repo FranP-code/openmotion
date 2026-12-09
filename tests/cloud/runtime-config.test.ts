@@ -1,3 +1,6 @@
+import { assertContractResponse } from "./openapi-assertions.ts";
+import { documentedRoutes, serializeMotionOpenApi } from "../../src/openapi/document.ts";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -52,14 +55,29 @@ describe("Studio runtime descriptor", () => {
   ] as const) {
     it(`reports the preview origin with ${setting}`, async () => {
       const app = createApp(previewOrigin);
+      const bodies: string[] = [];
       for (const route of ["/__hyperframes_config", MOTION_RUNTIME_CONFIG_ROUTE]) {
-        const response = await app.request(route);
-        assert.equal(response.status, 200, route);
-        const body = (await response.json()) as { diskless?: unknown; previewOrigin?: unknown };
-        assert.equal(body.diskless, true, route);
-        assert.equal(body.previewOrigin, expected, route);
-        assert.equal("gamePlayOrigin" in body && body.gamePlayOrigin, null, route);
+        for (const query of ["", "?projectId=11111111-1111-4111-8111-111111111111"]) {
+          const response = await app.request(route + query);
+          assert.equal(response.status, 200, route);
+          await assertContractResponse("GET", route, response);
+          assert.match(response.headers.get("content-type") ?? "", /^application\/json/, route);
+          const text = await response.text();
+          const body = JSON.parse(text) as {
+            diskless?: unknown;
+            mode?: unknown;
+            previewOrigin?: unknown;
+          };
+          assert.equal(body.diskless, true, route);
+          assert.equal(body.mode, "cloud-diskless", route);
+          assert.equal(body.previewOrigin, expected, route);
+          assert.equal("gamePlayOrigin" in body && body.gamePlayOrigin, null, route);
+          bodies.push(text);
+        }
       }
+      assert.equal(bodies[2], bodies[0]);
+      assert.equal(bodies[3], bodies[1]);
+      assert.notEqual(bodies[1], bodies[0]);
     });
   }
 
@@ -124,4 +142,23 @@ describe("Studio runtime descriptor", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it("keeps the versioned HTTP contract deterministic and tied to actual Hono registrations", () => {
+  const snapshot = readFileSync(
+    new URL("../../openapi/motion.openapi.json", import.meta.url),
+    "utf8",
+  );
+  assert.equal(snapshot, serializeMotionOpenApi());
+  assert.equal(snapshot, serializeMotionOpenApi());
+  assert.equal(documentedRoutes.length, 20);
+  const registered = createApp().routes;
+  for (const { method, honoPath, operation } of documentedRoutes) {
+    // Hono dispatches implicit HEAD through GET; real response semantics are verified separately.
+    const routeMethod = method === "head" ? "GET" : method.toUpperCase();
+    assert.ok(
+      registered.some((route) => route.method === routeMethod && route.path === honoPath),
+      operation.operationId + " is not mounted at " + honoPath,
+    );
+  }
 });

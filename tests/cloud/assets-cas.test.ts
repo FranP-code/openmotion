@@ -1,3 +1,4 @@
+import { assertContractResponse, assertContractRequest } from "./openapi-assertions.ts";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
@@ -462,16 +463,66 @@ describe("AssetLibraryService: Presigned Tickets, Confirm Ownership, URL Import 
       },
     });
 
-    const ticket = await service.createUploadTicket(authFor(), {
+    const ticketBody = {
       purpose: "project_asset",
       filename: "Inter-Bold.woff2",
       mimeType: "font/woff2",
-      sizeBytes: 42_000,
+      bytes: 42_000,
       targetPath: "assets/fonts/Inter-Bold.woff2",
       licenseFilename: "OFL.txt",
       licenseBytes: 4096,
       requestId: "req-font-1",
+    };
+    const assertTicket = (input: unknown) =>
+      assertContractRequest("POST", "/motion-api/assets/uploads/tickets", input);
+    assertTicket(ticketBody);
+    assertTicket({ ...ticketBody, sizeBytes: null });
+    assertTicket({ ...ticketBody, bytes: "42000" });
+    const {
+      bytes: _bytes,
+      licenseFilename: _license,
+      licenseBytes: _licenseBytes,
+      ...basicTicket
+    } = ticketBody;
+    assertTicket({ ...basicTicket, sizeBytes: 42_000 });
+    assert.throws(() => assertTicket(basicTicket), "A size alias must be present");
+    assert.throws(
+      () => assertTicket({ ...basicTicket, sizeBytes: null }),
+      "Null without bytes is not a size",
+    );
+    assert.throws(
+      () => assertTicket({ ...ticketBody, sizeBytes: 0 }),
+      "sizeBytes takes precedence over bytes",
+    );
+    assert.throws(() =>
+      assertTicket({ ...basicTicket, sizeBytes: 42_000, licenseFilename: "OFL.txt" }),
+    );
+    assert.throws(() => assertTicket({ ...basicTicket, sizeBytes: 42_000, licenseBytes: 4096 }));
+    const ticketApp = createAssetRoutes({ assetService: service, getAuth: () => authFor() });
+    for (const invalid of [
+      basicTicket,
+      { ...ticketBody, sizeBytes: 0 },
+      { ...basicTicket, sizeBytes: 42_000, licenseFilename: "OFL.txt" },
+      { ...basicTicket, sizeBytes: 42_000, licenseBytes: 4096 },
+    ]) {
+      const rejected = await ticketApp.request("/uploads/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(invalid),
+      });
+      assert.equal(rejected.status, 400);
+      await assertContractResponse("POST", "/motion-api/assets/uploads/tickets", rejected);
+    }
+    const ticketResponse = await ticketApp.request("/uploads/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ticketBody),
     });
+    await assertContractResponse("POST", "/motion-api/assets/uploads/tickets", ticketResponse);
+    assert.equal(ticketResponse.status, 201);
+    const ticket = (await ticketResponse.json()) as Awaited<
+      ReturnType<AssetLibraryService["createUploadTicket"]>
+    >;
 
     assert.equal(ticket.s3StagingKey, uploadStagingKey(WID_A, ticket.uploadId));
     assert.ok(ticket.licenseUpload);
@@ -563,9 +614,57 @@ describe("AssetLibraryService: Presigned Tickets, Confirm Ownership, URL Import 
         },
       },
     });
-    const confirmed = await confirmService.confirmUploadTicket(authFor(), ticket.uploadId, {
-      name: "Inter Bold",
+    const confirmApp = createAssetRoutes({
+      assetService: confirmService,
+      getAuth: () => authFor(),
     });
+    const confirmBody = { name: "Inter Bold" };
+    assertContractRequest("POST", "/motion-api/assets/uploads/{uploadId}/confirm", confirmBody);
+    const confirmedRes = await confirmApp.request("/uploads/" + ticket.uploadId + "/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(confirmBody),
+    });
+    assert.equal(confirmedRes.status, 202);
+    await assertContractResponse(
+      "POST",
+      "/motion-api/assets/uploads/{uploadId}/confirm",
+      confirmedRes,
+    );
+    const confirmed = (await confirmedRes.json()) as Awaited<
+      ReturnType<AssetLibraryService["confirmUploadTicket"]>
+    >;
+    const { db: replayDb } = createScriptedDb({
+      selectQueue: [
+        [
+          {
+            ...storedTicketRow,
+            state: "uploaded",
+            resultPayload: { jobId: confirmed.jobId },
+          },
+        ],
+      ],
+    });
+    const replayService = new AssetLibraryService({
+      db: replayDb,
+      storage,
+      queues: {
+        enqueueMediaIngest: async () => {
+          throw new Error("Must not enqueue again");
+        },
+      },
+    });
+    const replayApp = createAssetRoutes({ assetService: replayService, getAuth: () => authFor() });
+    const replayRes = await replayApp.request("/uploads/" + ticket.uploadId + "/complete", {
+      method: "POST",
+    });
+    assert.equal(replayRes.status, 200);
+    await assertContractResponse(
+      "POST",
+      "/motion-api/assets/uploads/{uploadId}/complete",
+      replayRes,
+    );
+    assert.equal((await replayRes.json()).jobId, confirmed.jobId);
     assert.equal(confirmed.state, "queued");
     assert.equal(confirmed.replayed, false);
     assert.ok(confirmed.jobId);
@@ -750,6 +849,51 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
     assert.equal((await app.request("http://localhost/?audioKind=unknown")).status, 400);
   });
 
+  it("serves the documented list and selected asset version DTOs", async () => {
+    const now = new Date();
+    const assetRows = [
+      {
+        id: AID_A,
+        name: "Hero",
+        modality: "image",
+        createdAt: now,
+        updatedAt: now,
+        currentVersionId: VID_A,
+      },
+    ];
+    const versionRows = [
+      {
+        id: VID_A,
+        assetId: AID_A,
+        source: "upload",
+        createdAt: now,
+        filename: "hero.png",
+        mimeType: "image/png",
+        sizeBytes: 10,
+        sha256: SHA_A,
+        width: 1,
+        height: 1,
+        references: [],
+      },
+    ];
+    const { db } = createScriptedDb({
+      selectQueue: [assetRows, versionRows, assetRows, versionRows],
+    });
+    const service = new AssetLibraryService({
+      db,
+      storage: new MemoryStorage(),
+      queues: { enqueueMediaIngest: async () => ({}) as never },
+    });
+    const app = createAssetRoutes({ assetService: service, getAuth: () => authFor() });
+    const list = await app.request("/");
+    assert.equal(list.status, 200);
+    await assertContractResponse("GET", "/motion-api/assets", list);
+    const detail = await app.request("/" + AID_A + "?versionId=" + VID_A);
+    assert.equal(detail.status, 200);
+    await assertContractResponse("GET", "/motion-api/assets/{assetId}", detail);
+    assert.equal((await detail.json()).version.id, VID_A);
+  });
+
   it("answers HEAD directly from PG metadata (no S3 redirect) and GET with 302 + Cache-Control/Vary headers", async () => {
     const storage = new MemoryStorage();
     const thumbKey = thumbnailKey(WID_A, SHA_A, "w320");
@@ -805,6 +949,11 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       method: "HEAD",
     });
     assert.equal(headRes.status, 200);
+    await assertContractResponse(
+      "HEAD",
+      "/motion-api/assets/{assetId}/versions/{versionId}/file",
+      headRes,
+    );
     assert.equal(headRes.headers.get("content-type"), "image/png");
     assert.equal(headRes.headers.get("content-length"), "12345");
     assert.equal(headRes.headers.get("accept-ranges"), "bytes");
@@ -814,6 +963,11 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
     // GET responds 302 to S3 presigned GET URL with attachment Content-Disposition & strict cache headers.
     const getRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?download=1`);
     assert.equal(getRes.status, 302);
+    await assertContractResponse(
+      "GET",
+      "/motion-api/assets/{assetId}/versions/{versionId}/file",
+      getRes,
+    );
     assert.equal(getRes.headers.get("cache-control"), "private, max-age=60");
     assert.equal(getRes.headers.get("vary"), "Origin, Cookie");
     assert.match(
@@ -861,6 +1015,11 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       `http://localhost/${AID_A}/versions/${VID_A}/file?frame=1&retry=1`,
     );
     assert.equal(videoRetryRes.status, 302);
+    await assertContractResponse(
+      "GET",
+      "/motion-api/assets/{assetId}/versions/{versionId}/file",
+      videoRetryRes,
+    );
     assert.equal(videoRetryRes.headers.get("cache-control"), "no-store");
     assert.equal(storage.presignedGets.at(-1)?.disposition, "inline");
     assert.equal(storage.presignedGets.at(-1)?.cacheWindowSec, 0);
@@ -1376,7 +1535,7 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       eventBus,
       queues: { enqueueMediaIngest: async () => ({}) as never },
     });
-    const instantTicket = await instantSvc.createUploadTicket(authFor(), {
+    const instantTicketBody = {
       purpose: "project_asset",
       targetProjectId: PID_A,
       targetPath: "assets/dup.mp4",
@@ -1385,7 +1544,26 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       sizeBytes,
       expectedSha256: SHA_A,
       allowInstantCommit: true,
+    };
+    assertContractRequest("POST", "/motion-api/assets/uploads/tickets", instantTicketBody);
+    const instantTicketApp = createAssetRoutes({
+      assetService: instantSvc,
+      getAuth: () => authFor(),
     });
+    const instantTicketResponse = await instantTicketApp.request("/uploads/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(instantTicketBody),
+    });
+    await assertContractResponse(
+      "POST",
+      "/motion-api/assets/uploads/tickets",
+      instantTicketResponse,
+    );
+    assert.equal(instantTicketResponse.status, 200);
+    const instantTicket = (await instantTicketResponse.json()) as Awaited<
+      ReturnType<AssetLibraryService["createUploadTicket"]>
+    >;
     assert.equal(instantTicket.instantCommitted, true);
     assert.equal(instantTicket.projectPath, "assets/dup.mp4");
     assert.equal(instantTicket.sha256, SHA_A);
@@ -1430,7 +1608,7 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       eventBus,
       queues: { enqueueMediaIngest: async () => ({}) as never },
     });
-    const mpTicket = await mpSvc.createUploadTicket(authFor(), {
+    const mpTicketBody = {
       purpose: "project_asset",
       targetProjectId: PID_A,
       targetPath: "assets/big.mp4",
@@ -1438,7 +1616,19 @@ describe("Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
       mimeType: "video/mp4",
       sizeBytes: mpSize,
       multipart: true,
+    };
+    assertContractRequest("POST", "/motion-api/assets/uploads/tickets", mpTicketBody);
+    const mpTicketApp = createAssetRoutes({ assetService: mpSvc, getAuth: () => authFor() });
+    const mpTicketResponse = await mpTicketApp.request("/uploads/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(mpTicketBody),
     });
+    await assertContractResponse("POST", "/motion-api/assets/uploads/tickets", mpTicketResponse);
+    assert.equal(mpTicketResponse.status, 201);
+    const mpTicket = (await mpTicketResponse.json()) as Awaited<
+      ReturnType<AssetLibraryService["createUploadTicket"]>
+    >;
     assert.equal(mpTicket.mode, "multipart");
     assert.equal(mpTicket.partSize, 8 * 1024 * 1024);
     assert.equal(mpTicket.totalParts, 3);

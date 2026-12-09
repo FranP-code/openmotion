@@ -121,6 +121,11 @@ jobs:
       - name: Install locked Motion dependencies
         if: steps.scope.outputs.full == 'true'
         run: npm ci --no-audit --no-fund
+      - name: Verify the checked-in HTTP contract
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          npm run openapi:check
+          node --test tests/openapi-shadow.test.mjs
       - name: Check source and Studio types
         if: steps.scope.outputs.full == 'true'
         run: |

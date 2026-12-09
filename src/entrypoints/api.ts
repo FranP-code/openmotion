@@ -1,3 +1,4 @@
+import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { projectSourceReadUrl } from "../../shared/project-source-url.ts";
 import { formatFileVersion } from "../studio/etag.ts";
 import { readMcpProjectFile, type ProjectFileQuery } from "../mcp/project-file-read.ts";
@@ -3243,7 +3244,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     );
   });
 
-  app.get("/api/health/ready", async (c) => {
+  app.get(httpPaths.ready, async (c) => {
     const report = await checkReadiness();
     return c.json(report, report.ok ? 200 : 503);
   });
@@ -3769,7 +3770,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     createSessionsRouter({ workspace, catalog, exports: exportsService, cloudTracking }),
   );
   app.route("/", createArchivesRouter({ archives }));
-  app.route("/motion-api/assets", createAssetRoutes({ assetService: assets }));
+  app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route("/motion-api", createExportRoutes({ exportService: exportsService }));
   app.route(
     "/motion-api/models",

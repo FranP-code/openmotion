@@ -1,3 +1,4 @@
+import { motionHttpPaths as httpPaths } from "../../openapi/paths.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
@@ -10,7 +11,6 @@ import type { AuthContext } from "../../contracts/auth.ts";
 import type { ProjectEvent, SelectionEvent } from "../../contracts/events.ts";
 import { projectChannel, selectionChannel, workspaceCatalogChannel } from "../../infra/redis.ts";
 import { isUuid } from "../../../shared/project-validation.ts";
-import { MOTION_RUNTIME_CONFIG_ROUTE } from "../../../shared/spa-routes.ts";
 import {
   extractWildcardPath,
   getAuthContext,
@@ -479,7 +479,7 @@ export function createStudioSystemRoutes(
   });
 
   // GET /__hyperframes_config and MOTION_RUNTIME_CONFIG_ROUTE — Studio runtime descriptor.
-  for (const route of ["/__hyperframes_config", MOTION_RUNTIME_CONFIG_ROUTE]) {
+  for (const route of [httpPaths.legacyRuntimeConfig, httpPaths.runtimeConfig]) {
     app.get(route, async (c) => {
       const projectId = c.req.query("projectId");
       return c.json({

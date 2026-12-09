@@ -208,5 +208,6 @@ The following host-local features from the legacy desktop runtime have been remo
 Automated checks, containerized integration tests, live upstream billing, and human visual review remain distinct evidence tiers:
 
 - **Static & Unit Gates**: `npm run typecheck:studio`, `npm run build:studio`, `npm run design:check`, `npm run test:studio`, `tests/mcp-onboarding.test.ts`, and `tests/cloud/*` verify contracts, schemas, RBAC, isolation, and UI resilience deterministically (using `MODEL_GATEWAY_MODE=mock` and mocked/containerized Postgres, Redis, and S3-compatible storage such as RustFS).
+- **Versioned HTTP Contract**: The initial [OpenAPI snapshot](../openapi.md) covers 20 application-origin operations, with deterministic generation and HTTP fixtures. The PR compatibility comparison is advisory; it does not cover every Hono route or replace service behavior checks.
 - **Container Stack Verification**: `docker compose up` validates end-to-end `api` + `worker-media` + `worker-render` + Postgres + Redis + RustFS (S3) health, presigned uploads, Streamable HTTP `/mcp`, and MP4 exports.
 - **External Platform & Visual Acceptance**: Real OpenDesign OIDC sign-in, live paid OpenDesign Model Gateway execution, public HTTPS ChatGPT Cloud OAuth 2.1 handshakes, and human audiovisual review of rendered films require live environment credentials and human inspection.

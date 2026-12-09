@@ -1,3 +1,4 @@
+import { assertContractResponse, assertContractRequest } from "./openapi-assertions.ts";
 import assert from "node:assert/strict";
 import { McpToolDispatcher } from "../../src/mcp/tool-dispatcher.ts";
 import { parseConfig } from "../../src/infra/config.ts";
@@ -1320,22 +1321,26 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
         ? new Response(null, { status: 502 })
         : new Response('<div style="background: #000;">Hello</div>'),
     );
-    const add = (version: string, requestId = randomUUID()) =>
-      env.studioApp.request(`/api/projects/${projectId}/text-edits`, {
+    const add = (version: string, requestId = randomUUID()) => {
+      const input = {
+        installComponent: "blur-in",
+        files: [{ path: host, baseVersion: version, content: mounted }],
+        label: "Add Blur In",
+      };
+      assertContractRequest("POST", "/api/projects/{id}/text-edits", input);
+      return env.studioApp.request(`/api/projects/${projectId}/text-edits`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": requestId },
-        body: JSON.stringify({
-          installComponent: "blur-in",
-          files: [{ path: host, baseVersion: version, content: mounted }],
-          label: "Add Blur In",
-        }),
+        body: JSON.stringify(input),
       });
+    };
     assert.equal((await add(prior.version)).status, 502);
     assert.equal((await read(host))?.version, prior.version);
     assert.equal(await read(effect), null);
     fail = false;
     const id = randomUUID();
     const response = await add(prior.version, id);
+    await assertContractResponse("POST", "/api/projects/{id}/text-edits", response);
     assert.equal(response.status, 200, await response.clone().text());
     const receipt = await response.json();
     assert.deepEqual(receipt.changedPaths.sort(), [effect, host]);
@@ -1695,7 +1700,9 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     assert.equal((await env.files.readTextFile(env.auth, projectId, file))?.version, version);
     const saved = await post("text-edits/batch", { operations });
     assert.equal(saved.status, 200, await saved.clone().text());
+    await assertContractResponse("POST", "/api/projects/{id}/text-edits/batch", saved);
     const receipt = await saved.json();
+    assertContractRequest("POST", "/api/projects/{id}/text-edits/batch", { operations });
     assert.deepEqual(
       receipt.committed.map((r: { id: string }) => r.id),
       ["first", "next"],
@@ -1711,6 +1718,20 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     ).json();
     assert.equal(conflict.failed.status, 409);
     assert.deepEqual(conflict.committed, []);
+    const oversized = await env.studioApp.request(base + "/text-edits/batch", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(32 * 1024 * 1024 + 1),
+      },
+      body: "{}",
+    });
+    assert.equal(
+      oversized.status,
+      500,
+      "Current Studio error handler maps bodyLimit HTTPException to 500",
+    );
+    await assertContractResponse("POST", "/api/projects/{id}/text-edits/batch", oversized);
   });
 
   it("splits a legacy anonymous clip using its preview-stamped hf-id", async () => {
@@ -1899,6 +1920,7 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
       return response;
     };
     const missing = await read(url + "&optional=1");
+    await assertContractResponse("GET", "/api/projects/{id}/file-source", missing);
     assert.equal((await missing.json()).missing, true);
     await env.files.commitChanges(env.auth, {
       projectId,
@@ -1920,6 +1942,7 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     const version = (await committed.json()).committed[0].versions[path];
     const after = await read(url, { headers: { "If-None-Match": before.version } });
     assert.equal(after.status, 200);
+    await assertContractResponse("GET", "/api/projects/{id}/file-source", after);
     assert.equal((await after.json()).content, next);
     assert.equal(after.headers.get("etag"), version);
     assert.equal((await (await read(url + "&view=metadata")).json()).version, version);
@@ -2093,6 +2116,7 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
 
     const presignBeforeRenderHead = env.storage.presignGetCalls;
     const headRender = await env.studioApp.request(`/api/render/${jobId}/view`, { method: "HEAD" });
+    await assertContractResponse("HEAD", "/api/render/{jobId}/{action}", headRender);
     assert.equal(headRender.status, 200);
     assert.equal(headRender.headers.get("content-type"), "video/mp4");
     assert.equal(headRender.headers.get("content-length"), "987654");
@@ -2105,6 +2129,7 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     );
 
     const getRenderView = await env.studioApp.request(`/api/render/${jobId}/view`);
+    await assertContractResponse("GET", "/api/render/{jobId}/{action}", getRenderView);
     assert.equal(getRenderView.status, 302);
     assert.equal(getRenderView.headers.get("cache-control"), "private, max-age=60");
     assert.equal(getRenderView.headers.get("vary"), "Origin, Cookie");
@@ -2505,16 +2530,15 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     });
     assert.equal(failedRender.status, 500);
     // Subsequent render on healthy studio must succeed (NOT 409 EXPORT_BUSY!).
+    const renderBody = { format: "mp4", composition: "index.html", variables: { theme: "dark" } };
+    assertContractRequest("POST", "/api/projects/{id}/render", renderBody);
     const retryRender = await env.studioApp.request(`/api/projects/${created.projectId}/render`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        format: "mp4",
-        composition: "index.html",
-        variables: { theme: "dark" },
-      }),
+      body: JSON.stringify(renderBody),
     });
     assert.equal(retryRender.status, 200);
+    await assertContractResponse("POST", "/api/projects/{id}/render", retryRender);
     const retryRenderJson = (await retryRender.json()) as {
       settings: { variables?: Record<string, unknown> };
     };
@@ -2554,6 +2578,7 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     const url = `/api/projects/${projectId}`;
     const open = await env.studioApp.request(url + "?view=editor");
     assert.equal(open.status, 200);
+    await assertContractResponse("GET", "/api/projects/{id}", open);
     const listing = await open.json();
     assert.deepEqual(listing.files.sort(), [
       "assets/clip.mp4",
@@ -2568,14 +2593,18 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
       [sha256Hex(source)],
     );
 
-    const details = await (await env.studioApp.request(url + "?view=asset-details")).json();
+    const detailResponse = await env.studioApp.request(url + "?view=asset-details");
+    await assertContractResponse("GET", "/api/projects/{id}", detailResponse);
+    const details = await detailResponse.json();
     assert.equal(details.assetDetailsKey, listing.assetDetailsKey);
     assert.deepEqual(details.fonts, [{ ...font, path: "assets/font.woff" }]);
     assert.deepEqual(
       reads.mock.calls.slice(1).map((call) => call.arguments[0].split("/").at(-1)),
       [sha256Hex("font bytes")],
     );
-    const full = await (await env.studioApp.request(url)).json();
+    const fullResponse = await env.studioApp.request(url);
+    await assertContractResponse("GET", "/api/projects/{id}", fullResponse);
+    const full = await fullResponse.json();
     assert.deepEqual(full.compositionRevisions, listing.compositionRevisions);
     assert.deepEqual(full.assetNames, details.assetNames);
     assert.deepEqual(full.fonts, details.fonts);
@@ -3062,9 +3091,11 @@ describe("Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     assert.equal(headWorkerRender.status, 200);
     assert.equal(headWorkerRender.headers.get("content-length"), "123456");
 
-    const rendersList = (await (
-      await env.studioApp.request(`/api/projects/${created.projectId}/renders`)
-    ).json()) as {
+    const rendersResponse = await env.studioApp.request(
+      `/api/projects/${created.projectId}/renders`,
+    );
+    await assertContractResponse("GET", "/api/projects/{id}/renders", rendersResponse);
+    const rendersList = (await rendersResponse.json()) as {
       renders: Array<{ id: string; status: string; bytes?: number }>;
     };
     assert.equal(rendersList.renders.find((r) => r.id === failedJobId)?.status, "failed");
