@@ -1483,7 +1483,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       const cookies = parseCookies(c.req.header("cookie"));
       const rawSession = cookies[SESSION_COOKIE_NAME];
       const isUnavailableView = c.req.query("unavailable") === "1";
-      const isReauthReturn = c.req.query("reauth") === "1";
+      const hasAttemptedSignIn =
+        c.req.query("reauth") === "1" || c.req.query("auth_cancelled") === "1";
       const signUpgradeSessionBinding = (sessionToken: string): string =>
         createHmac("sha256", trackingAttestationSecret)
           .update(`upgrade-retry:${sha256Hex(sessionToken)}`)
@@ -1511,23 +1512,21 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         }
         return `${retryUrl.pathname}${retryUrl.search}`;
       };
-      const buildReauthReturnToPath = (options?: { markReauth?: boolean }): string => {
+      const buildReauthReturnToPath = (): string => {
         const reauthUrl = new URL(parsedReqUrl.toString());
         reauthUrl.searchParams.set("requireAuth", "1");
         reauthUrl.searchParams.delete("expectedSession");
         reauthUrl.searchParams.delete("expectedAppUserId");
         reauthUrl.searchParams.delete("unavailable");
-        if (options?.markReauth) {
-          reauthUrl.searchParams.set("reauth", "1");
-        } else {
-          reauthUrl.searchParams.delete("reauth");
-        }
+        // Bound automatic sign-in to one attempt, regardless of which auth check
+        // fails on return. This marker controls navigation only, never authorization.
+        reauthUrl.searchParams.set("reauth", "1");
+        reauthUrl.searchParams.delete("auth_cancelled");
         return `${reauthUrl.pathname}${reauthUrl.search}`;
       };
       const buildLoginHref = (options?: {
         promptLogin?: boolean;
         switchAccount?: boolean;
-        markReauth?: boolean;
       }): string => {
         const params = new URLSearchParams();
         if (options?.switchAccount) {
@@ -1535,7 +1534,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         } else if (options?.promptLogin) {
           params.set("prompt", "login");
         }
-        params.set("returnTo", buildReauthReturnToPath({ markReauth: options?.markReauth }));
+        params.set("returnTo", buildReauthReturnToPath());
         return `/auth/login?${params.toString()}`;
       };
       const htmlNoticeResponse = (status: 401 | 403 | 409 | 503, html: string) =>
@@ -1552,14 +1551,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       const authRequiredResponse = (
         code: "UNAUTHORIZED" | "REAUTH_REQUIRED",
         errorMessage: string,
-        options?: { promptLogin?: boolean; markReauth?: boolean },
+        options?: { promptLogin?: boolean },
       ) => {
         const loginHref = buildLoginHref({
           promptLogin: options?.promptLogin,
-          markReauth: options?.markReauth,
         });
         if (prefersHtml) {
-          if (deps.oidc && !(options?.markReauth && isReauthReturn)) {
+          if (deps.oidc && !hasAttemptedSignIn) {
             return c.redirect(loginHref, 302);
           }
           return htmlNoticeResponse(
@@ -1714,7 +1712,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         return authRequiredResponse(
           "REAUTH_REQUIRED",
           "Your current session needs a fresh sign-in before opening billing so we can verify your OpenDesign account.",
-          { promptLogin: true, markReauth: true },
+          { promptLogin: true },
         );
       }
 
@@ -1731,7 +1729,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         return authRequiredResponse(
           "REAUTH_REQUIRED",
           "Your current session needs a fresh sign-in before opening billing so we can verify your OpenDesign account.",
-          { promptLogin: true, markReauth: true },
+          { promptLogin: true },
         );
       }
 
@@ -1753,7 +1751,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
             return authRequiredResponse(
               "REAUTH_REQUIRED",
               "Your OpenDesign sign-in verification has expired. Please sign in again before opening billing.",
-              { promptLogin: true, markReauth: true },
+              { promptLogin: true },
             );
           }
           if (error.code === "ACCOUNT_BANNED" || error.code === "ACCOUNT_FROZEN") {

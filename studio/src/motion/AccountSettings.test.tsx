@@ -758,6 +758,9 @@ it("routes upgrade links through /auth/upgrade-handoff with attribution in OIDC 
     expect(upgradeUrl.pathname).toBe("/auth/upgrade-handoff");
     expect(upgradeUrl.searchParams.get("targetPath")).toBe("/dashboard");
     expect(upgradeUrl.searchParams.get("billing")).toBe("plan");
+    expect(upgradeUrl.searchParams.get("requireAuth")).toBe("1");
+    expect(upgradeUrl.searchParams.get("expectedAppUserId")).toBe("usr_app_1");
+    expect(upgradeUrl.searchParams.has("reauth")).toBe(false);
     expect(upgradeUrl.searchParams.get("od_origin")).toBe("openmotion");
     expect(upgradeUrl.searchParams.get("od_entry_source")).toBe("openmotion_manage_subscription");
     expect(upgradeUrl.searchParams.get("od_entry_id")).toBeTruthy();
