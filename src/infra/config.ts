@@ -39,6 +39,81 @@ const renderCaptureWorkersEnv = z.preprocess(
   z.union([z.literal("auto"), z.number().int().min(1).max(8)]),
 );
 
+// Additional browser entry points are opt-in and must be configured explicitly.
+// Credentials can be injected through the same secret mechanism as OIDC_CLIENT_SECRET.
+const oidcTrustedHostSchema = z
+  .object({
+    origin: z.string().url(),
+    clientId: z.string().trim().min(1),
+    clientSecret: z
+      .string()
+      .refine((value) => value.trim().length > 0)
+      .optional(),
+    callbackUrl: z.string().url(),
+    postLogoutRedirectUri: z.string().url(),
+    // Never permit parent-domain session or transaction cookies.
+    cookieDomain: z.null(),
+  })
+  .strict();
+
+const oidcTrustedHostsEnv = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  if (!value.trim()) return undefined;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}, z.array(oidcTrustedHostSchema).min(1).optional());
+
+export type OidcTrustedHost = z.infer<typeof oidcTrustedHostSchema>;
+
+function validateOidcTrustedHosts(config: AppConfig): void {
+  if (!config.OIDC_TRUSTED_HOSTS) return;
+  const fail = () => {
+    throw new Error(
+      "INVALID_CONFIG: OIDC_TRUSTED_HOSTS requires distinct HTTPS origins, explicit same-origin callback/logout URLs and host-only cookies.",
+    );
+  };
+  if (config.AUTH_MODE !== "oidc") fail();
+  const primary = new URL(config.APP_PUBLIC_ORIGIN);
+  const seen = new Set([primary.hostname]);
+  for (const origin of [config.PREVIEW_PUBLIC_ORIGIN, config.GAME_PLAY_PUBLIC_ORIGIN]) {
+    if (origin) seen.add(new URL(origin).hostname);
+  }
+  const redirected = (config.APP_REDIRECT_FROM_HOSTS ?? "").split(",").map((host) => {
+    const normalized = host.trim().toLowerCase();
+    return primary.protocol === "https:"
+      ? normalized.replace(/:443$/, "")
+      : normalized.replace(/:80$/, "");
+  });
+  for (const entry of config.OIDC_TRUSTED_HOSTS) {
+    const origin = new URL(entry.origin);
+    const logout = new URL(entry.postLogoutRedirectUri);
+    if (
+      entry.origin !== origin.origin ||
+      origin.protocol !== "https:" ||
+      origin.hostname.endsWith(".") ||
+      seen.has(origin.hostname) ||
+      redirected.includes(origin.host) ||
+      (!origin.port && redirected.includes(`${origin.host}:443`)) ||
+      entry.callbackUrl !== `${origin.origin}/auth/callback` ||
+      logout.origin !== origin.origin ||
+      entry.postLogoutRedirectUri !== `${logout.origin}${logout.pathname}` ||
+      entry.cookieDomain !== null
+    )
+      fail();
+    seen.add(origin.hostname);
+    if (config.GAME_PLAY_PUBLIC_ORIGIN) {
+      try {
+        assertDistinctCookielessPlayOrigin(config.GAME_PLAY_PUBLIC_ORIGIN, entry.origin);
+      } catch {
+        fail();
+      }
+    }
+  }
+}
+
 const rawConfigSchema = z.object({
   // Core service
   APP_PUBLIC_ORIGIN: z.string().url().default("http://127.0.0.1:4173"),
@@ -97,6 +172,7 @@ const rawConfigSchema = z.object({
   OIDC_CLIENT_ID: optionalNonEmptyString,
   OIDC_CLIENT_SECRET: optionalNonEmptyString,
   OIDC_CALLBACK_URL: optionalUrl,
+  OIDC_TRUSTED_HOSTS: oidcTrustedHostsEnv,
   OIDC_SCOPES: z.string().min(1).default("openid profile email"),
   OIDC_CLAIM_SUB: z.string().min(1).default("sub"),
   OIDC_CLAIM_EMAIL: z.string().min(1).default("email"),
@@ -159,7 +235,11 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = rawConfigSchema.safeParse(env);
   if (!parsed.success) {
     const details = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
+      .map((issue) =>
+        issue.path[0] === "OIDC_TRUSTED_HOSTS"
+          ? "OIDC_TRUSTED_HOSTS: invalid host configuration"
+          : `${issue.path.join(".") || "<root>"}: ${issue.message}`,
+      )
       .join("; ");
     throw new Error(`INVALID_CONFIG: ${details}`);
   }
@@ -194,6 +274,8 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error(`INVALID_CONFIG: AUTH_MODE=oidc requires ${missing.join(", ")}`);
     }
   }
+
+  validateOidcTrustedHosts(config);
 
   // OpenDesign internal token requirement when live gateway mode is active on api or media worker.
   if (

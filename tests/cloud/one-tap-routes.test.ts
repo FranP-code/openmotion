@@ -170,8 +170,21 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.equal(noAmrRes.status, 404);
   });
 
-  it("runs full challenge -> exchange -> session projection -> /auth/me & account/summary with appUserId", async () => {
-    const config = makeConfig();
+  async function verifyOneTapFlow(origin: string) {
+    const config =
+      origin === PUBLIC_ORIGIN
+        ? makeConfig()
+        : makeConfig({
+            OIDC_TRUSTED_HOSTS: JSON.stringify([
+              {
+                origin,
+                clientId: "additional-web-client",
+                callbackUrl: `${origin}/auth/callback`,
+                postLogoutRedirectUri: `${origin}/`,
+                cookieDomain: null,
+              },
+            ]),
+          });
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
 
@@ -199,6 +212,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
         ) {
           assert.equal(headers.get("x-internal-token"), ONE_TAP_INTERNAL_TOKEN);
           const req = body as Record<string, unknown>;
+          assert.equal(req.expectedOrigin, origin);
           savedBindingHash = String(req.browserBindingHash);
           return Response.json({
             challengeId: "otc_motion_123",
@@ -216,7 +230,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
           const req = body as Record<string, unknown>;
           assert.equal(req.challengeId, "otc_motion_123");
           assert.equal(req.idToken, "google.id.token.jwt");
-          assert.equal(req.expectedOrigin, PUBLIC_ORIGIN);
+          assert.equal(req.expectedOrigin, origin);
           assert.equal(req.surface, "motion_web");
           assert.equal(req.browserBindingHash, savedBindingHash);
           assert.equal(req.referralCode, "REF42");
@@ -288,9 +302,12 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     );
 
     // 1. CSRF Origin rejection on challenge
-    const badOriginChallenge = await app.request("/auth/one-tap/challenge", {
+    const badOriginChallenge = await app.request(origin + "/auth/one-tap/challenge", {
       method: "POST",
-      headers: { Origin: "https://evil.example.com", "content-type": "application/json" },
+      headers: {
+        Origin: origin === PUBLIC_ORIGIN ? "https://other.example.test" : PUBLIC_ORIGIN,
+        "content-type": "application/json",
+      },
       body: JSON.stringify({ attemptId: "att-bad" }),
     });
     assert.equal(badOriginChallenge.status, 403);
@@ -300,9 +317,9 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     );
 
     // 2. Valid challenge request
-    const challengeRes = await app.request("/auth/one-tap/challenge", {
+    const challengeRes = await app.request(origin + "/auth/one-tap/challenge", {
       method: "POST",
-      headers: { Origin: PUBLIC_ORIGIN, "content-type": "application/json" },
+      headers: { Origin: origin, "content-type": "application/json" },
       body: JSON.stringify({ attemptId: "att-1" }),
     });
     assert.equal(challengeRes.status, 200);
@@ -327,25 +344,26 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.ok(ctxHeader.includes("SameSite=Lax"));
     assert.ok(ctxHeader.includes("Path=/auth"));
     assert.ok(ctxHeader.includes("Secure"));
+    assert.doesNotMatch(ctxHeader, /(?:^|;)\s*Domain=/i);
     assert.ok(ctxHeader.includes("Max-Age=900"));
     assert.ok(Number.isFinite(Date.parse(challengeRes.headers.get("date") ?? "")));
     const ctxToken = extractCookieValue(challengeCookies, expectedCookieName)!;
     assert.equal(sha256Hex(ctxToken), savedBindingHash);
 
     // 3. Exchange rejects missing binding cookie
-    const missingCookieRes = await app.request("/auth/one-tap", {
+    const missingCookieRes = await app.request(origin + "/auth/one-tap", {
       method: "POST",
-      headers: { Origin: PUBLIC_ORIGIN, "content-type": "application/json" },
+      headers: { Origin: origin, "content-type": "application/json" },
       body: JSON.stringify({ challengeId: "otc_motion_123", idToken: "google.id.token.jwt" }),
     });
     assert.equal(missingCookieRes.status, 400);
     assert.equal(((await missingCookieRes.json()) as { code: string }).code, "CHALLENGE_INVALID");
 
     // 4. Valid exchange issues om_session, clears per-challenge cookie, and forwards full odEntry contract
-    const exchangeRes = await app.request("/auth/one-tap", {
+    const exchangeRes = await app.request(origin + "/auth/one-tap", {
       method: "POST",
       headers: {
-        Origin: PUBLIC_ORIGIN,
+        Origin: origin,
         "content-type": "application/json",
         Cookie: `${expectedCookieName}=${ctxToken}`,
       },
@@ -374,6 +392,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     });
     assert.equal(exchangeRes.status, 200);
     const exchangeCookies = exchangeRes.headers.getSetCookie();
+    for (const cookie of exchangeCookies) assert.doesNotMatch(cookie, /(?:^|;)\s*Domain=/i);
     const sessionToken = extractCookieValue(exchangeCookies, SESSION_COOKIE_NAME)!;
     assert.ok(sessionToken && sessionToken.length >= 32);
     const clearedCtx = exchangeCookies.find((h) => h.startsWith(`${expectedCookieName}=`))!;
@@ -398,7 +417,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.ok(exchangePayload.activeWorkspaceId);
 
     // 5. GET /auth/me exposes user.appUserId
-    const meRes = await app.request("/auth/me", {
+    const meRes = await app.request(origin + "/auth/me", {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
     });
     assert.equal(meRes.status, 200);
@@ -407,7 +426,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.equal(meBody.user.appUserId, "usr_app_777");
 
     // 6. GET /motion-api/account/summary exposes user.appUserId
-    const summaryRes = await app.request("/motion-api/account/summary", {
+    const summaryRes = await app.request(origin + "/motion-api/account/summary", {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
     });
     assert.equal(summaryRes.status, 200);
@@ -416,7 +435,12 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     };
     assert.equal(summaryBody.user.id, exchangePayload.user.id);
     assert.equal(summaryBody.user.appUserId, "usr_app_777");
-  });
+  }
+
+  it("runs full challenge -> exchange -> session projection -> /auth/me & account/summary with appUserId", () =>
+    verifyOneTapFlow(PUBLIC_ORIGIN));
+  it("uses the mapped host for One Tap challenge, exchange, and session resolution", () =>
+    verifyOneTapFlow("https://additional.example.test"));
 
   it("passes through 400/403/409 error codes and maps AMR unreachability to 503", async () => {
     const config = makeConfig();

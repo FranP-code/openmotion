@@ -18,6 +18,7 @@ import {
   verifyOAuthAccessToken,
   type OAuth21Config,
 } from "./oauth21.ts";
+import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
 import type { OidcService } from "./oidc.ts";
 import { isPatToken, verifyPat } from "./pat.ts";
 import {
@@ -32,6 +33,7 @@ import type { AuthKeyValueCache, AuthStore } from "./store.ts";
 export type AuthEnv = {
   Variables: {
     auth: AuthContext;
+    browserAuthHost: BrowserAuthHost;
     previewAssetBase?: string;
     csrfTokenHash?: string;
     sessionTokenHash?: string;
@@ -169,7 +171,7 @@ export async function resolveOptionalTrackingAuth(
 
     const cookies = parseCookies(request.headers.get("cookie"));
     const sessionCookie = cookies[SESSION_COOKIE_NAME];
-    if (!sessionCookie) return null;
+    if (!sessionCookie || !resolveBrowserAuthHost(deps.config, request)) return null;
 
     const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
       authMode: deps.config.AUTH_MODE,
@@ -246,6 +248,8 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
     const cookies = parseCookies(c.req.header("cookie"));
     const sessionCookie = cookies[SESSION_COOKIE_NAME];
     if (sessionCookie) {
+      const host = resolveBrowserAuthHost(deps.config, c.req.raw);
+      if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);
       try {
         const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
           authMode: deps.config.AUTH_MODE,
@@ -263,10 +267,7 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
             401,
           );
         }
-        if (
-          isMutatingMethod(c.req.method) &&
-          !verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)
-        ) {
+        if (isMutatingMethod(c.req.method) && !verifyCsrfOrigin(c.req.raw, host.origin)) {
           return c.json(
             {
               code: "FORBIDDEN",

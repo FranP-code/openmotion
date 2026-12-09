@@ -10,6 +10,7 @@ import {
 } from "../../shared/desktop-auth-handoff.ts";
 import { isCloudError } from "../contracts/errors.ts";
 import type { AppConfig } from "../infra/config.ts";
+import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
 import type { AuthEnv, AuthMiddlewareDeps } from "./middleware.ts";
 import {
   DEFAULT_SESSION_TTL_SEC,
@@ -33,6 +34,12 @@ import {
   timingSafeStringEqual,
   type AuthKeyValueCache,
 } from "./store.ts";
+
+// Preserve existing primary-host records during a rolling deployment while keeping
+// alternate-host handoff and provenance records in separate namespaces.
+export function desktopHostTokenHash(host: BrowserAuthHost, token: string): string {
+  return sha256Hex(host.additional ? `${host.origin}:${token}` : token);
+}
 
 const DESKTOP_HANDOFF_CACHE_PREFIX = "om:auth:desktop-handoff:";
 const DESKTOP_OIDC_CTX_CACHE_PREFIX = "om:auth:desktop-oidc-ctx:";
@@ -454,9 +461,11 @@ export function mountDesktopHandoffRoutes(
   const codeStore = new DesktopHandoffCodeStore(deps.cache, options);
   const oidcProvenanceStore =
     options.oidcProvenanceStore ?? new DesktopOidcProvenanceStore(deps.cache, { now: options.now });
-  const secureCookie = isHttpsOrigin(deps.config.APP_PUBLIC_ORIGIN);
 
   app.get(DESKTOP_HANDOFF_START_PATH, async (c) => {
+    const host = resolveBrowserAuthHost(deps.config, c.req.raw);
+    if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);
+    const secureCookie = isHttpsOrigin(host.origin);
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
 
@@ -552,7 +561,9 @@ export function mountDesktopHandoffRoutes(
     let shouldClearOidcCtx = false;
     if (rawDesktopOidcCtx) {
       shouldClearOidcCtx = true;
-      const provenance = await oidcProvenanceStore.consume(sha256Hex(rawDesktopOidcCtx));
+      const provenance = await oidcProvenanceStore.consume(
+        desktopHostTokenHash(host, rawDesktopOidcCtx),
+      );
       if (
         provenance &&
         provenance.oneTapVerified === true &&
@@ -567,7 +578,7 @@ export function mountDesktopHandoffRoutes(
     }
 
     const code = randomBase64Url(32);
-    const codeHash = sha256Hex(code);
+    const codeHash = desktopHostTokenHash(host, code);
     await codeStore.save(codeHash, {
       userId,
       workspaceId,
@@ -602,6 +613,9 @@ export function mountDesktopHandoffRoutes(
   });
 
   app.post(DESKTOP_HANDOFF_EXCHANGE_PATH, async (c) => {
+    const host = resolveBrowserAuthHost(deps.config, c.req.raw);
+    if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);
+    const secureCookie = isHttpsOrigin(host.origin);
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
 
@@ -613,7 +627,7 @@ export function mountDesktopHandoffRoutes(
     const hasCrossSiteSignal =
       originHeader !== null ||
       (secFetchSite !== undefined && secFetchSite !== "" && secFetchSite !== "none");
-    if (hasCrossSiteSignal && !verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)) {
+    if (hasCrossSiteSignal && !verifyCsrfOrigin(c.req.raw, host.origin)) {
       return c.json(
         {
           code: "CSRF_FORBIDDEN",
@@ -636,7 +650,7 @@ export function mountDesktopHandoffRoutes(
     }
 
     const { code, codeVerifier, redirectUri } = parsed.body;
-    const record = await codeStore.consume(sha256Hex(code));
+    const record = await codeStore.consume(desktopHostTokenHash(host, code));
     if (!record) {
       return c.json(
         { code: "UNAUTHORIZED", error: "Handoff code is invalid, expired, or already used" },

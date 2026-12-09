@@ -89,6 +89,7 @@ import {
   type AuthStore,
 } from "../auth/index.ts";
 import { resolveOptionalTrackingAuth } from "../auth/middleware.ts";
+import { resolveBrowserAuthHost } from "../auth/hosts.ts";
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
   buildPreviewAuthContext,
@@ -3517,12 +3518,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return c.json({ error: "Same-origin browser fetch required" }, 403);
     }
     const originHeader = c.req.header("origin");
-    if (originHeader) {
-      const requestOrigin = new URL(c.req.url).origin;
-      const expectedOrigin = config.APP_PUBLIC_ORIGIN
-        ? new URL(config.APP_PUBLIC_ORIGIN).origin
-        : requestOrigin;
-      if (originHeader !== expectedOrigin && originHeader !== requestOrigin) {
+    const browserHost = resolveBrowserAuthHost(config, c.req.raw);
+    if (!browserHost) return c.json({ error: "Untrusted browser host" }, 403);
+    if (originHeader && originHeader !== browserHost.origin) {
+      // Retain the single-host local-development fallback. Multi-host deployments
+      // must use the configured external HTTPS origin even after ingress terminates TLS.
+      if (config.OIDC_TRUSTED_HOSTS || originHeader !== new URL(c.req.url).origin) {
         return c.json({ error: "Cross-origin tracking rejected" }, 403);
       }
     }
@@ -3563,7 +3564,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       body && typeof body === "object" && !Array.isArray(body)
         ? (body as { attribution?: unknown }).attribution
         : undefined;
-    const rawSiteHost = resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
+    const rawSiteHost = config.OIDC_TRUSTED_HOSTS
+      ? new URL(browserHost.origin).host
+      : resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
     const acceptedCount = cloudTracking.acceptBrowserBatch(body, {
       userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
       deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,

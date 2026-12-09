@@ -338,7 +338,7 @@ export function isMutatingMethod(method: string): boolean {
 
 /**
  * CSRF defense for cookie-authenticated mutations.
- * Requires `Origin` to match `APP_PUBLIC_ORIGIN` exactly (never `'null'` or foreign origin).
+ * Requires `Origin` to match the configured browser origin exactly (never `'null'` or foreign origin).
  * If `Origin` is omitted by a browser, falls back to `Sec-Fetch-Site: same-origin` or matching `Referer`.
  */
 export function verifyCsrfOrigin(request: Request, publicOrigin: string): boolean {

@@ -378,6 +378,76 @@ describe("cloud-web 21-param attribution contract (od-site-attribution)", () => 
     assert.equal(trustedProps.site_host, "evil.attacker.example");
   });
 
+  it("accepts tracking from each configured HTTPS browser origin after ingress terminates TLS", async () => {
+    const primary = "https://motion.example.test";
+    const additional = "https://test.example.test";
+    const sent: Array<Record<string, unknown>> = [];
+    const config = parseConfig({
+      NODE_ENV: "test",
+      AUTH_MODE: "oidc",
+      MODEL_GATEWAY_MODE: "mock",
+      DATABASE_URL: "postgres://localhost/test",
+      REDIS_URL: "redis://localhost",
+      APP_PUBLIC_ORIGIN: primary,
+      OIDC_ISSUER: "https://identity.example.test",
+      OIDC_CLIENT_ID: "test-primary",
+      SESSION_SECRET: crypto.randomBytes(32).toString("hex"),
+      OIDC_TRUSTED_HOSTS: JSON.stringify([
+        {
+          origin: additional,
+          clientId: "test-secondary",
+          callbackUrl: `${additional}/auth/callback`,
+          postLogoutRedirectUri: `${additional}/`,
+          cookieDomain: null,
+        },
+      ]),
+    });
+    const { app, cloudTracking } = createApiApp({
+      config,
+      db: {} as Database,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      trackingEnv: BASE_ENV,
+      trackingOptions: {
+        posthogFetch: async (_input, init) => {
+          const body = JSON.parse(String(init?.body));
+          sent.push(
+            ...body.batch.map((event: { properties: Record<string, unknown> }) => event.properties),
+          );
+          return Response.json({ status: 1 });
+        },
+      },
+      disableWelcomeBootstrap: true,
+    });
+    const post = (host: string, origin: string) =>
+      app.request("http://motion-api.internal/motion-api/tracking", {
+        method: "POST",
+        headers: {
+          host,
+          origin,
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ device_id: "dev-mapped-host-test", events: [makePageViewPacket()] }),
+      });
+    try {
+      assert.equal((await post(new URL(primary).host, primary)).status, 202);
+      assert.equal((await post(new URL(additional).host, additional)).status, 202);
+      assert.equal((await post(new URL(additional).host, primary)).status, 403);
+      assert.equal(
+        (await post("unlisted.example.test", "https://unlisted.example.test")).status,
+        403,
+      );
+    } finally {
+      await cloudTracking.shutdown();
+    }
+    assert.deepEqual(
+      sent.map((item) => item.site_host),
+      [new URL(primary).host, new URL(additional).host],
+    );
+  });
+
   it("studio/index.html pre-hydration bootstrap snapshots raw landing URL/referrer with DNT guard", async () => {
     const html = await readFile(path.join(ROOT, "studio/index.html"), "utf8");
     assert.match(html, /navigator\.doNotTrack === "1"/);
