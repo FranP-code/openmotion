@@ -2753,8 +2753,10 @@ it("lists each primary destination once in order, with the Image mega menu and t
   const labels = [...nav.querySelectorAll("button:not([aria-expanded]),a")].map(
     (node) => node.getAttribute("aria-label") ?? node.textContent?.trim(),
   );
-  expect(labels.slice(0, 7).join()).toBe("Explore,Workflows,Image,Video,Audio,MCP,Super Agent");
-  expect(labels.slice(7)).toEqual([
+  expect(labels.slice(0, 9).join()).toBe(
+    "Explore,Workflows,Image,Video,Audio,MCP,Nano Banana 3,HappyWan,Super Agent",
+  );
+  expect(labels.slice(9)).toEqual([
     "Game Studio",
     "Motion Studio",
     "Design Studio",
@@ -2926,11 +2928,9 @@ it("localizes every top navigation Studio label in Chinese while keeping English
   const destinations = [...nav.querySelectorAll("button:not([aria-expanded]),a")].map(
     (node) => node.getAttribute("aria-label") ?? node.textContent?.trim(),
   );
-  expect(destinations.slice(0, 4)).toEqual(["探索", "工作流", "图片", "视频"]);
-  expect(destinations.slice(4)).toEqual([
-    "音频",
-    "MCP",
-    "Super Agent",
+  const lead = "探索,工作流,图片,视频,音频,MCP,Nano Banana 3,HappyWan,Super Agent";
+  expect(destinations.slice(0, 9).join()).toBe(lead);
+  expect(destinations.slice(9)).toEqual([
     "游戏工作室",
     "Motion 工作室",
     "设计工作室",

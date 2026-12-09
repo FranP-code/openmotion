@@ -483,6 +483,20 @@
   --od-badge-soon-bg: #efefef;
   --od-badge-soon-fg: #575757;
   --od-badge-soon-border: #d6d6d6;
+  --od-nav-banana-mark-bg: #ffc740;
+  --od-nav-banana-mark-ink: #121212;
+  --od-nav-banana-mark-border: #d99f00;
+  --od-nav-banana-hover-bg: #fff4d6;
+  --od-nav-banana-hover-border: #eab734;
+  --od-nav-banana-hover-ink: #523500;
+  --od-nav-happywan-mark-bg: #111218;
+  --od-nav-happywan-mark-ink: #ffffff;
+  --od-nav-happywan-mark-border: #6842c2;
+  --od-nav-happywan-mark-accent: #c573ff;
+  --od-nav-happywan-mark-warm: #ff8d00;
+  --od-nav-happywan-hover-bg: #f3ecff;
+  --od-nav-happywan-hover-border: #c59bff;
+  --od-nav-happywan-hover-ink: #44207c;
   --motion-brand: var(--od-brand);
   --motion-bg: var(--od-bg);
   --motion-inset: var(--od-inset);
@@ -621,6 +635,20 @@
   --motion-badge-soon-bg: var(--od-badge-soon-bg);
   --motion-badge-soon-fg: var(--od-badge-soon-fg);
   --motion-badge-soon-border: var(--od-badge-soon-border);
+  --motion-nav-banana-mark-bg: var(--od-nav-banana-mark-bg);
+  --motion-nav-banana-mark-ink: var(--od-nav-banana-mark-ink);
+  --motion-nav-banana-mark-border: var(--od-nav-banana-mark-border);
+  --motion-nav-banana-hover-bg: var(--od-nav-banana-hover-bg);
+  --motion-nav-banana-hover-border: var(--od-nav-banana-hover-border);
+  --motion-nav-banana-hover-ink: var(--od-nav-banana-hover-ink);
+  --motion-nav-happywan-mark-bg: var(--od-nav-happywan-mark-bg);
+  --motion-nav-happywan-mark-ink: var(--od-nav-happywan-mark-ink);
+  --motion-nav-happywan-mark-border: var(--od-nav-happywan-mark-border);
+  --motion-nav-happywan-mark-accent: var(--od-nav-happywan-mark-accent);
+  --motion-nav-happywan-mark-warm: var(--od-nav-happywan-mark-warm);
+  --motion-nav-happywan-hover-bg: var(--od-nav-happywan-hover-bg);
+  --motion-nav-happywan-hover-border: var(--od-nav-happywan-hover-border);
+  --motion-nav-happywan-hover-ink: var(--od-nav-happywan-hover-ink);
 }
 :where([data-motion-ui][data-theme="dark"], [data-motion-ui][data-motion-studio]:not([data-theme])) {
   color-scheme: dark;
@@ -762,6 +790,20 @@
   --od-badge-soon-bg: #2b2d30;
   --od-badge-soon-fg: #b3b8b2;
   --od-badge-soon-border: #45484c;
+  --od-nav-banana-mark-bg: #ffc740;
+  --od-nav-banana-mark-ink: #121212;
+  --od-nav-banana-mark-border: #ffd96a;
+  --od-nav-banana-hover-bg: #332914;
+  --od-nav-banana-hover-border: #755a1c;
+  --od-nav-banana-hover-ink: #ffd86b;
+  --od-nav-happywan-mark-bg: #0b0c10;
+  --od-nav-happywan-mark-ink: #ffffff;
+  --od-nav-happywan-mark-border: #6d52a8;
+  --od-nav-happywan-mark-accent: #c573ff;
+  --od-nav-happywan-mark-warm: #ff8d00;
+  --od-nav-happywan-hover-bg: #261f36;
+  --od-nav-happywan-hover-border: #6d52a8;
+  --od-nav-happywan-hover-ink: #e7d8ff;
 }
 @media (prefers-color-scheme: dark) {
   :where([data-motion-ui]:not([data-theme]):not([data-motion-studio])) {
@@ -904,5 +946,19 @@
     --od-badge-soon-bg: #2b2d30;
     --od-badge-soon-fg: #b3b8b2;
     --od-badge-soon-border: #45484c;
+    --od-nav-banana-mark-bg: #ffc740;
+    --od-nav-banana-mark-ink: #121212;
+    --od-nav-banana-mark-border: #ffd96a;
+    --od-nav-banana-hover-bg: #332914;
+    --od-nav-banana-hover-border: #755a1c;
+    --od-nav-banana-hover-ink: #ffd86b;
+    --od-nav-happywan-mark-bg: #0b0c10;
+    --od-nav-happywan-mark-ink: #ffffff;
+    --od-nav-happywan-mark-border: #6d52a8;
+    --od-nav-happywan-mark-accent: #c573ff;
+    --od-nav-happywan-mark-warm: #ff8d00;
+    --od-nav-happywan-hover-bg: #261f36;
+    --od-nav-happywan-hover-border: #6d52a8;
+    --od-nav-happywan-hover-ink: #e7d8ff;
   }
 }
