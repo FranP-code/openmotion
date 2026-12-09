@@ -2098,7 +2098,7 @@ it("opens the Gemini 4 hub from the third Explore slide and returns with browser
   ];
   expect(wall()).toHaveLength(gemini4Videos.length);
   await act(async () => wall()[0].click());
-  const detail = () => document.querySelector<HTMLDialogElement>("dialog.om-hub-video-detail")!;
+  const detail = () => document.querySelector<HTMLDialogElement>("dialog[data-hub-video-detail]")!;
   const count = () => detail().textContent?.match(/(\d+) \/ \d+/)?.[1];
   expect(count()).toBe("1");
   expect(detail().querySelector<HTMLAnchorElement>('a[aria-label="Source"]')?.href).toMatch(
@@ -2116,7 +2116,7 @@ it("opens the Gemini 4 hub from the third Explore slide and returns with browser
       .querySelector<HTMLButtonElement>('button[aria-label="Close template preview"]')!
       .click(),
   );
-  expect(document.querySelector("dialog.om-hub-video-detail")).toBeNull();
+  expect(document.querySelector("dialog[data-hub-video-detail]")).toBeNull();
   expect(page().modelHub).toBe("gemini-4");
   const tab = (label: string) =>
     [...container.querySelectorAll<HTMLButtonElement>(".om-hub-videos nav button")].find(

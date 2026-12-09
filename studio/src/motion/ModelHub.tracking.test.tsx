@@ -124,7 +124,7 @@ it("reports one hub view and its hero, filter, video and detail actions by id on
     position: 0,
     signed_in: false,
   });
-  const dialog = document.querySelector<HTMLElement>(".om-hub-video-detail")!;
+  const dialog = document.querySelector<HTMLElement>("[data-hub-video-detail]")!;
   await act(async () => button("Recreate this template", dialog).click());
   expect(clicks().at(-1)).toMatchObject({
     area: "hub_video_detail",
