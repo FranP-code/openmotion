@@ -1039,7 +1039,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(me.user.displayName, "Alice Vela");
   });
 
-  it("signs in silently with prompt=none and returns quietly with od_sso=miss when no OpenDesign session exists", async () => {
+  it("signs in silently and distinguishes a verified login_required from an unknown outcome", async () => {
     const config = makeVelaConfig();
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
@@ -1180,7 +1180,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       assert.equal(touchesInteractiveCookies(setCookies), false);
     }
 
-    // 2. No OpenDesign session: login_required returns with od_sso=miss (not auth_cancelled) and no session.
+    // 2. No OpenDesign session: verified login_required returns a distinct result without creating a session.
     {
       const attempt = await startSilent("/auth/silent-complete");
       const cb = await app.request(
@@ -1188,7 +1188,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: attempt.cookie } },
       );
       assert.equal(cb.status, 302);
-      assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=miss");
+      assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=login_required");
       const setCookies = cb.headers.getSetCookie();
       assert.ok(
         !setCookies.some(
@@ -1203,6 +1203,20 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { outcome: "success", hookId: "silent_sync" },
         { outcome: "cancelled", hookId: "silent_sync" },
       ]);
+    }
+
+    // An interaction request or an unverified login_required does not confirm a signed-out OpenDesign user.
+    for (const [error, includeCookie] of [
+      ["interaction_required", true],
+      ["login_required", false],
+    ] as const) {
+      const attempt = await startSilent("/auth/silent-complete");
+      const cb = await app.request(
+        `/auth/callback?error=${error}&state=${encodeURIComponent(attempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: includeCookie ? { Cookie: attempt.cookie } : {} },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=miss");
     }
 
     // 3. Any other failure during a silent attempt returns quietly instead of rendering an error page.
@@ -1230,7 +1244,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?error=login_required&state=${encodeURIComponent(tabB.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
         { headers: { Cookie: browserCookies } },
       );
-      assert.equal(miss.headers.get("location"), "/auth/silent-complete?od_sso=miss");
+      assert.equal(miss.headers.get("location"), "/auth/silent-complete?od_sso=login_required");
       assert.equal(touchesInteractiveCookies(miss.headers.getSetCookie()), false);
 
       capturedNonce = tabA.nonce;

@@ -4,6 +4,7 @@ import {
   MotionGoogleOneTap,
   type RegisteredLoginErrorCode,
 } from "../legacy-shell/session/googleOneTap";
+import { useOdSilentSignInOneTapAllowed } from "../legacy-shell/session/odSilentSignIn";
 import { requestSignIn } from "../motion/sessionSdk";
 import type { GoogleOneTapProps } from "../motion/StandaloneSlotsContext";
 import { useI18n } from "../motion/shell/i18n";
@@ -19,6 +20,7 @@ export function WorkspaceGoogleOneTap({
 }) {
   const { locale, t } = useI18n();
   const { account, error, refresh } = useAccountSummary();
+  const allowAutomaticPrompt = useOdSilentSignInOneTapAllowed();
   const oneTapErrorToastIdRef = useRef<number | null>(null);
   const handleOneTapError = useCallback(
     (_errorMessage: string, errorCode?: RegisteredLoginErrorCode) => {
@@ -64,6 +66,7 @@ export function WorkspaceGoogleOneTap({
     <MotionGoogleOneTap
       account={account}
       accountError={error}
+      allowAutomaticPrompt={allowAutomaticPrompt}
       bfBannerVisible={bfBannerVisible}
       hostChrome={hostChrome}
       refreshAccount={() => refresh(false)}

@@ -10,6 +10,11 @@ import {
 } from "../cloud-tracking.ts";
 import type { AppConfig } from "../infra/config.ts";
 import { createLogger } from "../infra/logger.ts";
+import {
+  OD_SILENT_SIGNIN_COMPLETE_PATH,
+  OD_SILENT_SIGNIN_COOKIE_MAX_AGE_SEC,
+  OD_SILENT_SIGNIN_RESULT_PARAM,
+} from "../../shared/od-silent-signin.ts";
 import { isUuid } from "../../shared/project-validation.ts";
 import {
   isAmrOneTapError,
@@ -452,11 +457,6 @@ const AUTH_ATTR_COOKIE_NAME = "om_auth_attr";
  */
 const SILENT_SIGNIN_STATE_PREFIX = "s.";
 const SILENT_SIGNIN_COOKIE_PREFIX = "om_oidc_silent_";
-const SILENT_SIGNIN_COOKIE_MAX_AGE_SEC = 120;
-/** Lightweight same-origin landing page for Studio's hidden sync frame. */
-const SILENT_SIGNIN_COMPLETE_PATH = "/auth/silent-complete";
-/** Query flag Studio reads after a silent sign-in found no usable OpenDesign session. */
-export const SILENT_SIGNIN_MISS_QUERY_PARAM = "od_sso";
 
 function isSilentSignInState(state: string): boolean {
   return state.startsWith(SILENT_SIGNIN_STATE_PREFIX);
@@ -479,7 +479,7 @@ function readSilentSignInAttempt(
   const raw = cookies[silentSignInCookieName(state)];
   const fallback: SilentSignInAttempt = {
     txCookieValue: null,
-    returnTo: SILENT_SIGNIN_COMPLETE_PATH,
+    returnTo: OD_SILENT_SIGNIN_COMPLETE_PATH,
     attribution: {},
   };
   if (!raw) return fallback;
@@ -495,9 +495,9 @@ function readSilentSignInAttempt(
   }
 }
 
-function silentSignInMissLocation(returnTo: string): string {
+function silentSignInErrorLocation(returnTo: string, result: "login_required" | "miss"): string {
   const target = new URL(assertSafeReturnTo(returnTo), "http://local.invalid");
-  target.searchParams.set(SILENT_SIGNIN_MISS_QUERY_PARAM, "miss");
+  target.searchParams.set(OD_SILENT_SIGNIN_RESULT_PARAM, result);
   return `${target.pathname}${target.search}${target.hash}`;
 }
 
@@ -779,7 +779,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
             secure: secureCookie,
             sameSite: "Lax",
             path: "/auth",
-            maxAgeSec: SILENT_SIGNIN_COOKIE_MAX_AGE_SEC,
+            maxAgeSec: OD_SILENT_SIGNIN_COOKIE_MAX_AGE_SEC,
           },
         ),
       );
@@ -822,9 +822,9 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
   });
 
   // Landing page for Studio's hidden-frame OpenDesign session sync. The callback has already set (or not set)
-  // the session cookie; Studio only waits for this frame to load and then reads the account again.
+  // the session cookie; Studio reads the final frame URL and then checks the account again.
   app.get(
-    SILENT_SIGNIN_COMPLETE_PATH,
+    OD_SILENT_SIGNIN_COMPLETE_PATH,
     () =>
       new Response('<!doctype html><meta charset="utf-8"><title></title>', {
         status: 200,
@@ -895,9 +895,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           }
           const headers = new Headers();
           clearAttemptCookies(headers);
+          const result = verified && oauthError === "login_required" ? "login_required" : "miss";
           headers.set(
             "Location",
-            silentSignInMissLocation(verified ? returnTo : silentSignIn.returnTo),
+            silentSignInErrorLocation(verified ? returnTo : silentSignIn.returnTo, result),
           );
           return new Response(null, { status: 302, headers });
         }
@@ -1009,7 +1010,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         // A silent attempt must never strand the user on an error page; interactive sign-in still reports errors.
         const headers = new Headers();
         clearAttemptCookies(headers);
-        headers.set("Location", silentSignInMissLocation(silentSignIn.returnTo));
+        headers.set("Location", silentSignInErrorLocation(silentSignIn.returnTo, "miss"));
         return new Response(null, { status: 302, headers });
       }
       if (isCloudError(error)) {

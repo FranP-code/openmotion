@@ -34,6 +34,7 @@ import { useNotifyProvidersChanged } from "./useProviderDirectory";
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from "../../motion/swrCache";
 import { markAuthenticatedSession } from "../../motion/runtime/authRecoveryStore";
 import {
+  isOdSilentSignInOptedOut,
   markOdSilentSignInResolved,
   optOutOfOdSilentSignIn,
   resetOdSilentSignInAfterSignIn,
@@ -279,6 +280,7 @@ export function subscribeAccountSummary(listener: (account: CloudAccountSummary 
 }
 let accountRequestSequence = 0;
 let lastPublishedRequest = 0;
+let silentSignInRetry: Promise<void> | null = null;
 
 function publishAccountSummary(
   value: CloudAccountSummary | null,
@@ -294,6 +296,29 @@ function publishAccountSummary(
 /** Test hook: clear cached account summary between isolated component tests. */
 export function resetAccountSummaryCacheForTest(): void {
   publishAccountSummary(null);
+}
+
+function retryAccountAfterSilentSignIn(): void {
+  if (silentSignInRetry) return;
+  silentSignInRetry = (async () => {
+    for (const delayMs of [250, 750, 2000, 5000]) {
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+      if (cachedAccountSummary?.state === "signed-in" || isOdSilentSignInOptedOut()) return;
+      await refreshAccountSummary(false).catch(() => undefined);
+    }
+  })().finally(() => {
+    silentSignInRetry = null;
+  });
+}
+
+async function recheckAfterSilentSignIn(
+  billing: boolean,
+  notifyAccountChanged: boolean | undefined,
+  completed: boolean,
+) {
+  const account = await refreshAccountSummary(billing, { notifyAccountChanged });
+  if (completed && account?.state === "signed-out") retryAccountAfterSilentSignIn();
+  return account;
 }
 
 export async function refreshAccountSummary(
@@ -316,12 +341,16 @@ export async function refreshAccountSummary(
     if ((error as CloudApiError).status !== 401) throw error;
     // A signed-out first load may still hold an OpenDesign session: keep the account loading (syncing avatar,
     // One Tap on hold) while the background sync runs, then read the account again and publish that result.
-    const silentSync = startOdSilentSignInIfEligible();
+    const silentSync = startOdSilentSignInIfEligible(() => {
+      void recheckAfterSilentSignIn(false, undefined, true).catch(() => undefined);
+    });
     if (silentSync) {
-      await silentSync;
-      return refreshAccountSummary(billing, {
-        notifyAccountChanged: options?.notifyAccountChanged,
-      });
+      const result = await silentSync;
+      return recheckAfterSilentSignIn(
+        billing,
+        options?.notifyAccountChanged,
+        result === "complete",
+      );
     }
     setPrivateSwrIdentity(null);
     const signedOut = {
