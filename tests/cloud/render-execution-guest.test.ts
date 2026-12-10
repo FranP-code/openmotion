@@ -20,7 +20,11 @@ import {
   parseExecutionManifest,
 } from "../../src/render-execution/contract.ts";
 import { parseCompletion } from "../../src/render-execution/results.ts";
-import { buildRenderJob, type SchedulerConfig } from "../../src/render-execution/scheduler.ts";
+import {
+  buildRenderJob,
+  parseSchedulerConfig,
+  type SchedulerConfig,
+} from "../../src/render-execution/scheduler.ts";
 
 const targets: GateTarget[] = [
   { category: "public", ip: "192.0.2.1", port: 443 },
@@ -183,6 +187,7 @@ test("scheduler Job templates contain one restricted guest and no credential ref
   assert.equal(spec.enableServiceLinks, false);
   assert.equal(spec.containers.length, 1);
   assert.equal(spec.securityContext.runAsNonRoot, true);
+  assert.deepEqual(spec.securityContext.seccompProfile, { type: "RuntimeDefault" });
   assert.equal(spec.containers[0].securityContext.readOnlyRootFilesystem, true);
   assert.deepEqual(spec.containers[0].securityContext.capabilities.drop, ["ALL"]);
   assert.ok(spec.volumes.every((volume: any) => "emptyDir" in volume));
@@ -190,6 +195,173 @@ test("scheduler Job templates contain one restricted guest and no credential ref
     spec.containers[0].env.every((entry: any) => "value" in entry && !("valueFrom" in entry)),
   );
   assert.equal((job as any).spec.backoffLimit, 0);
+});
+
+test("scheduler selects only a validated runner-specific Localhost profile for allocations and health Jobs", () => {
+  const image = "ghcr.io/nexu-io/openmotion-render-runner@sha256:" + "d".repeat(64);
+  const env = {
+    R1_GUEST_NAMESPACE: "openmotion-render-fixtures",
+    R1_RUNNER_IMAGE: image,
+    R1_EXPECTATION_IMAGE: image,
+    R1_VERIFIER_IMAGE: image,
+    R1_GATE_TARGETS: JSON.stringify(targets),
+  };
+  const path = "openmotion/runner-v1.json";
+  const defaultConfig = parseSchedulerConfig(env);
+  const localConfig = parseSchedulerConfig({
+    ...env,
+    R1_RUNNER_SECCOMP_LOCALHOST_PROFILE: path,
+    R1_RUNNER_SECCOMP_NODE_VERSION: "v1",
+  });
+  for (const config of [defaultConfig, localConfig]) {
+    for (const role of ["runner", "expectation", "verifier"] as const) {
+      for (const health of [false, true]) {
+        const job = buildRenderJob({
+          config,
+          role,
+          attempt,
+          deadlineMs: Date.now() + 60_000,
+          health,
+        }) as any;
+        const spec = job.spec.template.spec;
+        assert.deepEqual(
+          spec.securityContext.seccompProfile,
+          config === localConfig && role === "runner"
+            ? { type: "Localhost", localhostProfile: path }
+            : { type: "RuntimeDefault" },
+        );
+        assert.deepEqual(spec.nodeSelector, {
+          workload: "openmotion",
+          "kubernetes.io/arch": "amd64",
+          ...(config === localConfig && role === "runner"
+            ? { "od.powerformer.net/seccomp-chromium-userns": "v1" }
+            : {}),
+        });
+        assert.equal(spec.containers[0].securityContext.seccompProfile, undefined);
+      }
+    }
+  }
+  for (const invalid of [
+    "",
+    "Unconfined",
+    "/runner.json",
+    "../runner.json",
+    "openmotion/../runner.json",
+    "./runner.json",
+    "openmotion//runner.json",
+    "openmotion\\runner.json",
+    "runner.yml",
+    "runner.json\n",
+    "a".repeat(257) + ".json",
+  ]) {
+    assert.throws(() =>
+      parseSchedulerConfig({
+        ...env,
+        R1_RUNNER_SECCOMP_LOCALHOST_PROFILE: invalid,
+        R1_RUNNER_SECCOMP_NODE_VERSION: "v1",
+      }),
+    );
+  }
+  assert.throws(() => parseSchedulerConfig({ ...env, R1_RUNNER_SECCOMP_LOCALHOST_PROFILE: path }));
+  assert.throws(() => parseSchedulerConfig({ ...env, R1_RUNNER_SECCOMP_NODE_VERSION: "v1" }));
+  for (const invalid of ["", "v0", "latest", "v1/2", "v1\n", "v" + "1".repeat(63)]) {
+    assert.throws(() =>
+      parseSchedulerConfig({
+        ...env,
+        R1_RUNNER_SECCOMP_LOCALHOST_PROFILE: path,
+        R1_RUNNER_SECCOMP_NODE_VERSION: invalid,
+      }),
+    );
+  }
+});
+
+test("scheduler rejects live Pod seccomp mismatches and all container-level overrides", async () => {
+  const { RenderJobScheduler } = await import("../../src/render-execution/scheduler.ts");
+  const image = "ghcr.io/nexu-io/openmotion-render-runner@sha256:" + "d".repeat(64);
+  const path = "openmotion/runner-v1.json";
+  const local = { type: "Localhost", localhostProfile: path };
+  const runtimeDefault = { type: "RuntimeDefault" };
+  const config: SchedulerConfig = {
+    namespace: "openmotion-render-fixtures",
+    images: { runner: image, expectation: image, verifier: image },
+    gateTargets: targets,
+    fixtureInputs: new Set([inputIdentity]),
+    enabled: true,
+    runnerSeccompLocalhostProfile: path,
+    runnerSeccompNodeVersion: "v1",
+  };
+  const deadlineMs = Date.now() + 60_000;
+  const clientCertPem = createTransferIdentity(attempt, "broker", deadlineMs).cert;
+  const guest = createTransferIdentity(attempt, "guest", deadlineMs);
+  for (const role of ["runner", "expectation", "verifier"] as const) {
+    const request = { role, attempt, deadlineMs, inputIdentity, clientCertPem };
+    const spec = buildRenderJob({ config, ...request }) as any;
+    const job = { metadata: { ...spec.metadata, uid: "fixture-job-uid" } };
+    const pod = {
+      metadata: {
+        uid: "fixture-pod-uid",
+        name: "fixture-pod",
+        ownerReferences: [{ uid: job.metadata.uid, kind: "Job", controller: true }],
+      },
+      spec: spec.spec.template.spec,
+      status: {
+        phase: "Running",
+        podIP: "192.0.2.10",
+        containerStatuses: [{ name: "guest", imageID: image, restartCount: 0 }],
+      },
+    };
+    const deleted: unknown[] = [];
+    let logCalls = 0;
+    const scheduler = new RenderJobScheduler(config, {
+      async json(method, route, body) {
+        if (method === "DELETE") {
+          deleted.push(body);
+          return {};
+        }
+        if (route.includes("/pods?")) return { items: [pod] };
+        return job;
+      },
+      async log() {
+        logCalls++;
+        return JSON.stringify({ version: 1, attempt, certPem: guest.cert }) + "\n";
+      },
+    });
+    const allocation = await scheduler.allocate(request);
+    assert.equal(allocation.podUid, pod.metadata.uid);
+    const expected = role === "runner" ? local : runtimeDefault;
+    for (const unexpected of [
+      { type: "Unconfined" },
+      role === "runner" ? runtimeDefault : local,
+      { type: "Localhost", localhostProfile: "openmotion/other.json" },
+      { type: "Localhost" },
+      { type: "RuntimeDefault", localhostProfile: path },
+    ]) {
+      pod.spec.securityContext.seccompProfile = unexpected;
+      await assert.rejects(scheduler.allocate(request));
+    }
+    pod.spec.securityContext.seccompProfile = expected;
+    for (const override of [{ type: "Unconfined" }, runtimeDefault, local, null]) {
+      pod.spec.containers[0].securityContext.seccompProfile = override;
+      await assert.rejects(scheduler.allocate(request));
+    }
+    delete pod.spec.containers[0].securityContext.seccompProfile;
+    const ordinarySelector = { workload: "openmotion", "kubernetes.io/arch": "amd64" };
+    const profileSelector = {
+      ...ordinarySelector,
+      "od.powerformer.net/seccomp-chromium-userns": "v1",
+    };
+    for (const selector of [
+      role === "runner" ? ordinarySelector : profileSelector,
+      { ...ordinarySelector, "od.powerformer.net/seccomp-chromium-userns": "v2" },
+      { ...ordinarySelector, workload: "other" },
+    ]) {
+      pod.spec.nodeSelector = selector;
+      await assert.rejects(scheduler.allocate(request));
+    }
+    assert.equal(logCalls, 1, "mismatched Pods must not deliver a startup identity");
+    assert.equal(deleted.length, 12);
+    assert.ok(deleted.every((body) => (body as any).preconditions.uid === job.metadata.uid));
+  }
 });
 
 test("scheduler reuses a matching allocation, verifies the live Pod and disposes by UID", async () => {
@@ -398,6 +570,8 @@ test("readiness checks all three role images and sweeper deletes only expired Jo
     gateTargets: targets,
     fixtureInputs: new Set([inputIdentity]),
     enabled: true,
+    runnerSeccompLocalhostProfile: "openmotion/runner-v1.json",
+    runnerSeccompNodeVersion: "v1",
   };
   const created = new Map<string, any>();
   const deleted: string[] = [];
@@ -460,6 +634,14 @@ test("readiness checks all three role images and sweeper deletes only expired Jo
     [...created.values()].map((job) => job.metadata.labels["r1.openmotion/role"]).sort(),
     ["expectation", "runner", "verifier"],
   );
+  for (const job of created.values()) {
+    assert.deepEqual(
+      job.spec.template.spec.securityContext.seccompProfile,
+      job.metadata.labels["r1.openmotion/role"] === "runner"
+        ? { type: "Localhost", localhostProfile: config.runnerSeccompLocalhostProfile }
+        : { type: "RuntimeDefault" },
+    );
+  }
   assert.equal(deleted.length, 3);
   const jobs = [...created.values()];
   jobs[0].metadata.annotations["r1.openmotion/deadline"] = String(Date.now() - 1);

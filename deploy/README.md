@@ -178,7 +178,7 @@ While an API instance waits for its first validated Prism publication, lists tha
 ### 4. Security Hardening Summary
 
 - **Cookie-less Preview Subdomain Isolation:** Setting `PREVIEW_PUBLIC_ORIGIN` (e.g. `https://preview.openmotion.example.com`) alongside the dedicated Ingress rule isolates rendered project HTML/JS previews onto a separate cookie-less origin. The `api` Preview Host Isolation middleware ignores all session cookies, authenticates preview documents via short-lived project-scoped HS256 preview tokens (`POST /api/projects/:id/preview-token`) and serves their assets through scoped URLs with the same TTL. Studio renews the asset lease through the main origin. Configure the Ingress access log to redact the `pt` query value and the credential after `/preview/~assets/`. The API applies `Content-Security-Policy: frame-ancestors 'self' <APP_PUBLIC_ORIGIN>;`, `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`, and immediately rejects `/motion-api/*`, `/auth/*`, `/oauth/*`, `/mcp`, and any mutating HTTP method with `403 PREVIEW_ORIGIN_ISOLATED`.
-- **Pod Security `restricted`:** All pods run non-root (`runAsUser: 1000`), drop `ALL` Linux capabilities, enforce `seccompProfile: RuntimeDefault`, disable `automountServiceAccountToken`, and mount `readOnlyRootFilesystem: true` with bounded `emptyDir` scratch mounts (`/tmp`, plus memory-backed `/dev/shm` on `worker-render`).
+- **Pod Security `restricted`:** All pods run non-root (`runAsUser: 1000`), drop `ALL` Linux capabilities, enforce `seccompProfile: RuntimeDefault` by default, disable `automountServiceAccountToken`, and mount `readOnlyRootFilesystem: true` with bounded `emptyDir` scratch mounts (`/tmp`, plus memory-backed `/dev/shm` on `worker-render`). The optional Test fixture runner-only Localhost profile is described below.
 - **Least-Privilege Secret Projection:** `worker-render` NEVER receives `OPENDESIGN_*`, `OIDC_*`, `SESSION_SECRET`, or `DEV_PAT` environment variables, and strips all remaining infrastructure credentials (`DATABASE_URL`, `REDIS_URL`, `S3_*`) before spawning Chromium/FFmpeg.
 - **Strict Default-Deny `NetworkPolicy`:** `deploy/k8s/networkpolicy.yaml` denies all ingress and egress by default across `openmotion`. `worker-render` permits egress **only** to cluster DNS and PostgreSQL, Redis, and S3 endpoints — blocking all public internet egress, cloud metadata (`169.254.169.254/32`), and the Kubernetes API server.
 
@@ -213,6 +213,24 @@ and site isolation must pass or the browser operation is refused; there is no
 insecure browser fallback. Missing expectations and output verification run in
 independent credential-free Jobs. The scheduler enforces external deadlines and
 automatic Job cleanup.
+
+The scheduler defaults every guest role to `RuntimeDefault`. Only the fixture
+runner, including its health Job, can use the optional scheduler environment
+variable `R1_RUNNER_SECCOMP_LOCALHOST_PROFILE`: the relative path of a reviewed,
+versioned JSON profile already installed beneath the kubelet seccomp root.
+Set `R1_RUNNER_SECCOMP_NODE_VERSION` alongside it to the matching version label
+value (for example, `v1`); only runner Jobs then require the
+`od.powerformer.net/seccomp-chromium-userns` node label. Unset both to retain
+`RuntimeDefault`. Invalid or partial configurations are rejected; expectation
+and verifier Jobs always retain `RuntimeDefault` and their original node
+selector. The scheduler verifies the exact configured profile type, path and
+node selector in live Pod readback and rejects any container-level seccomp
+override. Profile distribution, node eligibility and
+admission enforcement require separate reviewed Test infrastructure; the
+application neither installs profiles nor activates them by default. The
+runner's Chromium 156 preflight requires the exact namespace, PID, network,
+Seccomp-BPF and TSYNC status labels, followed by the existing isolated iframe
+and renderer process checks.
 
 The guest namespace denies new ingress and egress by default; the only ingress
 exception is the authenticated broker transfer. In the current standard-mode

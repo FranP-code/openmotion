@@ -26,6 +26,38 @@ function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
+/** Chromium 156's status page is a fixed contract, not a substring check. */
+export function assertChromiumSandboxStatus(diagnostic: string): void {
+  const required = new Map([
+    ["Layer 1 Sandbox", "Namespace"],
+    ["PID namespaces", "Yes"],
+    ["Network namespaces", "Yes"],
+    ["Seccomp-BPF sandbox", "Yes"],
+    ["Seccomp-BPF sandbox supports TSYNC", "Yes"],
+  ]);
+  const yama = new Set([
+    "Ptrace Protection with Yama LSM (Broker)",
+    "Ptrace Protection with Yama LSM (Non-broker)",
+  ]);
+  const lines = diagnostic.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const invalid = () => new Error("Chromium runtime sandbox diagnostics did not pass");
+  if (lines.shift() !== "Sandbox Status" || lines.pop() !== "You are adequately sandboxed.")
+    throw invalid();
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const [label, value, ...extra] = line.split("\t");
+    if (label === undefined || value === undefined || extra.length || seen.has(label))
+      throw invalid();
+    if (required.has(label)) {
+      if (required.get(label) !== value) throw invalid();
+    } else if (!yama.has(label) || (value !== "Yes" && value !== "No")) {
+      throw invalid();
+    }
+    seen.add(label);
+  }
+  if ([...required.keys()].some((label) => !seen.has(label))) throw invalid();
+}
+
 /** Fixed local fixture: prove actual Linux namespace/seccomp diagnostics and OOPIF site isolation. */
 export async function verifyBrowserSandbox(signal: AbortSignal): Promise<void> {
   let stage: GuestHealthStage = "chromium-sandbox";
@@ -60,15 +92,7 @@ async function verifyBrowserSandboxChecks(
     const page = await browser.newPage();
     await page.goto("chrome://sandbox", { timeout: 5000 });
     const diagnostic = await page.evaluate(() => document.body.innerText);
-    const enabled = (name: string) => new RegExp(`${name}\\s+Yes\\b`, "i").test(diagnostic);
-    if (
-      !enabled("Namespace sandbox") ||
-      !enabled("PID namespaces") ||
-      !enabled("Network namespaces") ||
-      !enabled("Seccomp-BPF sandbox")
-    ) {
-      throw new Error("Chromium runtime sandbox diagnostics did not pass");
-    }
+    assertChromiumSandboxStatus(diagnostic);
     setStage("oopif");
     const child = await siteServer("127.0.0.2", () => "<!doctype html><p>Child site</p>");
     try {
