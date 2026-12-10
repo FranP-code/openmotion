@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDesktopTrackingConsent } from "./runtime/desktopTrackingConsent";
 import {
   captureTracertEvent,
   configureTracert,
@@ -95,6 +96,7 @@ describe("tracertClient adapter", () => {
         subscribe: () => () => {},
       },
     });
+    setDesktopTrackingConsent(true);
     try {
       const { calls, mod } = createFakeTracertModule();
       setTracertSdkLoaderForTests(async () => mod);
@@ -106,6 +108,7 @@ describe("tracertClient adapter", () => {
       });
     } finally {
       Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
+      setDesktopTrackingConsent(undefined);
     }
   });
 

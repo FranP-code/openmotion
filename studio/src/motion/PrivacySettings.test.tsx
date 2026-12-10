@@ -159,8 +159,11 @@ it("translates an existing failure without refetching or replacing the privacy f
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it("syncs usage-data preference changes to desktop host telemetry capability when available", async () => {
-  const invoke = vi.fn(async () => hostOk({ enabled: false }));
+it("keeps the desktop preference authoritative and never overwrites it with deployment defaults", async () => {
+  const invoke = vi.fn(
+    async (_capability: string, method: string, params?: Record<string, unknown>) =>
+      hostOk({ enabled: method === "setEnabled" ? params?.enabled : false, locked: false }),
+  );
   const bridge: UniversalHostBridge = {
     info: vi.fn(async () => ({
       hostKind: "desktop" as const,
@@ -179,18 +182,39 @@ it("syncs usage-data preference changes to desktop host telemetry capability whe
   };
   window.__OPENMOTION_HOST__ = bridge;
   invalidateHostCapabilities(bridge);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
-      const enabled = init?.body ? JSON.parse(String(init.body)).enabled : true;
-      return Response.json({ enabled, preference: enabled, locked: false });
-    }),
+  const fetcher = vi.fn(async () =>
+    Response.json({ enabled: true, preference: true, locked: true, reason: "deployment" }),
   );
-
+  vi.stubGlobal("fetch", fetcher);
   const toggle = await open();
+  expect(invoke).toHaveBeenCalledWith(HOST_CAPABILITIES.TELEMETRY, "getSummary");
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.disabled).toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+  await act(async () => toggle.click());
   expect(invoke).toHaveBeenCalledWith(HOST_CAPABILITIES.TELEMETRY, "setEnabled", { enabled: true });
   await act(async () => toggle.click());
   expect(invoke).toHaveBeenCalledWith(HOST_CAPABILITIES.TELEMETRY, "setEnabled", {
     enabled: false,
   });
+  expect(hooks.enabled).toHaveBeenLastCalledWith(false);
+});
+
+it("does not let the desktop switch override an environment opt-out", async () => {
+  const invoke = vi.fn(async () => hostOk({ enabled: false, locked: true }));
+  window.__OPENMOTION_HOST__ = {
+    invoke,
+    info: async () => ({}),
+    capabilities: async () => [],
+    subscribe: () => () => {},
+  } as unknown as UniversalHostBridge;
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const toggle = await open();
+  expect(toggle.disabled).toBe(true);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle.click());
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith(HOST_CAPABILITIES.TELEMETRY, "getSummary");
+  expect(fetcher).not.toHaveBeenCalled();
 });

@@ -323,6 +323,31 @@ test("Unified Zod schema layer validates host capability method params and rejec
   });
   assert.equal(okTelemetry.ok, true);
 
+  const eventId = "11111111-1111-4111-8111-111111111111";
+  assert.equal(validateHostMethodParams(HOST_CAPABILITIES.TELEMETRY, "getAnalytics", {}).ok, true);
+  assert.equal(
+    validateHostMethodParams(HOST_CAPABILITIES.TELEMETRY, "getAnalytics", {
+      origin: "https://other.invalid",
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateHostMethodParams(HOST_CAPABILITIES.TELEMETRY, "acknowledgeAnalytics", {
+      eventIds: [eventId],
+    }).ok,
+    true,
+  );
+  for (const invalid of [
+    { eventIds: ["not-a-uuid"] },
+    { eventIds: Array(17).fill(eventId) },
+    { eventIds: [eventId], origin: "https://other.invalid" },
+  ]) {
+    assert.equal(
+      validateHostMethodParams(HOST_CAPABILITIES.TELEMETRY, "acknowledgeAnalytics", invalid).ok,
+      false,
+    );
+  }
+
   const badTelemetry = validateHostMethodParams(HOST_CAPABILITIES.TELEMETRY, "recordEvent", {
     category: "agent.connect",
     outcome: "ok",

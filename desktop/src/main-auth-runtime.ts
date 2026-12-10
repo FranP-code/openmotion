@@ -5,6 +5,7 @@ import {
   sanitizeAuthReturnPath,
   verifyElectronSessionDelivered,
 } from "./auth-handoff.ts";
+import type { DesktopAnalyticsOutbox } from "./analytics-outbox.ts";
 import type { DesktopLogger } from "./logger.ts";
 import type { DesktopSentryReporter } from "./sentry.ts";
 import type { DesktopTelemetryCollector } from "./telemetry.ts";
@@ -23,6 +24,7 @@ export function createDesktopAuthRuntime(deps: {
   loadStudioIntoMainWindow(path?: string): Promise<void>;
   logger: DesktopLogger;
   telemetry: DesktopTelemetryCollector;
+  analytics: DesktopAnalyticsOutbox;
   desktopSentry: DesktopSentryReporter;
 }) {
   const {
@@ -32,6 +34,7 @@ export function createDesktopAuthRuntime(deps: {
     loadStudioIntoMainWindow,
     logger,
     telemetry,
+    analytics,
     desktopSentry,
   } = deps;
   const activeWindow = () => {
@@ -105,6 +108,8 @@ export function createDesktopAuthRuntime(deps: {
     returnPath?: string;
     switchAccount?: boolean;
   }): Promise<Record<string, unknown>> {
+    const startedAt = Date.now();
+    const origin = resolveStudioOrigin();
     const returnPath = sanitizeAuthReturnPath(params?.returnPath);
     deps.setAuthFallback(true);
     const loginUrl = authHandoff.openInWindowFallback({
@@ -120,6 +125,10 @@ export function createDesktopAuthRuntime(deps: {
         throw error;
       }
     }
+    analytics.record(origin, "desktop_auth_handoff_result", {
+      outcome: "fallback",
+      duration_ms: Date.now() - startedAt,
+    });
     return { mode: "in-window", state: "in-window", url: loginUrl };
   }
 
@@ -184,6 +193,10 @@ export function createDesktopAuthRuntime(deps: {
                 : finalState.errorCode === "TIMEOUT"
                   ? "timeout"
                   : "error";
+          analytics.record(studioOrigin, "desktop_auth_handoff_result", {
+            outcome,
+            duration_ms: endedAt - startedAt,
+          });
           telemetry.record({
             category: "auth.handoff",
             outcome,
@@ -216,6 +229,10 @@ export function createDesktopAuthRuntime(deps: {
         .catch(() => {
           const endedAt = Date.now();
           if (attempt === pendingLoginAttempt) pendingLoginReturnPath = undefined;
+          analytics.record(studioOrigin, "desktop_auth_handoff_result", {
+            outcome: "error",
+            duration_ms: endedAt - startedAt,
+          });
           telemetry.record({
             category: "auth.handoff",
             outcome: "error",
@@ -241,6 +258,10 @@ export function createDesktopAuthRuntime(deps: {
       };
     } catch (error) {
       if (attempt === pendingLoginAttempt) pendingLoginReturnPath = undefined;
+      analytics.record(studioOrigin, "desktop_auth_handoff_result", {
+        outcome: "error",
+        duration_ms: Date.now() - startedAt,
+      });
       telemetry.record({
         category: "auth.handoff",
         outcome: "error",

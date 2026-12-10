@@ -1,4 +1,5 @@
 import { ONE_TAP_REQUEST_FAILURE_REASONS } from "../shared/one-tap-diagnostics.ts";
+import { desktopAnalyticsEvents } from "./desktop-events.ts";
 import {
   assetImportErrorCodes,
   webLoginStages,
@@ -2032,6 +2033,7 @@ export const omEvents = {
     },
     required: ["product_surface", "studio_id", "element"],
   },
+  ...desktopAnalyticsEvents,
 } as const satisfies Registry & Record<string, { producers: readonly Entry[] }>;
 
 export type StudioEvent = {

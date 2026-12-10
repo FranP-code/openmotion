@@ -8,7 +8,12 @@ import { DiagnosticExport, useDiagnosticExportAvailable } from "./DiagnosticExpo
 import { useToast } from "../../hooks/useToast";
 import { StudioToastViewport } from "../../components/StudioToastViewport";
 import { Toggle } from "./settingsPrimitives";
-import { syncDesktopTelemetryEnabled } from "../runtime/platformHost";
+import { HOST_CAPABILITIES } from "../../../../shared/desktop-contract";
+import type { DesktopTelemetrySummary } from "../../../../shared/desktop-telemetry";
+import {
+  desktopTrackingBridge,
+  readDesktopTrackingPreference,
+} from "../../motion/runtime/desktopTrackingConsent";
 
 type Status = {
   enabled: boolean;
@@ -27,6 +32,7 @@ export function PrivacySettings({
     dialog = useRef<HTMLDialogElement>(null);
   const toast = useToast();
   const showDiagnostics = useDiagnosticExportAvailable();
+  const desktop = desktopTrackingBridge();
   const [status, setStatus] = useState<Status | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -36,32 +42,56 @@ export function PrivacySettings({
   }, [embedded]);
   useEffect(() => {
     const controller = new AbortController();
-    void motionApi<Status>("/tracking/preferences", { signal: controller.signal })
+    const load = desktop
+      ? readDesktopTrackingPreference().then((summary) => ({
+          enabled: summary.enabled,
+          preference: summary.enabled,
+          locked: Boolean(summary.locked),
+          reason: summary.locked ? ("environment" as const) : null,
+        }))
+      : motionApi<Status>("/tracking/preferences", { signal: controller.signal });
+    void load
       .then((next) => {
+        if (controller.signal.aborted) return;
         setStatus(next);
-        syncDesktopTelemetryEnabled(next.enabled);
+        if (desktop && !next.enabled) setMotionTrackingEnabled(false);
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Could not load privacy settings.");
       });
     return () => controller.abort();
-  }, []);
+  }, [desktop]);
   async function change(enabled: boolean) {
     if (!enabled) {
       setMotionTrackingEnabled(false);
-      syncDesktopTelemetryEnabled(false);
     }
     setBusy(true);
     setError("");
     try {
-      const next = await motionApi<Status>("/tracking/preferences", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
+      let next: Status;
+      if (desktop) {
+        const result = await desktop.invoke<DesktopTelemetrySummary>(
+          HOST_CAPABILITIES.TELEMETRY,
+          "setEnabled",
+          { enabled },
+        );
+        if (!result.ok || typeof result.data.enabled !== "boolean")
+          throw new Error("DESKTOP_TELEMETRY_UNAVAILABLE");
+        next = {
+          enabled: result.data.enabled,
+          preference: result.data.enabled,
+          locked: Boolean(result.data.locked),
+          reason: result.data.locked ? "environment" : null,
+        };
+      } else {
+        next = await motionApi<Status>("/tracking/preferences", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled }),
+        });
+      }
       setStatus(next);
       setMotionTrackingEnabled(next.enabled);
-      syncDesktopTelemetryEnabled(next.enabled);
       toast.showToast(t("Privacy settings saved"), "info");
       // Reported after the saved preference applies, so turning sharing off sends nothing.
       trackStudioClick(
@@ -94,11 +124,13 @@ export function PrivacySettings({
             "Send feature usage, error categories and approximate region to improve OpenMotion. Prompts and project contents are excluded.",
           )}
         </p>
-        <p className="om-muted">
-          {t(
-            "This setting applies to MCP and Studio on this installation and is kept after restart.",
-          )}
-        </p>
+        {!desktop && (
+          <p className="om-muted">
+            {t(
+              "This setting applies to MCP and Studio on this installation and is kept after restart.",
+            )}
+          </p>
+        )}
         {status?.locked && (
           <p className="om-muted" role="status">
             {t(

@@ -1,6 +1,14 @@
+import { HOST_CAPABILITIES } from "../../../../shared/desktop-contract.ts";
+import { isDesktopAnalyticsEvent } from "../../../../tracking/desktop-events.ts";
+import {
+  desktopTrackingBlocked,
+  desktopTrackingBridge,
+  initializeDesktopTrackingConsent,
+  setDesktopTrackingConsent,
+} from "../../motion/runtime/desktopTrackingConsent.ts";
 import type { FlushReceipt, TrackReceipt } from "@opendesignai/shell-sdk/react";
 import { createBrowserTracking } from "../../../../tracking/browser.ts";
-import { deviceContext, validProperties } from "../../../../tracking/core.ts";
+import { deviceContext, validProperties, validPending } from "../../../../tracking/core.ts";
 import { studioEvents } from "../../../../tracking/events.ts";
 import type { StudioEvent } from "../../../../tracking/events.ts";
 import type { EventFields } from "../../../../tracking/core.ts";
@@ -42,7 +50,7 @@ export function isDoNotTrackEnabled(): boolean {
 }
 
 export function isBrowserTrackingSuppressed(): boolean {
-  return isDoNotTrackEnabled() || configuration === "disabled";
+  return isDoNotTrackEnabled() || desktopTrackingBlocked() || configuration === "disabled";
 }
 
 // Automatic sign-in runs before tracking may have initialized. Only create a
@@ -78,10 +86,23 @@ const tracking =
         registry: studioEvents,
         endpoint: "/motion-api/tracking",
         enabled: false,
-        isEnabled: () => !isDoNotTrackEnabled(),
+        isEnabled: () => !isDoNotTrackEnabled() && !desktopTrackingBlocked(),
         getDeviceId: () => getBrowserTrackingDeviceId(),
         getAttribution: () => getWebAttribution(),
         getClientType: detectClientType,
+        onAccepted: async (events) => {
+          const ids = events
+            .filter((event) => isDesktopAnalyticsEvent(event.event))
+            .map((event) => event.event_id);
+          if (ids.length && !isBrowserTrackingSuppressed()) {
+            const result = await desktopTrackingBridge()?.invoke(
+              HOST_CAPABILITIES.TELEMETRY,
+              "acknowledgeAnalytics",
+              { eventIds: ids },
+            );
+            if (!result?.ok) throw new Error("NATIVE_ACK_UNAVAILABLE");
+          }
+        },
       })
     : createNoopBrowserTracker();
 
@@ -98,6 +119,77 @@ let controller: AbortController | undefined;
 let retryAt = 0;
 let posthogEnabled = true;
 let allowlistEnabled = false;
+let desktopDelivery: ReturnType<typeof setInterval> | undefined;
+let desktopDeliveryInFlight = false;
+let desktopDeliveryGeneration = 0;
+
+async function drainDesktopAnalytics() {
+  if (desktopDeliveryInFlight || !tracking.enabled() || isBrowserTrackingSuppressed()) return;
+  const bridge = desktopTrackingBridge();
+  if (!bridge) return;
+  desktopDeliveryInFlight = true;
+  const generation = desktopDeliveryGeneration;
+  try {
+    const receipt = await bridge.invoke<unknown[]>(HOST_CAPABILITIES.TELEMETRY, "getAnalytics");
+    if (
+      generation !== desktopDeliveryGeneration ||
+      !receipt.ok ||
+      !Array.isArray(receipt.data) ||
+      isBrowserTrackingSuppressed()
+    )
+      return;
+    for (const packet of receipt.data.slice(0, 16)) {
+      if (
+        validPending(studioEvents, packet) &&
+        isDesktopAnalyticsEvent(packet.event) &&
+        packet.entrypoint === "studio"
+      ) {
+        tracking.ingest(packet);
+      }
+    }
+  } catch {
+    // The main process retains unacknowledged events for a later delivery.
+  } finally {
+    desktopDeliveryInFlight = false;
+  }
+}
+
+function stopDesktopDelivery() {
+  desktopDeliveryGeneration++;
+  if (desktopDelivery) clearInterval(desktopDelivery);
+  desktopDelivery = undefined;
+}
+
+function startDesktopDelivery() {
+  const bridge = desktopTrackingBridge();
+  if (
+    !bridge ||
+    typeof bridge.capabilities !== "function" ||
+    !tracking.enabled() ||
+    isBrowserTrackingSuppressed() ||
+    desktopDelivery
+  )
+    return;
+  const generation = desktopDeliveryGeneration;
+  void bridge
+    .capabilities()
+    .then((capabilities) => {
+      if (
+        generation !== desktopDeliveryGeneration ||
+        desktopDelivery ||
+        !tracking.enabled() ||
+        isBrowserTrackingSuppressed()
+      )
+        return;
+      const methods = capabilities.find(
+        (cap) => cap.name === HOST_CAPABILITIES.TELEMETRY && cap.status === "available",
+      )?.methods;
+      if (!methods?.includes("getAnalytics") || !methods.includes("acknowledgeAnalytics")) return;
+      desktopDelivery = setInterval(() => void drainDesktopAnalytics(), 5000);
+      void drainDesktopAnalytics();
+    })
+    .catch(() => {});
+}
 
 function applyRuntimeConfig(runtimeConfig: BrowserTrackingRuntimeConfig): void {
   posthogEnabled = runtimeConfig.posthogEnabled;
@@ -106,9 +198,10 @@ function applyRuntimeConfig(runtimeConfig: BrowserTrackingRuntimeConfig): void {
   configureTracert(runtimeConfig.tracert, runtimeConfig.enabled);
   configuration = runtimeConfig.enabled ? "ready" : "disabled";
   retryAt = 0;
-  if (runtimeConfig.enabled && typeof window !== "undefined" && !isDoNotTrackEnabled()) {
+  if (runtimeConfig.enabled && typeof window !== "undefined" && !isBrowserTrackingSuppressed()) {
     captureWebAttributionFromWindow();
   }
+  if (runtimeConfig.enabled) startDesktopDelivery();
 }
 
 function hydrateInjectedConfigIfPresent(): boolean {
@@ -131,7 +224,13 @@ function retryDelay(ms: number, signal: AbortSignal) {
   });
 }
 
-export function initializeTracking() {
+export function initializeTracking(): Promise<void> {
+  if (isDoNotTrackEnabled()) return Promise.resolve();
+  if (desktopTrackingBlocked()) {
+    return initializeDesktopTrackingConsent().then((allowed) => {
+      if (allowed && !isDoNotTrackEnabled()) return initializeTracking();
+    });
+  }
   if (configuration === "disabled" || isDoNotTrackEnabled()) return Promise.resolve();
   if (configuration === "ready") {
     if (typeof window !== "undefined") captureWebAttributionFromWindow();
@@ -177,10 +276,12 @@ export async function trackMotion<E extends StudioEvent>(
   event: E,
   properties: EventFields<(typeof studioEvents)[E]>,
 ): Promise<TrackReceipt> {
+  // The privileged native relay owns these records and their stable IDs.
+  if (isDesktopAnalyticsEvent(event)) return "invalid" as const;
   await initializeTracking();
   if (configuration === "unavailable" && !isDoNotTrackEnabled())
     return "config_unavailable" as const;
-  if (isDoNotTrackEnabled()) return "disabled" as const;
+  if (isBrowserTrackingSuppressed()) return "disabled" as const;
 
   const usePosthog = posthogEnabled && tracking.enabled();
   const useTracert = isTracertEnabled();
@@ -247,6 +348,15 @@ export async function flushMotionTracking(): Promise<FlushReceipt> {
 export function setMotionTrackingEnabled(enabled: boolean) {
   controller?.abort();
   retryAt = 0;
+  if (desktopTrackingBridge()) {
+    setDesktopTrackingConsent(enabled);
+    stopDesktopDelivery();
+    tracking.setEnabled(false);
+    setTracertEnabled(false);
+    configuration = enabled ? "uninitialized" : "disabled";
+    if (enabled) void initializeTracking();
+    return;
+  }
   tracking.setEnabled(enabled && posthogEnabled);
   setTracertEnabled(enabled);
   configuration = enabled ? "ready" : "disabled";
@@ -254,7 +364,7 @@ export function setMotionTrackingEnabled(enabled: boolean) {
 
 registerTrackingIdentityHooks({
   onBeforeSync: () => {
-    if (configuration === "uninitialized" && !isDoNotTrackEnabled()) {
+    if (configuration === "uninitialized" && !isBrowserTrackingSuppressed()) {
       hydrateInjectedConfigIfPresent();
     }
   },
@@ -265,6 +375,8 @@ registerTrackingIdentityHooks({
 
 export function resetMotionTrackingForTests() {
   controller?.abort();
+  setDesktopTrackingConsent(undefined);
+  stopDesktopDelivery();
   controller = undefined;
   initialization = undefined;
   configuration = "uninitialized";

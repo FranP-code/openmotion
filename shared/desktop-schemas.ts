@@ -277,6 +277,8 @@ const HOST_METHOD_SCHEMA_REGISTRY: Record<string, Record<string, z.ZodType>> = {
   },
   [HOST_CAPABILITIES.TELEMETRY]: {
     getSummary: EmptyParamsSchema,
+    getAnalytics: EmptyParamsSchema,
+    acknowledgeAnalytics: z.object({ eventIds: z.array(z.string().uuid()).max(16) }).strict(),
     recordEvent: TelemetryRecordEventParamsSchema,
     setEnabled: TelemetrySetEnabledParamsSchema,
     reset: EmptyParamsSchema,

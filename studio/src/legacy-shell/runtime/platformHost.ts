@@ -285,17 +285,6 @@ export function syncDesktopLocale(locale: string | null): void {
     .catch(() => {});
 }
 
-export function syncDesktopTelemetryEnabled(enabled: boolean): void {
-  const bridge = getDesktopHostBridge();
-  if (!bridge) return;
-  void hasHostCapability(HOST_CAPABILITIES.TELEMETRY, '1.0.0', bridge)
-    .then(supported => {
-      if (!supported) return;
-      return bridge.invoke(HOST_CAPABILITIES.TELEMETRY, 'setEnabled', { enabled });
-    })
-    .catch(() => {});
-}
-
 let desktopReadyGeneration = 0;
 let notifiedReadyGeneration = 0;
 let notifiedReadyBridge: UniversalHostBridge | null = null;

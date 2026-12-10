@@ -3568,14 +3568,27 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const rawSiteHost = config.OIDC_TRUSTED_HOSTS
       ? new URL(browserHost.origin).host
       : resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
-    const acceptedCount = cloudTracking.acceptBrowserBatch(body, {
-      userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
-      deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,
-      attribution: rawAttribution,
-      siteHost: rawSiteHost,
-      ...browserClient,
-    });
-    return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);
+    const nativeAcceptedEventIds: string[] = [];
+    const acceptedCount = cloudTracking.acceptBrowserBatch(
+      body,
+      {
+        userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
+        deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,
+        attribution: rawAttribution,
+        siteHost: rawSiteHost,
+        ...browserClient,
+      },
+      nativeAcceptedEventIds,
+    );
+    return c.json(
+      {
+        ok: true,
+        accepted: acceptedCount > 0,
+        acceptedCount,
+        ...(browserClient.electron ? { nativeAcceptedEventIds } : {}),
+      },
+      202,
+    );
   });
   const trackingPreferencesPayload = () => {
     const enabled = cloudTracking.isEnabled();

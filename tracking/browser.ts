@@ -1,6 +1,7 @@
 import { createTracker } from "./core.ts";
-import type { Registry } from "./core.ts";
+import type { Registry, PendingEvent } from "./core.ts";
 import type { BrowserAttribution } from "./attribution.ts";
+import { isDesktopAnalyticsEvent } from "./desktop-events.ts";
 export function createBrowserTracking<const R extends Registry>(options: {
   endpoint: string;
   registry: R;
@@ -10,6 +11,7 @@ export function createBrowserTracking<const R extends Registry>(options: {
   getDeviceId?: () => string | null | undefined;
   getAttribution?: () => BrowserAttribution | null | undefined;
   getClientType?: () => "desktop" | "web";
+  onAccepted?: (events: readonly PendingEvent[]) => void | Promise<void>;
 }) {
   const endpoint = new URL(options.endpoint, window.location.href);
   if (endpoint.origin !== window.location.origin || endpoint.username || endpoint.password)
@@ -43,8 +45,20 @@ export function createBrowserTracking<const R extends Registry>(options: {
         if (signal.aborted) return "drop";
         if (!response.ok)
           return response.status >= 500 || response.status === 429 ? "retry" : "drop";
-        const receipt = (await response.json()) as { enabled?: boolean };
+        const receipt = (await response.json()) as {
+          enabled?: boolean;
+          nativeAcceptedEventIds?: unknown;
+        };
         if (receipt.enabled === false) tracking.setEnabled(false);
+        else if (Array.isArray(receipt.nativeAcceptedEventIds)) {
+          // The API confirms both newly queued and already accepted native UUIDs.
+          // A lost response must not stall the native outbox on duplicate records.
+          const accepted = new Set(receipt.nativeAcceptedEventIds);
+          const native = events.filter((event) => isDesktopAnalyticsEvent(event.event));
+          const confirmed = native.filter((event) => accepted.has(event.event_id));
+          await options.onAccepted?.(confirmed);
+          if (confirmed.length < native.length) return "retry";
+        }
         return "accepted";
       } catch {
         return signal.aborted ? "drop" : "retry";

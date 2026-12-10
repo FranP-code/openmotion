@@ -14,7 +14,7 @@ import {
   session,
   shell,
 } from "electron";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,6 @@ import {
   type DesktopPreferencesSnapshot,
   type HostConfirmationRequest,
   type HostPlatform,
-  type HostReleaseChannel,
   type HostRuntimeInfo,
   type HostInvokeResult,
 } from "../../shared/desktop-contract.ts";
@@ -65,6 +64,8 @@ import {
   probeConnectivity,
 } from "./startup-health.ts";
 import { createSessionTracker, hasCrashDumpSince } from "./session-health.ts";
+import { DesktopAnalyticsOutbox } from "./analytics-outbox.ts";
+import { resolveDesktopReleaseChannel } from "./main-release-channel.ts";
 import { DesktopTelemetryCollector } from "./telemetry.ts";
 import { CapabilityRegistry, createWebContentsEventSink } from "./capability-registry.ts";
 import { ensureDesktopDataLayout } from "./data-layout.ts";
@@ -91,7 +92,7 @@ import {
   extractDeepLinkFromArgv,
   registerDesktopProtocolClient,
 } from "./protocol.ts";
-import { DesktopUpdaterController, resolvePackagedReleaseChannel } from "./updater.ts";
+import { DesktopUpdaterController } from "./updater.ts";
 import {
   attachWindowNavigationPolicies,
   isAllowedExternalUrl,
@@ -149,49 +150,7 @@ if (!singleLock) {
   process.exit(0);
 }
 
-function readBundledPackageChannel(): string | undefined {
-  const candidates = [
-    path.join(app.getAppPath(), "package.json"),
-    path.resolve(distDir, "..", "package.json"),
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (!existsSync(candidate)) continue;
-      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as {
-        openmotionChannel?: unknown;
-      };
-      if (typeof parsed.openmotionChannel === "string" && parsed.openmotionChannel.trim()) {
-        return parsed.openmotionChannel.trim();
-      }
-    } catch {
-      // Ignore unreadable package metadata and continue fallback chain.
-    }
-  }
-  return undefined;
-}
-
-function readBundledAppUpdateYml(): string | undefined {
-  if (!app.isPackaged || !process.resourcesPath) return undefined;
-  const candidate = path.join(process.resourcesPath, "app-update.yml");
-  try {
-    if (!existsSync(candidate)) return undefined;
-    return readFileSync(candidate, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-function resolveReleaseChannel(): HostReleaseChannel {
-  return resolvePackagedReleaseChannel({
-    isPackaged: app.isPackaged,
-    version: app.getVersion(),
-    envChannel: process.env.MOTION_DESKTOP_CHANNEL,
-    packageChannel: readBundledPackageChannel(),
-    appUpdateYmlContent: readBundledAppUpdateYml(),
-  });
-}
-
-const releaseChannel = resolveReleaseChannel();
+const releaseChannel = resolveDesktopReleaseChannel(distDir);
 const allowLocalDevLoopback = releaseChannel === "dev" && !app.isPackaged;
 const userDataRoot = app.getPath("userData");
 const dataLayout = ensureDesktopDataLayout(userDataRoot);
@@ -218,6 +177,12 @@ const telemetry = new DesktopTelemetryCollector({
   arch: process.arch,
   shellVersion: app.getVersion(),
   allowLocalDevLoopback,
+});
+const analytics = new DesktopAnalyticsOutbox({
+  dataDir,
+  channel: releaseChannel,
+  version: app.getVersion(),
+  isEnabled: () => telemetry.isEnabled(),
 });
 const appStartupStartedAt = Date.now();
 let appReadyAt: number | null = null;
@@ -282,6 +247,7 @@ desktopSentry.addBreadcrumb({
 // Report this launch for release health, and deliver what an earlier launch could not
 // send (it may have failed while offline).
 void app.whenReady().then(() => {
+  analytics.begin(resolveStudioOrigin());
   sessionTracker.start();
   return desktopSentry.flushOutbox();
 });
@@ -520,6 +486,7 @@ const {
   loadStudioIntoMainWindow,
   logger,
   telemetry,
+  analytics,
   desktopSentry,
 });
 
@@ -1027,6 +994,7 @@ async function performUpdateInstall(): Promise<{ ok: boolean; error?: string }> 
     authHandoff.cancelLogin();
     logger.markSessionEnded("install-update");
     sessionTracker.end();
+    analytics.end();
   });
   const endedAt = Date.now();
   telemetry.record({
@@ -1314,6 +1282,10 @@ function recordStartupSuccess(
   if (startupOutcomeRecorded) return;
   startupOutcomeRecorded = true;
   const durationMs = Math.max(0, finishedAt - appStartupStartedAt);
+  analytics.record(resolveStudioOrigin(), "desktop_launch_result", {
+    outcome: "ok",
+    duration_ms: durationMs,
+  });
   telemetry.record({
     category: "app.startup",
     outcome: "ok",
@@ -1346,6 +1318,10 @@ function reportLoadFailure(info: { code?: string; detail?: string; incidentId: s
   });
   if (!startupOutcomeRecorded) {
     startupOutcomeRecorded = true;
+    analytics.record(resolveStudioOrigin(), "desktop_launch_result", {
+      outcome: failure.outcome,
+      duration_ms: nowMs - appStartupStartedAt,
+    });
     telemetry.record({
       category: "app.startup",
       outcome: failure.outcome,
@@ -1432,6 +1408,7 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   inWindowAuthFallbackActive = false;
   rendererReady = false;
   const baseTargetUrl = resolveStudioUrl();
+  analytics.begin(new URL(baseTargetUrl).origin);
   let targetUrl = baseTargetUrl;
   if (
     targetPath &&
@@ -1603,6 +1580,8 @@ function registerCapabilities(): void {
     authHandoff,
     signedConfig,
     telemetry,
+    analytics,
+    getStudioOrigin: resolveStudioOrigin,
     desktopSentry,
     desktopPrefs,
     atomsRuntime,
@@ -2157,7 +2136,12 @@ function createMainWindow(): BrowserWindow {
       exitCode: details.exitCode,
     });
     logger.writeCrashMarker("renderer-gone", details);
-    if (details.reason !== "clean-exit" && details.reason !== "killed") sessionTracker.noteCrash();
+    if (details.reason !== "clean-exit" && details.reason !== "killed") {
+      sessionTracker.noteCrash();
+      analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+        crash_kind: "renderer_gone",
+      });
+    }
     const incidentId = createIncidentId();
     void desktopSentry.captureMessage(`Renderer process gone: ${details.reason}`, "fatal", {
       area: "renderer",
@@ -2398,6 +2382,9 @@ async function bootDesktop(): Promise<void> {
 process.on("uncaughtException", (error) => {
   logger.error("main", "Uncaught exception", { message: error.message, stack: error.stack });
   logger.writeCrashMarker("uncaught-exception", error);
+  analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+    crash_kind: "uncaught_exception",
+  });
   void desktopSentry.captureException(error, { area: "uncaughtException" });
 });
 
@@ -2410,6 +2397,9 @@ process.on("unhandledRejection", (reason) => {
 
 app.on("child-process-gone", (_event, details) => {
   if (details.reason === "clean-exit" || details.reason === "killed") return;
+  analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+    crash_kind: "child_process_gone",
+  });
   logger.error("main", "Child process gone", {
     type: details.type,
     reason: details.reason,
@@ -2536,6 +2526,7 @@ function finishQuitCleanup(): void {
   dailyUpdateCheckTimer = null;
   logger.markSessionEnded("quit");
   sessionTracker.end();
+  analytics.end();
 }
 
 nativeTheme.on("updated", () => {

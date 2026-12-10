@@ -26,6 +26,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   stop();
+  Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
+  Reflect.deleteProperty(navigator, "doNotTrack");
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -203,5 +205,76 @@ it("measures polling overhead without network or storage side effects", async ()
         addedMs: instrumentedMs - baselineMs,
       }) +
       "\n",
+  );
+});
+
+it.each([false, true])(
+  "keeps desktop diagnostics local with host consent=%s and DNT",
+  async (enabled) => {
+    stop();
+    vi.resetModules();
+    Object.defineProperty(window, "__OPENMOTION_HOST__", {
+      configurable: true,
+      value: {
+        info: async () => ({}),
+        capabilities: async () => [],
+        invoke: async () => ({ ok: true, data: { enabled } }),
+        subscribe: () => () => {},
+      },
+    });
+    if (enabled) Object.defineProperty(navigator, "doNotTrack", { configurable: true, value: "1" });
+    diagnostics = await import("./runtime/diagnostics");
+    stop = diagnostics.initializeDiagnostics();
+    await vi.advanceTimersByTimeAsync(0);
+    diagnostics.recordBrowserDiagnostic("failure", "local-test-observation");
+    await diagnostics.flushBrowserDiagnostics();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      diagnostics.browserDiagnostics().some((event) => event.message === "local-test-observation"),
+    ).toBe(true);
+  },
+);
+
+it("aborts desktop diagnostic delivery on opt-out and never replays the queue after re-enable", async () => {
+  stop();
+  vi.resetModules();
+  Object.defineProperty(window, "__OPENMOTION_HOST__", {
+    configurable: true,
+    value: {
+      info: async () => ({}),
+      capabilities: async () => [],
+      invoke: async () => ({ ok: true, data: { enabled: true } }),
+      subscribe: () => () => {},
+    },
+  });
+  const consent = await import("./runtime/desktopTrackingConsent");
+  diagnostics = await import("./runtime/diagnostics");
+  stop = diagnostics.initializeDiagnostics();
+  await vi.advanceTimersByTimeAsync(0);
+  await diagnostics.flushBrowserDiagnostics();
+  vi.clearAllMocks();
+  vi.mocked(fetch).mockImplementation(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("opted out", "AbortError")),
+        );
+      }),
+  );
+  diagnostics.recordBrowserDiagnostic("failure", "in-flight");
+  const inFlight = diagnostics.flushBrowserDiagnostics();
+  diagnostics.recordBrowserDiagnostic("failure", "queued");
+  consent.setDesktopTrackingConsent(false);
+  await inFlight;
+  expect(vi.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  vi.clearAllMocks();
+  diagnostics.recordBrowserDiagnostic("failure", "local-disabled");
+  await vi.advanceTimersByTimeAsync(10_000);
+  consent.setDesktopTrackingConsent(true);
+  await diagnostics.flushBrowserDiagnostics();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(diagnostics.browserDiagnostics().some((event) => event.message === "local-disabled")).toBe(
+    true,
   );
 });

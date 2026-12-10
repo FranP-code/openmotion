@@ -675,6 +675,47 @@ test("POST /motion-api/tracking stays guest-accessible and maps distinct PostHog
   });
   assert.equal(signedInRes.status, 202);
 
+  const nativeEvent = makePacket("desktop_crash_event", {
+    shell_version: "0.2.2-test.17",
+    release_channel: "test",
+    crash_kind: "renderer_gone",
+  });
+  const postNative = (site: string, extra: Record<string, string> = {}) =>
+    api.app.request("/motion-api/tracking", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": site,
+        "user-agent": "Chrome/128.0 Electron/39.1.0",
+        ...extra,
+      },
+      body: JSON.stringify({
+        events: [nativeEvent],
+        client_type: "desktop",
+        device_id: "browser-native-device-004",
+      }),
+    });
+  assert.equal((await postNative("cross-site")).status, 403);
+  assert.equal(
+    (await postNative("same-origin", { origin: "https://other.example.com" })).status,
+    403,
+  );
+  const nativeRes = await postNative("same-origin");
+  assert.equal(nativeRes.status, 202);
+  assert.deepEqual(await nativeRes.json(), {
+    ok: true,
+    accepted: true,
+    acceptedCount: 1,
+    nativeAcceptedEventIds: [nativeEvent.event_id],
+  });
+  const nativeReplayRes = await postNative("same-origin");
+  assert.deepEqual(await nativeReplayRes.json(), {
+    ok: true,
+    accepted: false,
+    acceptedCount: 0,
+    nativeAcceptedEventIds: [nativeEvent.event_id],
+  });
+
   // Diagnostics endpoint allows same-origin guest browser telemetry (202) without 401 noise,
   // while rejecting unauthenticated cross-site requests (401).
   const guestDiagRes = await api.app.request("/motion-api/diagnostics/events", {
@@ -698,9 +739,13 @@ test("POST /motion-api/tracking stays guest-accessible and maps distinct PostHog
   assert.equal(crossSiteDiagRes.status, 401);
 
   await api.cloudTracking.shutdown({ timeoutMs: 2000 });
-  assert.equal(sinks.posthogEvents.length, 3);
+  assert.equal(sinks.posthogEvents.length, 4);
 
   const byId = new Map(sinks.posthogEvents.map((ev) => [ev.uuid, ev.properties]));
+  const nativeProps = byId.get(nativeEvent.event_id)!;
+  assert.equal(nativeProps.client_type, "desktop");
+  assert.equal(nativeProps.runtime, "electron");
+  assert.equal(nativeProps.distinct_id, "browser-native-device-004");
   const guestProps = byId.get(guestEv.event_id)!;
   const expiredProps = byId.get(expiredCookieEv.event_id)!;
   const signedInProps = byId.get(signedInEv.event_id)!;
@@ -1651,6 +1696,66 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
         ["web", "browser", "desktop_campaign", "apps.open-design.ai"],
       ],
     );
+  });
+
+  it("admits closed-schema native events only from marked Electron batches and avoids current-account attribution", async () => {
+    const sent: Array<{ batch: Array<{ properties: Record<string, unknown> }> }> = [];
+    const tracker = createCloudTracking(
+      "0.0.1-test",
+      {
+        OPENMOTION_TRACKING_ENABLED: "1",
+        OPENMOTION_POSTHOG_TOKEN: "phc_test_token_1234567890",
+        OPENMOTION_POSTHOG_HOST: "https://us.i.posthog.com",
+        OPENMOTION_TRACKING_ENV: "test",
+      },
+      {
+        posthogFetch: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: 1 });
+        },
+      },
+    );
+    const packet = makePacket("desktop_launch_result", {
+      shell_version: "0.2.2-test.17",
+      release_channel: "test",
+      outcome: "ok",
+      duration_ms: 42,
+    });
+    const payload = {
+      client_type: "desktop",
+      attribution: { utm_source: "new_campaign", gclid: "new_click" },
+      events: [packet],
+    };
+    assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has(packet.event), false);
+    assert.equal(tracker.acceptBrowserBatch(payload), 0);
+    assert.equal(
+      tracker.acceptBrowserBatch(
+        {
+          ...payload,
+          events: [{ ...packet, properties: { ...packet.properties, private_path: "/private" } }],
+        },
+        { electron: true },
+      ),
+      0,
+    );
+    const deviceId = crypto.randomUUID();
+    const receipt: string[] = [];
+    const actor = { electron: true, deviceId, userId: "new-account" };
+    assert.equal(tracker.acceptBrowserBatch(payload, actor, receipt), 1);
+    assert.deepEqual(receipt, [packet.event_id]);
+    const replayReceipt: string[] = [];
+    assert.equal(tracker.acceptBrowserBatch(payload, actor, replayReceipt), 0);
+    assert.deepEqual(replayReceipt, receipt);
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+    const event = sent[0].batch[0].properties;
+    assert.equal(event.client_type, "desktop");
+    assert.equal(event.runtime, "electron");
+    assert.equal(event.distinct_id, deviceId);
+    assert.equal(event.user_id, undefined);
+    assert.notEqual(event.utm_source, "new_campaign");
+    assert.equal(event.gclid, undefined);
+    assert.equal(event.release_channel, "test");
   });
 
   it("preserves browser OS/locale on acceptBrowserBatch and admits OpenGame #supply events", async () => {
