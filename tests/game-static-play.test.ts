@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { S3Client } from "@aws-sdk/client-s3";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,16 +19,24 @@ import {
   includedGameBundlePath,
   prepareStaticPlayHtml,
   sha256Hex,
+  serializeStaticGameDeployManifest,
   TOP_EARNING_TAG,
   WITHDRAWN_GAME_TEMPLATE_IDS,
+  type StaticGameDeployManifest,
+  type StaticGameManifestEntry,
 } from "../shared/game-static-play.ts";
 import { readProjectZip } from "../shared/project-zip.ts";
 import { packageInRepoGameTemplates } from "../scripts/package-in-repo-game-templates.ts";
 import {
   bundleDownloadTimeoutMs,
   deployStaticGamePlay,
+  uploadStaticFile,
   withUploadRetries,
 } from "../scripts/deploy-static-game-play.ts";
+import {
+  mergeTargetedStaticPlayManifest,
+  readLiveStaticPlayManifest,
+} from "../scripts/static-play-manifest.ts";
 import { prepareGooseStaticPlay } from "../scripts/prepare-goose-static-play.ts";
 import { verifyStaticGameTemplates } from "../scripts/verify-static-game-templates.ts";
 
@@ -50,6 +59,194 @@ function makeLfsPointer(realBytes: Buffer): Buffer {
     "utf8",
   );
 }
+
+describe("targeted static play manifest", () => {
+  function entry(id: string): StaticGameManifestEntry {
+    return {
+      id,
+      source: "r2-hosted",
+      sha256: "a".repeat(64),
+      bytes: 12,
+      fileCount: 2,
+      unpackedBytes: 10,
+      topEarning: true,
+      orientation: "portrait",
+      entryPath: `games/${id}/index.html`,
+      playUrl: `https://play.example/games/${id}/index.html`,
+      bundleUrl: "https://cdn.example/bundle.zip",
+      injectedViewport: true,
+      injectedCocosGuard: false,
+      injectedTouchGuard: true,
+    };
+  }
+
+  function manifest(games: StaticGameManifestEntry[]): StaticGameDeployManifest {
+    return {
+      schemaVersion: 1,
+      generatedAt: "2026-12-01T00:00:00Z",
+      playOrigin: "https://play.example",
+      playPathPrefix: "games",
+      bundleOrigin: "https://cdn.example",
+      totalTemplates: games.length,
+      inRepoCount: games.filter((game) => game.source === "in-repo").length,
+      hostedCount: games.filter((game) => game.source === "r2-hosted").length,
+      topEarningCount: games.filter((game) => game.topEarning).length,
+      withdrawnExcluded: ["school-tycoon-3d"],
+      games,
+    };
+  }
+
+  const serialize = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  const etagFor = (body: string) => `"${createHash("md5").update(body).digest("hex")}"`;
+
+  test("replaces selected entries, preserves order and unknown fields, and recomputes catalog counts", () => {
+    const unchanged = { ...entry("other-game"), extension: { custom: "keep me" } };
+    const base = manifest([unchanged, entry("catch-goose-3d")]);
+    const update = {
+      ...entry("catch-goose-3d"),
+      source: "in-repo" as const,
+      topEarning: false,
+      fileCount: 3,
+    };
+    const selected = manifest([update, entry("new-game")]);
+    const { manifest: merged, summary } = mergeTargetedStaticPlayManifest(base, selected);
+    assert.deepEqual(summary, {
+      previousTotal: 2,
+      nextTotal: 3,
+      preservedCount: 1,
+      changedIds: ["catch-goose-3d", "new-game"],
+    });
+    assert.deepEqual(merged.games, [unchanged, update, entry("new-game")]);
+    assert.equal(serialize(merged.games[0]), serialize(unchanged));
+    assert.equal(merged.inRepoCount, 1);
+    assert.equal(merged.hostedCount, 2);
+    assert.equal(merged.topEarningCount, 2);
+    assert.deepEqual(merged.withdrawnExcluded, base.withdrawnExcluded);
+    assert.equal(base.games.length, 2);
+  });
+
+  test("rejects duplicate IDs, inconsistent counts, origin changes and restored withdrawals", () => {
+    const base = manifest([entry("other-game"), entry("catch-goose-3d")]);
+    const selected = manifest([entry("catch-goose-3d")]);
+    assert.throws(
+      () =>
+        mergeTargetedStaticPlayManifest(
+          manifest([entry("other-game"), entry("other-game")]),
+          selected,
+        ),
+      /duplicate/,
+    );
+    assert.throws(
+      () => mergeTargetedStaticPlayManifest({ ...base, totalTemplates: 1 }, selected),
+      /Inconsistent.*totalTemplates/,
+    );
+    assert.throws(
+      () => mergeTargetedStaticPlayManifest(base, { ...selected, playPathPrefix: "different" }),
+      /playPathPrefix mismatch/,
+    );
+    assert.throws(
+      () => mergeTargetedStaticPlayManifest(base, manifest([entry("school-tycoon-3d")])),
+      /cannot restore withdrawn/,
+    );
+    assert.throws(
+      () => mergeTargetedStaticPlayManifest(base, manifest([])),
+      /No templates selected/,
+    );
+  });
+
+  test("reads a fresh canonical live root with a matching strong ETag; fails closed otherwise", async () => {
+    const base = manifest([entry("other-game"), entry("catch-goose-3d")]);
+    const body = serialize(base);
+    const etag = etagFor(body);
+    assert.deepEqual(serializeStaticGameDeployManifest(base), Buffer.from(body));
+    const fetched = await readLiveStaticPlayManifest("https://play.example", async (url, init) => {
+      assert.equal(String(url), "https://play.example/manifest.json");
+      assert.equal(init?.cache, "no-store");
+      assert.equal(init?.redirect, "error");
+      assert.equal(new Headers(init?.headers).get("accept-encoding"), "identity");
+      return new Response(body, { headers: { etag } });
+    });
+    assert.deepEqual(fetched, { manifest: base, etag });
+    for (const response of [
+      new Response(null, { status: 404 }),
+      new Response("not JSON"),
+      new Response(body),
+      new Response(body, { headers: { etag: "W/" + etag } }),
+      new Response(body, { headers: { etag: '"' + "0".repeat(32) + '"' } }),
+      new Response(JSON.stringify(base), { headers: { etag: etagFor(JSON.stringify(base)) } }),
+      new Response(serialize({ ...base, totalTemplates: 1 }), { headers: { etag } }),
+    ]) {
+      await assert.rejects(() =>
+        readLiveStaticPlayManifest("https://play.example", async () => response),
+      );
+    }
+  });
+});
+
+describe("conditional root manifest wire contract", () => {
+  test("sends a strong If-Match through the real S3 SDK and fails a stale write without retries", async () => {
+    const existing = Buffer.from('{"catalog":"newer snapshot"}');
+    const proposed = Buffer.from('{"catalog":"merged snapshot"}');
+    const etag = `"${createHash("md5").update(existing).digest("hex")}"`;
+    const staleEtag = '"' + "0".repeat(32) + '"';
+    const dir = await makeTempDir("static-play-conditional-");
+    const filePath = path.join(dir, "manifest.json");
+    await writeFile(filePath, proposed);
+    let stored = existing;
+    const received: string[] = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      received.push(req.headers["if-match"] ?? "");
+      if (req.headers["if-match"] !== `"${createHash("md5").update(stored).digest("hex")}"`) {
+        res.writeHead(412, { "Content-Type": "application/xml" });
+        res.end("<Error><Code>PreconditionFailed</Code><Message>ETag mismatch</Message></Error>");
+        return;
+      }
+      stored = Buffer.concat(chunks);
+      res.writeHead(200, { ETag: `"${createHash("md5").update(stored).digest("hex")}"` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert(address && typeof address !== "string");
+    const endpoint = `http://127.0.0.1:${address.port}`;
+    // The local fixture never contacts R2 or uses production credentials.
+    const client = new S3Client({
+      region: "auto",
+      endpoint,
+      forcePathStyle: true,
+      maxAttempts: 1,
+      credentials: { accessKeyId: "fixture", secretAccessKey: "fixture" },
+      requestChecksumCalculation: "WHEN_REQUIRED",
+    });
+    const params = {
+      key: "manifest.json",
+      filePath,
+      endpoint,
+      bucket: "fixture-static-play",
+      contentType: "application/json; charset=utf-8",
+      cacheControl: "public, max-age=300, must-revalidate",
+    };
+    try {
+      await assert.rejects(
+        () => uploadStaticFile({ ...params, ifMatch: staleEtag }, client),
+        (error: unknown) =>
+          (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412,
+      );
+      assert.deepEqual(received, [staleEtag]);
+      assert.deepEqual(stored, existing);
+      await uploadStaticFile({ ...params, ifMatch: etag }, client);
+      assert.deepEqual(received, [staleEtag, etag]);
+      assert.deepEqual(stored, proposed);
+    } finally {
+      client.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+});
 
 describe("legacy catch-goose-3d static staging", () => {
   const id = "catch-goose-3d";
@@ -586,7 +783,10 @@ describe("packaging, static deploy, and verification scripts end-to-end", () => 
       }
       return new Response(new Uint8Array(body), {
         status: 200,
-        headers: { "content-length": String(body.length) },
+        headers: {
+          "content-length": String(body.length),
+          etag: `"${createHash("md5").update(body).digest("hex")}"`,
+        },
       });
     };
 
@@ -727,6 +927,116 @@ describe("packaging, static deploy, and verification scripts end-to-end", () => 
     assert.deepEqual(reuploadedKeys, ["manifest.json"]);
     assert.equal(deployThird.uploadedFiles, 1);
     assert.equal(deployThird.skippedUnchangedFiles, remoteEtags.size);
+
+    // A targeted stage/upload must still contain the full live root catalog.
+    const previous = structuredClone(deployFirst.manifest!);
+    const oldGoose = previous.games.find((entry) => entry.id === "catch-goose-3d")!;
+    oldGoose.fileCount -= 1;
+    const previousBytes = Buffer.from(`${JSON.stringify(previous, null, 2)}\n`);
+    const previousEtag = `"${createHash("md5").update(previousBytes).digest("hex")}"`;
+    const liveManifestUrl = "https://play.static-example.test/manifest.json";
+    cdnStore.set(liveManifestUrl, previousBytes);
+    const targetedDir = await makeTempDir("static-play-targeted-");
+    const targetedOptions = {
+      templatesDir,
+      downloadsIndexPath,
+      fallbackSourceDir: fallbackDir,
+      outputDir: targetedDir,
+      cacheDir,
+      bundleOrigin: "https://cdn.example",
+      playOrigin: "https://play.static-example.test",
+      appOrigin: "https://app.example.test",
+      fetcher: mockFetch,
+    };
+    const targetedDry = await deployStaticGamePlay({ ...targetedOptions, ids: ["catch-goose-3d"] });
+    assert.equal(targetedDry.selectedTotal, 1);
+    assert.deepEqual(targetedDry.manifestMerge, {
+      previousTotal: 2,
+      nextTotal: 2,
+      preservedCount: 1,
+      changedIds: ["catch-goose-3d"],
+    });
+    const targetedManifest = JSON.parse(
+      await readFile(path.join(targetedDir, "manifest.json"), "utf8"),
+    );
+    assert.equal(targetedManifest.totalTemplates, 2);
+    assert.deepEqual(targetedManifest.games, deployFirst.manifest!.games);
+    assert.equal(targetedDry.uploadedFiles, 0);
+
+    const targetedUploads: { key: string; ifMatch?: string }[] = [];
+    const targetedUpload = await deployStaticGamePlay({
+      ...targetedOptions,
+      topOnly: true,
+      upload: true,
+      r2Endpoint: "https://acct.r2.cloudflarestorage.com",
+      r2Bucket: "opengame-static-play",
+      listRemoteEtags: async ({ prefixes }) => {
+        assert.deepEqual(prefixes, ["games/catch-goose-3d/"]);
+        return new Map();
+      },
+      uploadFile: async ({ key, ifMatch, filePath }) => {
+        targetedUploads.push({ key, ifMatch });
+        if (key === "manifest.json") {
+          assert.equal(ifMatch, previousEtag);
+          assert.equal(JSON.parse(await readFile(filePath, "utf8")).totalTemplates, 2);
+        } else {
+          assert.equal(ifMatch, undefined);
+        }
+      },
+    });
+    assert.deepEqual(targetedUpload.manifestMerge, targetedDry.manifestMerge);
+    assert(
+      targetedUploads
+        .slice(0, -1)
+        .every((upload) => upload.key.startsWith("games/catch-goose-3d/")),
+    );
+    assert.equal(targetedUploads.at(-2)?.key, "games/catch-goose-3d/index.html");
+    assert.deepEqual(targetedUploads.at(-1), { key: "manifest.json", ifMatch: previousEtag });
+
+    // Model a competing root write after the live snapshot was read. The
+    // uploader must receive the old ETag and propagate the rejected write.
+    const competingRoot = Buffer.from(
+      `${JSON.stringify({ ...previous, generatedAt: "2026-12-02T00:00:00Z" }, null, 2)}\n`,
+    );
+    await assert.rejects(
+      () =>
+        deployStaticGamePlay({
+          ...targetedOptions,
+          ids: ["catch-goose-3d"],
+          upload: true,
+          r2Endpoint: "https://acct.r2.cloudflarestorage.com",
+          r2Bucket: "opengame-static-play",
+          uploadFile: async ({ key, ifMatch }) => {
+            if (key === "manifest.json") {
+              cdnStore.set(liveManifestUrl, competingRoot);
+              assert.equal(ifMatch, previousEtag);
+              assert.notEqual(
+                ifMatch,
+                `"${createHash("md5").update(competingRoot).digest("hex")}"`,
+              );
+              throw new Error("412 PreconditionFailed");
+            }
+          },
+        }),
+      /412 PreconditionFailed/,
+    );
+    assert.deepEqual(cdnStore.get(liveManifestUrl), competingRoot);
+
+    // A missing live root is never converted into a new one-entry manifest,
+    // including when a caller explicitly enables uploading.
+    cdnStore.delete(liveManifestUrl);
+    await assert.rejects(
+      () =>
+        deployStaticGamePlay({
+          ...targetedOptions,
+          ids: ["catch-goose-3d"],
+          upload: true,
+          r2Endpoint: "https://acct.r2.cloudflarestorage.com",
+          r2Bucket: "opengame-static-play",
+          uploadFile: async () => assert.fail("Must not upload with a missing live manifest"),
+        }),
+      /HTTP 404/,
+    );
 
     // Step D: Verify community 503 guard catches historical 503 IDs, then passes when cleaned
     const [sample503Id] = [...HISTORICAL_503_COMMUNITY_GAME_IDS];
