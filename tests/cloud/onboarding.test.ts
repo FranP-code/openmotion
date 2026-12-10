@@ -188,6 +188,9 @@ describe("Cloud install guide and stateless onboarding endpoints", () => {
     });
     assert.ok(renderedGuide.includes(`${alternateOrigin}/mcp`));
     assert.ok(!renderedGuide.includes(CLOUD_ORIGIN_PLACEHOLDER));
+    assert.ok(!renderedGuide.includes("{{SKILL_USER_AGENT}}"));
+    assert.match(renderedGuide, /Never send the literal unresolved placeholder to the service/);
+    assert.match(renderedGuide, /curl -fsSL -A "OpenDesign-Skill\/\d+\.\d+"/);
     await assert.rejects(
       () => renderCloudInstallGuide({ runtimeRoot: REPO_ROOT, publicOrigin: "   " }),
       /APP_PUBLIC_ORIGIN is required/,

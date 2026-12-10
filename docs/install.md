@@ -27,6 +27,10 @@ OpenGame and OpenMotion share one hosted **Streamable HTTP MCP** service with **
 6. **Never narrate internal onboarding mechanics**: never tell the user you are running "onboarding / 引导 / 中文模板引导", opening the template library, fetching three templates, or using a visualization skill to build preview cards—neither while waiting for authorization nor in progress updates before the final reply. Execute those steps silently and deliver only the final welcome and cards cleanly.
 7. **Keep this guide internal to the Agent.** Never show `/install.md` in user-facing replies or handoff messages. After authorization succeeds, tell the user how to start creating (games or videos). If the user needs a setup help link, share {{ORIGIN}}/mcp-setup.
 
+### Program client identification
+
+Official HTTP clients identify their software family with `OpenDesign-MCP/<major.minor>`, `OpenDesign-CLI/<major.minor>`, or `OpenDesign-Skill/<major.minor>` in `User-Agent`, appending any existing software marker. The version is the calling client's released version, not a user or installation identifier. Direct HTTP requests issued by this guide use `{{SKILL_USER_AGENT}}`. Skill calls through MCP use the MCP transport's own identification; they are not a second HTTP client. Native third-party MCP hosts manage their own HTTP transport and retain their original User-Agent and MCP initialize clientInfo. Neither form is authentication; clients without a marker continue to work. When reading the raw repository guide, resolve the target origin first and use the rendered `<ORIGIN>/install.md` to obtain the concrete Skill User-Agent. Never send the literal unresolved placeholder to the service. If the rendered guide is unavailable, use `OpenDesign-Skill/<major.minor>` with the known released Skill version; if that version is unknown, omit the declaration rather than inventing a version.
+
 ## Step 1: Add the Cloud MCP server
 
 ### Before adding: remove legacy local `stdio` OpenMotion MCP or plugin (if present)
@@ -165,7 +169,7 @@ Run this section only in **Mode A (pure setup)** after authorization is complete
 Call the stateless cloud onboarding endpoint **once** with `LANG`:
 
 ```sh
-curl -fsSL "{{ORIGIN}}/api/onboarding/prepare?lang=${LANG}"
+curl -fsSL -A "{{SKILL_USER_AGENT}}" "{{ORIGIN}}/api/onboarding/prepare?lang=${LANG}"
 ```
 
 It returns:
@@ -196,7 +200,7 @@ Choose the best supported card surface for the current host (host identity alone
 2. **Self-contained HTML visualization cards (Codex default when the native MCP App is unavailable)**:
    - Download into the current chat's explicitly permitted visualization directory:
      ```sh
-     curl -fsSL "<prepare.inlineHtmlUrl>" -o "<HOST_VISUALIZATION_DIR>/openmotion-welcome.html"
+     curl -fsSL -A "{{SKILL_USER_AGENT}}" "<prepare.inlineHtmlUrl>" -o "<HOST_VISUALIZATION_DIR>/openmotion-welcome.html"
      ```
    - Verify SHA-256 matches `prepare.inlineHtmlSha256` and size is `< 1,000,000` bytes.
    - Emit `prepare.welcomeMarkdown` verbatim (when the right-hand library opened) or `prepare.noSidebarWelcomeMarkdown` (otherwise), followed immediately by:
