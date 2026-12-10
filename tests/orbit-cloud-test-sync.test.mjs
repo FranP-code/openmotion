@@ -66,7 +66,7 @@ function baseEnv(overrides = {}) {
   };
 }
 
-test("publishes all four image digests and manifests to /api/automation/v1/publications without legacy API key", async () => {
+test("publishes all nine image digests and manifests to /api/automation/v1/publications without legacy API key", async () => {
   const { dir, digests, manifests } = await createDigestsFixture({
     trailingNewline: true,
   });
@@ -145,6 +145,31 @@ test("publishes all four image digests and manifests to /api/automation/v1/publi
             uri: `ghcr.io/nexu-io/openmotion-worker-render@${digests["worker-render"]}`,
             digest: digests["worker-render"],
             manifest: manifests["worker-render"],
+          },
+          renderBroker: {
+            uri: `ghcr.io/nexu-io/openmotion-render-broker@${digests["render-broker"]}`,
+            digest: digests["render-broker"],
+            manifest: manifests["render-broker"],
+          },
+          renderScheduler: {
+            uri: `ghcr.io/nexu-io/openmotion-render-scheduler@${digests["render-scheduler"]}`,
+            digest: digests["render-scheduler"],
+            manifest: manifests["render-scheduler"],
+          },
+          renderRunner: {
+            uri: `ghcr.io/nexu-io/openmotion-render-runner@${digests["render-runner"]}`,
+            digest: digests["render-runner"],
+            manifest: manifests["render-runner"],
+          },
+          renderExpectation: {
+            uri: `ghcr.io/nexu-io/openmotion-render-expectation@${digests["render-expectation"]}`,
+            digest: digests["render-expectation"],
+            manifest: manifests["render-expectation"],
+          },
+          renderVerifier: {
+            uri: `ghcr.io/nexu-io/openmotion-render-verifier@${digests["render-verifier"]}`,
+            digest: digests["render-verifier"],
+            manifest: manifests["render-verifier"],
           },
           catalogSync: {
             uri: `ghcr.io/nexu-io/openmotion-catalog-sync@${digests["catalog-sync"]}`,
@@ -539,7 +564,7 @@ function extractJobBlock(workflowYaml, jobName) {
     : jobsBody.slice(start, start + jobMatch[0].length + nextSiblingJob.index);
 }
 
-test("release and container image workflows wire CI + 4-image gate, manifests, and ORBIT_OPENMOTION_PULL toggle without legacy API key", async () => {
+test("release and container image workflows wire CI + multi-image gate, manifests, and ORBIT_OPENMOTION_PULL toggle without legacy API key", async () => {
   const releaseWorkflow = await readFile(
     new URL("../.github/workflows/deploy-cloud-test.yml", import.meta.url),
     "utf8",
@@ -643,6 +668,7 @@ test("parseDeployPushPaths and matchesWorkflowPath match runtime/workflow inputs
   for (const matchedFile of [
     "repository-media.json",
     "deploy/Dockerfile",
+    "deploy/render-execution/chromium",
     "src/entrypoints/api.ts",
     "packages/design-system/index.ts",
     "docs/transcripts.md",

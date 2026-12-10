@@ -190,6 +190,7 @@ function createFakeRenderDb(
       const chain: Record<string, unknown> = {
         from: () => chain,
         where: () => chain,
+        limit: () => chain,
         then: (ok: (v: unknown) => unknown, err?: (e: unknown) => unknown) =>
           Promise.resolve(snapshotFiles).then(ok, err),
       };
@@ -2060,4 +2061,216 @@ describe("Sub-scene (<template>) Export Expectation, Parity Injection & Settings
       await rm(tmpBase, { recursive: true, force: true });
     }
   });
+});
+
+it("isolated export and thumbnail invoke separate runner/verifier operations, not local execution", async () => {
+  const { computeProjectRevision } = await import("../../shared/project-validation.ts");
+  const { buildCompThumbCacheKey } = await import("../../src/contracts/render-cache.ts");
+  const { executionManifestDigest } = await import("../../src/render-execution/contract.ts");
+  const { artifactFilename } = await import("../../src/render-execution/adapter.ts");
+  const { verificationCheckNames } = await import("../../tracking/tool-fields.ts");
+  const tmpBase = await mkdtemp(path.join(os.tmpdir(), "om-test-isolated-render-"));
+  try {
+    const storage = new MemoryStorage();
+    const eventBus = new MemoryEventBus();
+    const html = '<html><body><div data-composition-id="main">Fixture</div></body></html>';
+    const htmlSha = sha256(html);
+    const revision = computeProjectRevision([
+      { path: "index.html", size: html.length, hash: htmlSha },
+    ]);
+    await storage.putObject(workspaceBlobKey(WID_A, htmlSha), html, "text/html");
+    const snapshot = [
+      {
+        path: "index.html",
+        blobScope: "workspace",
+        sha256: htmlSha,
+        sizeBytes: html.length,
+        mimeType: "text/html",
+      },
+    ];
+    const updates: Array<Record<string, unknown>> = [];
+    const db = createFakeRenderDb(snapshot, (values) => {
+      updates.push(values);
+      return [{ id: JID_OK, deadlineAt: new Date(Date.now() + 120_000) }];
+    });
+    const calls: string[] = [];
+    const expected = { width: 320, height: 180, fps: 24, duration: 1, audio: "silent" as const };
+    const fixtureArtifact = Buffer.from("fixed output fixture");
+    const adapter: import("../../src/render-execution/adapter.ts").RenderExecutionAdapter = {
+      async readiness() {
+        return { ffmpeg: true, ffprobe: true, chromium: true };
+      },
+      async execute(input) {
+        const op = input.manifest.operation;
+        calls.push(op.kind);
+        const base = {
+          manifestDigest: executionManifestDigest(input.manifest),
+          artifacts: [],
+          log: "",
+          yielded: false,
+        };
+        if (op.kind === "verify") {
+          return {
+            ...base,
+            verifications: op.slots.map((slot) => ({
+              slot: slot.slot,
+              bytes: slot.bytes,
+              sha256: slot.sha256,
+              passed: true,
+              ...(slot.format === "mp4"
+                ? {
+                    report: {
+                      scope: "technical" as const,
+                      status: "passed" as const,
+                      file: "artifact-0.mp4",
+                      sha256: slot.sha256,
+                      expected,
+                      checks: verificationCheckNames
+                        .filter((name) => name !== "decode-and-seek")
+                        .map((name) => ({ name, status: "passed" as const, details: "fixture" })),
+                      remainingChecks: [],
+                    },
+                  }
+                : {}),
+            })),
+          };
+        }
+        assert.ok(op.kind === "export" || op.kind === "thumbnail");
+        await mkdir(input.outputRoot, { recursive: true });
+        await writeFile(path.join(input.outputRoot, artifactFilename(0, op)), fixtureArtifact);
+        return {
+          ...base,
+          artifacts: [{ slot: 0, bytes: fixtureArtifact.length, sha256: sha256(fixtureArtifact) }],
+        };
+      },
+    };
+    const deps = {
+      db,
+      storage,
+      eventBus,
+      logger: SILENT_LOGGER,
+      workerId: "isolated-fixture-worker",
+      tmpBaseDir: tmpBase,
+      executionAdapter: adapter,
+      runRenderCommand: async () => assert.fail("legacy renderer must not run"),
+      verifyExportFn: async () => assert.fail("legacy verifier must not run"),
+      renderThumbnailFn: async () => assert.fail("legacy thumbnail must not run"),
+    };
+    const exported = await processExportRenderJob(deps, {
+      jobId: JID_OK,
+      workspaceId: WID_A,
+      projectId: PID_A,
+      versionId: VID_A,
+      revision,
+      outputName: "fixture.mp4",
+      format: "mp4",
+      phase1: true,
+      expected,
+    });
+    assert.equal(exported.state, "completed");
+    assert.equal(exported.outputName, "fixture.mp4");
+    assert.notEqual(exported.s3Key, exportKey(WID_A, JID_OK, "fixture.mp4"));
+    assert.deepEqual(storage.objects.get(String(exported.s3Key))?.bytes, fixtureArtifact);
+    assert.deepEqual(calls, ["export", "verify"]);
+    const cacheKey = buildCompThumbCacheKey(revision, "index.html", 0, 320, 180);
+    const thumbnail = await processRenderThumbnailJob(deps, {
+      workspaceId: WID_A,
+      projectId: PID_A,
+      versionId: VID_A,
+      revision,
+      compositionPath: "index.html",
+      cacheKey,
+      width: 320,
+      height: 180,
+      timeSec: 0,
+    });
+    assert.equal(thumbnail.key, compThumbnailKey(WID_A, PID_A, cacheKey));
+    assert.deepEqual(calls, ["export", "verify", "thumbnail", "verify"]);
+    assert.ok(updates.some((update) => update.state === "completed"));
+  } finally {
+    await rm(tmpBase, { recursive: true, force: true });
+  }
+});
+
+it("isolated lease loss finalizes a persisted cancellation that wins the terminal update race", async () => {
+  const { computeProjectRevision } = await import("../../shared/project-validation.ts");
+  const root = await mkdtemp(path.join(os.tmpdir(), "om-isolated-lease-cancel-"));
+  try {
+    const html = '<html><body><div data-composition-id="main">Fixture</div></body></html>';
+    const digest = sha256(html);
+    const revision = computeProjectRevision([
+      { path: "index.html", size: html.length, hash: digest },
+    ]);
+    const snapshot = [
+      {
+        path: "index.html",
+        blobScope: "workspace",
+        sha256: digest,
+        sizeBytes: html.length,
+        mimeType: "text/html",
+      },
+    ];
+    for (const persistCancel of [true, false]) {
+      const storage = new MemoryStorage();
+      const eventBus = new MemoryEventBus();
+      const lease = new AbortController();
+      const terminalAttempts: string[] = [];
+      let state = "queued";
+      await storage.putObject(workspaceBlobKey(WID_A, digest), html, "text/html");
+      const db = createFakeRenderDb(snapshot, (values) => {
+        if (values.state === "failed" || values.state === "cancelled") {
+          terminalAttempts.push(String(values.state));
+          // Simulate the guarded SQL update observing the concurrent persisted state.
+          if (values.state === "failed" && state !== "running") return [];
+          state = String(values.state);
+        } else if (values.state === "running") state = "running";
+        return [{ id: JID_OK, deadlineAt: new Date(Date.now() + 120_000) }];
+      });
+      await assert.rejects(
+        processExportRenderJob(
+          {
+            db,
+            storage,
+            eventBus,
+            logger: SILENT_LOGGER,
+            workerId: "fixture-lease-test",
+            tmpBaseDir: root,
+            executionSignal: lease.signal,
+            executionAdapter: {
+              async readiness() {
+                return { ffmpeg: true, ffprobe: true, chromium: true };
+              },
+              async execute() {
+                if (persistCancel) state = "cancelling";
+                lease.abort(new Error("RENDER_LEASE_LOST"));
+                throw new Error("RENDER_LEASE_LOST");
+              },
+            },
+          },
+          {
+            jobId: JID_OK,
+            workspaceId: WID_A,
+            projectId: PID_A,
+            versionId: VID_A,
+            revision,
+            outputName: "fixture.mp4",
+            format: "mp4",
+            phase1: true,
+          },
+        ),
+        /RENDER_LEASE_LOST/,
+      );
+      assert.equal(state, persistCancel ? "cancelled" : "failed");
+      assert.deepEqual(terminalAttempts, persistCancel ? ["failed", "cancelled"] : ["failed"]);
+      const terminal = eventBus.published
+        .filter((e) => e.channel === jobChannel(JID_OK))
+        .map((e) => e.payload as { state?: string; errorCode?: string })
+        .filter((e) => e.state === "cancelled" || e.state === "failed");
+      assert.equal(terminal.length, 1);
+      assert.equal(terminal[0]?.state, state);
+      assert.equal(terminal[0]?.errorCode, persistCancel ? undefined : "EXPORT_WORKER_INTERRUPTED");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

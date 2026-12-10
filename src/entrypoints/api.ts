@@ -1,3 +1,4 @@
+import { parseRenderFixtures } from "../render-execution/fixtures.ts";
 import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { projectSourceReadUrl } from "../../shared/project-source-url.ts";
 import { formatFileVersion } from "../studio/etag.ts";
@@ -4269,7 +4270,10 @@ export async function startApiServer(
   const eventBus = new RedisEventBus(config.REDIS_URL);
   shutdown.register("redis-event-bus", () => eventBus.close());
 
-  const queues = new QueueService(config.REDIS_URL);
+  const queues = new QueueService(
+    config.REDIS_URL,
+    parseRenderFixtures(config.RENDER_FIXTURE_INPUTS),
+  );
   shutdown.register("bullmq-queues", () => queues.close());
 
   const hotTextCache = new HotTextCache(redisCache, config.REDIS_CACHE_TTL_SEC);

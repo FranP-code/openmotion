@@ -34,7 +34,10 @@ const EXPORT_DEADLINE_MS = 30 * 60_000;
 export interface ExportServiceDeps {
   readonly db: Database;
   readonly storage: StoragePort;
-  readonly queues: Pick<QueueService, "enqueueRenderExport" | "renderExport">;
+  readonly queues: Pick<
+    QueueService,
+    "enqueueRenderExport" | "renderExport" | "renderFixtureExport"
+  >;
   readonly eventBus: Pick<RedisEventBus, "publish" | "subscribe">;
   readonly presignGetTtlSec?: number;
   readonly cloudTracking?: CloudTrackingHandle;
@@ -197,7 +200,10 @@ function toExportJobRecord(row: typeof jobs.$inferSelect): ExportJobRecord {
 export class ExportService {
   private readonly db: Database;
   private readonly storage: StoragePort;
-  private readonly queues: Pick<QueueService, "enqueueRenderExport" | "renderExport">;
+  private readonly queues: Pick<
+    QueueService,
+    "enqueueRenderExport" | "renderExport" | "renderFixtureExport"
+  >;
   private readonly eventBus: Pick<RedisEventBus, "publish" | "subscribe">;
   private readonly presignGetTtlSec: number;
   private readonly cloudTracking?: CloudTrackingHandle;
@@ -802,10 +808,12 @@ export class ExportService {
     });
 
     if (outcome.wasQueued) {
-      await this.queues.renderExport
-        .getJob(jobId)
-        .then((queuedJob) => queuedJob?.remove())
-        .catch(() => {});
+      await Promise.allSettled([
+        this.queues.renderExport.getJob(jobId).then((queuedJob) => queuedJob?.remove()),
+        ...(this.queues.renderFixtureExport
+          ? [this.queues.renderFixtureExport.getJob(jobId).then((queuedJob) => queuedJob?.remove())]
+          : []),
+      ]);
     }
 
     if (outcome.shouldPublishCancel) {

@@ -35,7 +35,7 @@ type Check = {
   details: string;
   reason?: VerifyFailureReason;
 };
-type Binaries = { ffmpeg: string; ffprobe: string };
+type Binaries = { ffmpeg: string; ffprobe: string; localOnly?: boolean };
 export type VerificationReport = {
   scope: "technical";
   status: "passed" | "failed" | "blocked";
@@ -79,7 +79,8 @@ export async function verifyExport(
   binaries: Binaries = verificationBinaries(),
   signal?: AbortSignal,
 ): Promise<VerificationReport> {
-  const checkedRun = (binary: string, args: string[]) => run(binary, args, signal);
+  const checkedRun = (binary: string, args: string[]) =>
+    run(binary, binaries.localOnly ? ["-protocol_whitelist", "file,pipe", ...args] : args, signal);
   if (
     typeof expectation === "number" &&
     (!Number.isFinite(expectation) ||

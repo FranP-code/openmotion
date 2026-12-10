@@ -71,6 +71,31 @@ export const COMPONENT_TARGETS = [
     imageName: "openmotion-worker-render",
   },
   {
+    target: "render-broker",
+    helmKey: "renderBroker",
+    imageName: "openmotion-render-broker",
+  },
+  {
+    target: "render-scheduler",
+    helmKey: "renderScheduler",
+    imageName: "openmotion-render-scheduler",
+  },
+  {
+    target: "render-runner",
+    helmKey: "renderRunner",
+    imageName: "openmotion-render-runner",
+  },
+  {
+    target: "render-expectation",
+    helmKey: "renderExpectation",
+    imageName: "openmotion-render-expectation",
+  },
+  {
+    target: "render-verifier",
+    helmKey: "renderVerifier",
+    imageName: "openmotion-render-verifier",
+  },
+  {
     target: "catalog-sync",
     helmKey: "catalogSync",
     imageName: "openmotion-catalog-sync",

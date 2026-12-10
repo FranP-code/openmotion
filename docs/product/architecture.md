@@ -69,6 +69,32 @@ The private [Motion package](../routing.md#motion-product-mount) builds from the
 | **`worker-render`** | BullMQ worker (`render-export`) | Hydrates a pinned project version from S3 CAS into ephemeral `/tmp` workspace, runs Hyperframes Chromium + FFmpeg rendering and technical verification, uploads MP4 back to S3 CAS, cleans up `/tmp`, and publishes liveness heartbeats (`ffmpeg`, `ffprobe`, `chromium`, active jobs) to Redis | CPU/memory intensive; isolated from API latency; Studio `/api/environment/ffmpeg` reads its live Redis heartbeat |
 | **`catalog-sync`** | Scheduled / one-shot worker (`catalog-sync`) | Synchronizes published template catalog metadata and source manifests into Postgres & S3 | Runs independently without blocking request serving |
 
+### Test-only isolated render fixtures
+
+The optional `RENDER_EXECUTION_MODE=isolated-fixtures` worker uses a separate
+`render-export-fixtures` queue. Only explicitly approved frozen project
+identities (workspace and revision) or catalog bake hashes are routed there.
+Other jobs continue to use the existing `render-export` queue; no failed
+isolated fixture is retried through the legacy path.
+
+The trusted `render-broker` owns the existing job claims, CAS hydration,
+progress, cancellation and result upload. A narrow `render-scheduler` creates
+one credential-free Kubernetes Job per runner, expectation and verifier
+attempt. The broker delivers the frozen manifest and bytes over single-attempt
+mutual TLS only after the guest reports a passing pre-delivery network check.
+The runner executes Hyperframes and thumbnail/filmstrip capture, with a
+mandatory Chromium sandbox and site-isolation preflight. Separate guest Jobs
+derive missing MP4 expectations and independently verify output. The broker
+does not decode output or execute project content in this path. Results use
+the same saved job and cache contracts.
+
+This path is limited to approved benign fixtures in Test. It is disabled by
+default and does not change Production operation or public API/MCP semantics.
+The pre-delivery checks observe a bounded set of endpoints; they do not prove
+durable deny-all egress or a separate host kernel. Production adoption requires
+independent, persistent outer network enforcement or an equivalent validated
+boundary and separate approval. See the [deployment guide](../../deploy/README.md#test-only-render-fixture-isolation).
+
 ---
 
 ## 3. Data, Storage & State Boundaries

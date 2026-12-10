@@ -1,3 +1,4 @@
+import { buildCompThumbCacheKey } from "../../contracts/render-cache.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
@@ -43,19 +44,6 @@ function isProbeableMediaAsset(mimeType: string | null | undefined, filePath: st
     return false;
   }
   return mime.startsWith("video/") || mime.startsWith("audio/") || mime.startsWith("image/");
-}
-
-function buildCompThumbCacheKey(
-  revision: string,
-  compositionPath: string,
-  timeSec: number,
-  width: number,
-  height: number,
-): string {
-  return createHash("sha256")
-    .update(JSON.stringify({ revision, compositionPath, timeSec, width, height }))
-    .digest("hex")
-    .slice(0, 32);
 }
 
 function parseNonNegNumber(raw: string | undefined, fallback: number): number {

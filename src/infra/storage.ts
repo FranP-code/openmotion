@@ -207,6 +207,20 @@ export function exportKey(workspaceId: string, jobId: string, name: string): str
   return `workspaces/${workspaceId}/exports/${jobId}/${name}`;
 }
 
+/** Separate prefix permits cleanup of isolated attempts without deleting legacy artifacts. */
+export function isolatedRenderExportKey(
+  workspaceId: string,
+  jobId: string,
+  attemptId: string,
+  name: string,
+): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(jobId, "jobId");
+  assertUuid(attemptId, "attemptId");
+  assertSafeSegment(name, "isolated export filename");
+  return `workspaces/${workspaceId}/exports/${jobId}/isolated/${attemptId}/${name}`;
+}
+
 export function archiveKey(workspaceId: string, archiveId: string): string {
   assertUuid(workspaceId, "workspaceId");
   assertUuid(archiveId, "archiveId");

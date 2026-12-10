@@ -291,6 +291,12 @@ jobs:
           docker buildx build --check -f deploy/Dockerfile --target api .
           docker buildx build --check -f deploy/Dockerfile --target worker-media .
           docker buildx build --check -f deploy/Dockerfile --target worker-render .
+          docker buildx build --check -f deploy/Dockerfile --target render-broker .
+          docker buildx build --check -f deploy/Dockerfile --target render-scheduler .
+          docker buildx build --check -f deploy/Dockerfile --target render-runner .
+          docker buildx build --check -f deploy/Dockerfile --target render-expectation .
+          docker buildx build --check -f deploy/Dockerfile --target render-verifier .
+          node scripts/patch-isolated-render-engine.mjs --check
           docker buildx build --check -f deploy/Dockerfile --target catalog-sync .
       - name: Check presentation documentation
         if: steps.scope.outputs.full != 'true'
