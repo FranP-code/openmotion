@@ -1,3 +1,4 @@
+import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { useEffect, useState } from "react";
 import { isIntegrationInfo, type IntegrationInfo } from "../../../shared/integration";
 
@@ -12,7 +13,14 @@ let inflightIntegration: {
   subscribers: number;
 } | null = null;
 
+subscribePrivateCacheInvalidation(() => {
+  cachedIntegration = null;
+  inflightIntegration?.controller.abort();
+  inflightIntegration = null;
+});
+
 async function fetchIntegration(signal: AbortSignal): Promise<IntegrationInfo> {
+  const epoch = getPrivateCacheEpoch();
   const combined = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
   for (const endpoint of [
     "/motion-api/account/integration",
@@ -23,10 +31,13 @@ async function fetchIntegration(signal: AbortSignal): Promise<IntegrationInfo> {
       const response = await fetch(endpoint, { signal: combined });
       if (!response.ok) continue;
       const value = (await response.json()) as IntegrationInfo;
+      if (combined.aborted || epoch !== getPrivateCacheEpoch())
+        throw new DOMException("Aborted", "AbortError");
       if (!isIntegrationInfo(value)) continue;
       return value;
     } catch {
-      if (signal.aborted) throw new Error("Aborted");
+      if (combined.aborted || epoch !== getPrivateCacheEpoch())
+        throw new DOMException("Aborted", "AbortError");
     }
   }
   throw new Error("Unavailable");
@@ -45,10 +56,12 @@ function subscribeIntegration(forceRefresh: boolean): {
   }
   if (forceRefresh || !inflightIntegration) {
     const controller = new AbortController();
+    const epoch = getPrivateCacheEpoch();
     const entry = {
       controller,
       subscribers: 0,
       promise: fetchIntegration(controller.signal).then((value) => {
+        if (epoch !== getPrivateCacheEpoch()) throw new DOMException("Aborted", "AbortError");
         cachedIntegration = { value, expiresAt: Date.now() + INTEGRATION_CACHE_TTL_MS };
         return value;
       }),
@@ -84,8 +97,19 @@ export function useIntegrationInfo() {
   );
   const [failed, setFailed] = useState(false),
     [attempt, retry] = useState(0);
+  useEffect(
+    () =>
+      subscribePrivateCacheInvalidation(() => {
+        setInfo(null);
+        setFailed(false);
+        retry((value) => value + 1);
+      }),
+    [],
+  );
   useEffect(() => {
     let cancelled = false;
+    const epoch = getPrivateCacheEpoch();
+    const current = () => !cancelled && epoch === getPrivateCacheEpoch();
     const forceRefresh = attempt > 0;
     if (
       forceRefresh ||
@@ -99,10 +123,10 @@ export function useIntegrationInfo() {
     const sub = subscribeIntegration(forceRefresh);
     void sub.promise
       .then((value) => {
-        if (!cancelled) setInfo(value);
+        if (current()) setInfo(value);
       })
       .catch(() => {
-        if (!cancelled) setFailed(true);
+        if (current()) setFailed(true);
       });
     return () => {
       cancelled = true;

@@ -320,6 +320,7 @@ describe("clientCompositionCapture", () => {
     globalThis.fetch = vi.fn(async () =>
       Response.json({
         token: "tok-isolated-1",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
         previewOrigin: "https://preview.example.test",
         assetLease: "lease-1",
       }),
@@ -469,6 +470,7 @@ describe("clientCompositionCapture", () => {
     globalThis.fetch = vi.fn(async () =>
       Response.json({
         token: "tok-busy-1",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
         previewOrigin: "https://preview.example.test",
         assetLease: "lease-busy",
       }),

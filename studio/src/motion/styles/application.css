@@ -552,7 +552,7 @@
   color: var(--motion-strong);
 }
 [data-motion-studio] .om-nav-item.om-nav-external-link {
-  gap: var(--motion-space-6);
+  gap: var(--od-space-6);
   border: 1px solid transparent;
   text-decoration: none;
 }
@@ -563,8 +563,8 @@
   justify-content: center;
   flex: none;
   transition:
-    transform var(--motion-duration-fast) var(--motion-ease-out),
-    opacity var(--motion-duration-fast) var(--motion-ease-out);
+    transform var(--od-duration-fast) var(--od-ease-out),
+    opacity var(--od-duration-fast) var(--od-ease-out);
 }
 .om-nav-external-arrow {
   opacity: 0.56;
@@ -576,15 +576,15 @@
 }
 [data-motion-studio]
   .om-nav-item.om-nav-external-link[data-external-product="nano3"]:is(:hover, :focus-visible) {
-  background: var(--motion-nav-banana-hover-bg);
-  border-color: var(--motion-nav-banana-hover-border);
-  color: var(--motion-nav-banana-hover-ink);
+  background: var(--od-nav-banana-hover-bg);
+  border-color: var(--od-nav-banana-hover-border);
+  color: var(--od-nav-banana-hover-ink);
 }
 [data-motion-studio]
   .om-nav-item.om-nav-external-link[data-external-product="happywan"]:is(:hover, :focus-visible) {
-  background: var(--motion-nav-happywan-hover-bg);
-  border-color: var(--motion-nav-happywan-hover-border);
-  color: var(--motion-nav-happywan-hover-ink);
+  background: var(--od-nav-happywan-hover-bg);
+  border-color: var(--od-nav-happywan-hover-border);
+  color: var(--od-nav-happywan-hover-ink);
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-motion-studio]

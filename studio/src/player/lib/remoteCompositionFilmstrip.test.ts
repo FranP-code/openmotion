@@ -211,6 +211,7 @@ describe("remoteCompositionFilmstrip", () => {
       if (url.includes("/preview-token")) {
         return Response.json({
           token: "tok-wb",
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
           previewOrigin: "https://preview.example.test",
           assetLease: "lease-wb",
         });

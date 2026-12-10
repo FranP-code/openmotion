@@ -1,3 +1,4 @@
+import { getPrivateSwrIdentity, subscribePrivateCacheInvalidation } from "../motion/swrCache";
 import { trackSourceReadStream } from "../utils/confirmedTextSources";
 import { hasEditorOpeningPreload, leaveEditorOpening, noteOpeningConnection, noteOpeningFileChange, watchOpeningDeadline } from "../utils/editorOpeningValidation";
 import { extractIndexHeadMarkup } from '../../../shared/preview-impact';
@@ -234,6 +235,7 @@ export function sseFileChangeChannel(
   }
 
   let stream: EventSource | null = connect();
+  let authorizationPaused = false;
   const stopOpeningDeadline = project ? watchOpeningDeadline(project, onReconnect) : undefined;
   // Chrome can retain an open EventSource across an offline interval while its
   // dependent preview/file requests fail. Reopen it before reconciling the project.
@@ -244,11 +246,17 @@ export function sseFileChangeChannel(
     stream = null;
   }
   function online() {
-    if (!stream || stream.readyState === EventSource.CLOSED) stream = connect();
+    if (!authorizationPaused && navigator.onLine !== false && (!stream || stream.readyState === EventSource.CLOSED)) stream = connect();
   }
+  const stopInvalidation = subscribePrivateCacheInvalidation(() => {
+    offline();
+    authorizationPaused = getPrivateSwrIdentity() === null;
+    online();
+  });
   globalThis.addEventListener?.("offline", offline);
   globalThis.addEventListener?.("online", online);
   return () => {
+    stopInvalidation();
     stopOpeningDeadline?.();
     globalThis.removeEventListener?.("offline", offline);
     globalThis.removeEventListener?.("online", online);

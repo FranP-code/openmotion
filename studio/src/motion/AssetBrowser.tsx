@@ -31,7 +31,12 @@ import { AssetHoverVideo } from "./AssetHoverVideo";
 import { SettingsDialog } from "./billing/settingsPrimitives";
 import { assetRequest } from "./assetClient";
 import { requestSignIn, useSessionClient } from "./sessionSdk";
-import { readSwrCache, writeSwrCache } from "./swrCache";
+import {
+  getPrivateCacheEpoch,
+  subscribePrivateCacheInvalidation,
+  readSwrCache,
+  writeSwrCache,
+} from "./swrCache";
 export const assetKinds = [
   { id: "all", label: "All assets", icon: "folder-open-line" },
   { id: "image", label: "Images", icon: "image-line" },
@@ -274,15 +279,23 @@ export function useAssetBrowser({
   useEffect(() => {
     const onAccountChanged = () => {
       setResult(undefined);
+      setPage(0);
       setAuthRequired(false);
       setError(false);
       setRetry((v) => v + 1);
     };
-    return session?.on("accountChanged", onAccountChanged);
+    const unsubscribe = subscribePrivateCacheInvalidation(onAccountChanged);
+    const off = session?.on("accountChanged", onAccountChanged);
+    return () => {
+      unsubscribe();
+      off?.();
+    };
   }, [session]);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    const epoch = getPrivateCacheEpoch();
+    const current = () => !cancelled && epoch === getPrivateCacheEpoch();
     const cached = cacheable
       ? readSwrCache<{ assets: LibraryAsset[]; total: number; nextOffset: number | null }>(
           "private",
@@ -315,13 +328,13 @@ export function useAssetBrowser({
           limit: 40,
         })
           .then((next) => {
-            if (cancelled) return;
+            if (!current()) return;
             setAuthRequired(false);
             if (cacheable) writeSwrCache("private", cacheKey, next);
             setResult({ ...next, key: requestKey });
           })
           .catch((err: unknown) => {
-            if (cancelled) return;
+            if (!current()) return;
             const status = (err as { status?: number } | null)?.status;
             if (status === 401) {
               setResult(undefined);
@@ -332,7 +345,7 @@ export function useAssetBrowser({
             if (!cached) setError(true);
           })
           .finally(() => {
-            if (!cancelled) setLoading(false);
+            if (current()) setLoading(false);
           });
       },
       query ? 180 : 0,

@@ -1217,8 +1217,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--motion-space-8);
-  padding-block: var(--motion-space-20);
+  gap: var(--od-space-8);
+  padding-block: var(--od-space-20);
 }
 .om-game-load-more-sentinel {
   width: 100%;

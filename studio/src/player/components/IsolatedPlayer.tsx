@@ -348,7 +348,21 @@ export const IsolatedPlayer = forwardRef<HTMLIFrameElement, PlayerProps & { orig
           restoreRetry();
         }
         deadline = setTimeout(() => fail("The composition preview did not become ready."), 15_000);
-      }, fail, initialLease.current);
+      }, fail, initialLease.current, () => {
+        // Discard the authorized document and its message bridge synchronously,
+        // before the account-change render unmounts even a parked player.
+        bridge = undefined;
+        clearTimeout(busyTimer);
+        clearTimeout(deadline);
+        clearTimeout(editorGrace);
+        cancelAnimationFrame(paintFrame);
+        forgetPreviewHtmlSources(iframe);
+        rememberPeerTimingDocument(iframe, null, null);
+        rememberBridgeTimelineState(iframe, null, {});
+        if (tracksAssets && !passive) registerRetryFailedAssetsHandler(assetReadinessGenRef.current, null);
+        delete iframe.dataset.clipPainted;
+        iframe.src = "about:blank";
+      });
       return () => {
         setParked.current = null;
         clearTimeout(editorGrace);

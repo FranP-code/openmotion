@@ -1,4 +1,5 @@
 import type { GatewayStatus, Model, GenerationJob, GenerateInput } from "../../../shared/gateway";
+import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { classifyAuthFailure, reportAuthFailure } from "./sessionIntents";
 export type {
   GatewayStatus,
@@ -43,6 +44,8 @@ export function invalidateGatewayCache(): void {
   inflightGateway = null;
   inflightRefresh = null;
 }
+
+subscribePrivateCacheInvalidation(invalidateGatewayCache);
 
 function requestMotionApi(path: string, method: string, body: unknown) {
   return fetch("/motion-api/" + path, {
@@ -107,6 +110,7 @@ export async function gatewayRequest<T>(
 
 export async function loadModels(options?: { refresh?: boolean }): Promise<Model[]> {
   if (!options?.refresh && inflightModels) return inflightModels;
+  const epoch = getPrivateCacheEpoch();
   const run = (async () => {
     const models: Model[] = [];
     let offset: number | null = 0;
@@ -116,6 +120,7 @@ export async function loadModels(options?: { refresh?: boolean }): Promise<Model
       const page: { models?: Model[]; nextOffset?: number | null } = await gatewayRequest(
         `models?${query.toString()}`,
       );
+      if (epoch !== getPrivateCacheEpoch()) throw new DOMException("Aborted", "AbortError");
       if (Array.isArray(page.models)) models.push(...page.models);
       offset = typeof page.nextOffset === "number" ? page.nextOffset : null;
     } while (offset !== null && models.length < 5000);
@@ -152,28 +157,35 @@ export async function loadGateway(options?: { refresh?: boolean }): Promise<Gate
   }
   const suffix = refresh ? "?refresh=true" : "";
   const generation = cacheGeneration;
+  const epoch = getPrivateCacheEpoch();
+  const current = () => {
+    if (epoch !== getPrivateCacheEpoch()) throw new DOMException("Aborted", "AbortError");
+  };
+  const loadCapabilities = () => {
+    current();
+    return gatewayRequest<Partial<GatewayStatus>>("models/capabilities");
+  };
+  const loadFallbackModels = () => {
+    current();
+    return loadModels(refresh ? { refresh: true } : undefined);
+  };
   const run = Promise.all([
     gatewayRequest<Partial<GatewayStatus>>(`models/status${suffix}`)
-      .then((res) =>
-        Array.isArray(res?.providers)
-          ? res
-          : gatewayRequest<Partial<GatewayStatus>>("models/capabilities").catch(() => res),
-      )
-      .catch(() => gatewayRequest<Partial<GatewayStatus>>("models/capabilities")),
+      .then((res) => (Array.isArray(res?.providers) ? res : loadCapabilities().catch(() => res)))
+      .catch(loadCapabilities),
     gatewayRequest<Partial<Pick<GatewayCatalog, "models" | "mode" | "defaults">>>(
       `models/catalog${suffix}`,
     )
       .then(async (res) =>
-        Array.isArray(res?.models)
-          ? res
-          : { ...res, models: await loadModels(refresh ? { refresh: true } : undefined) },
+        Array.isArray(res?.models) ? res : { ...res, models: await loadFallbackModels() },
       )
       .catch(async () => ({
-        models: await loadModels(refresh ? { refresh: true } : undefined),
+        models: await loadFallbackModels(),
         mode: undefined,
         defaults: undefined,
       })),
   ]).then(([rawStatus, catalog]) => {
+    current();
     const result = {
       status: normalizeStatus(rawStatus),
       models: Array.isArray(catalog.models) ? catalog.models : [],

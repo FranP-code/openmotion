@@ -397,6 +397,7 @@ describe("CompositionThumbnail retained filmstrip during refresh", () => {
       if (reqUrl.includes("/preview-token")) {
         return Response.json({
           token: "tok-refresh",
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
           previewOrigin: "https://preview.example.test",
           assetLease: "lease-refresh",
         });

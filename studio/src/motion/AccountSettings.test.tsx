@@ -7,6 +7,8 @@ import { I18nProvider, type Locale } from "../legacy-shell/i18n/I18n";
 import {
   AccountSettings,
   buildLoginUrl,
+  refreshAccountSummary,
+  resetAccountSummaryCacheForTest,
   type CloudAccountSummary,
   type PersonalAccessTokenRecord,
 } from "../legacy-shell/settings/AccountSettings";
@@ -15,7 +17,7 @@ import {
   getBrowserTrackingDeviceId,
   resetBrowserTrackingDeviceIdForTests,
 } from "../legacy-shell/tracking/trackingDeviceId";
-import { getPrivateSwrIdentity } from "./swrCache";
+import { clearPrivateSwrCache, getPrivateSwrIdentity, setPrivateSwrIdentity } from "./swrCache";
 
 const hooks = vi.hoisted(() => ({
   summary: undefined as unknown,
@@ -980,4 +982,49 @@ it("shows the standard subscription guide during the campaign window when campai
   const [section, element, fields] = hooks.settingsClick.mock.calls.at(-1)!;
   expect([section, element]).toEqual(["account", "view_plans"]);
   expect(fields).not.toHaveProperty("campaign_id");
+});
+
+it("does not publish a pending account summary after a remote identity transition", async () => {
+  act(() => {
+    resetAccountSummaryCacheForTest();
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+  });
+  const summary = Promise.withResolvers<unknown>();
+  hooks.request
+    .mockReset()
+    .mockResolvedValue({
+      authenticated: true,
+      user: { id: "fixture-b" },
+      activeWorkspace: { id: "workspace" },
+    })
+    .mockReturnValueOnce(summary.promise);
+  const pending = refreshAccountSummary(false);
+  try {
+    localStorage.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+    localStorage.setItem(
+      "om:account-change",
+      JSON.stringify({
+        revision: "fixture-remote-change",
+        scope: "fixture-b:workspace",
+        signedOut: false,
+      }),
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: localStorage }),
+      );
+      summary.resolve({
+        authenticated: true,
+        user: { id: "fixture-a" },
+        activeWorkspace: { id: "workspace" },
+      });
+    });
+    expect(await pending).toBeUndefined();
+    expect(getPrivateSwrIdentity()).toBe("fixture-b:workspace");
+  } finally {
+    act(() => {
+      clearPrivateSwrCache();
+      resetAccountSummaryCacheForTest();
+    });
+  }
 });

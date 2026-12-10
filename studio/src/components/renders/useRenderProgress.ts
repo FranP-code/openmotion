@@ -1,3 +1,4 @@
+import { getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { useCallback, useEffect, useRef } from "react";
 import { studioProjectUrl } from "../../utils/studioApiFetch";
 import type { RenderJob } from "./useRenderQueue";
@@ -6,6 +7,7 @@ import { isPendingRender, readRenderStatus } from "./renderQueueState";
 type UpdateJobs = (update: (jobs: RenderJob[]) => RenderJob[]) => void;
 
 export function useRenderProgress(projectId: string | null, jobs: RenderJob[], updateJobs: UpdateJobs) {
+  const owner = getPrivateCacheSignal();
   const streams = useRef(new Map<string, EventSource>());
   const project = useRef(projectId);
   project.current = projectId;
@@ -20,6 +22,7 @@ export function useRenderProgress(projectId: string | null, jobs: RenderJob[], u
   }, []);
 
   useEffect(() => () => closeProgress(), [projectId, closeProgress]);
+  useEffect(() => subscribePrivateCacheInvalidation(() => closeProgress()), [closeProgress]);
 
   useEffect(() => {
     const watching = new Set(jobs.filter(job =>
@@ -27,12 +30,12 @@ export function useRenderProgress(projectId: string | null, jobs: RenderJob[], u
       (job.status === "unknown" && job.workerActive === undefined && streams.current.has(job.id))
     ).map(job => job.id));
     for (const id of streams.current.keys()) if (!watching.has(id)) closeProgress(id);
-    if (!projectId) return;
+    if (!projectId || owner.aborted) return;
     for (const job of jobs) {
       if (!watching.has(job.id) || !job.nativeJobId || streams.current.has(job.id)) continue;
       const stream = new EventSource(studioProjectUrl(`/api/render/${encodeURIComponent(job.nativeJobId)}/progress`, projectId));
       streams.current.set(job.id, stream);
-      const current = () => project.current === projectId && streams.current.get(job.id) === stream;
+      const current = () => !owner.aborted && project.current === projectId && streams.current.get(job.id) === stream;
       stream.addEventListener("progress", event => {
         if (!current()) return;
         try {
@@ -60,7 +63,7 @@ export function useRenderProgress(projectId: string | null, jobs: RenderJob[], u
           ? { ...old, status: "unknown", workerActive: undefined, requestNotFound: false, error: "Progress connection lost. Check the original export." } : old));
       };
     }
-  }, [projectId, jobs, updateJobs, closeProgress]);
+  }, [projectId, jobs, updateJobs, closeProgress, owner]);
 
   return closeProgress;
 }

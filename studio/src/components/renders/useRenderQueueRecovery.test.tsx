@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivateSwrCache, setPrivateSwrIdentity } from "../../motion/swrCache";
 import { mountRenderQueue } from "./renderQueueTestHarness";
 
 vi.mock("./useFfmpegStatus", () => ({
@@ -320,4 +321,25 @@ describe("export attempt recovery", () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
     expect(queue.api().jobs).toHaveLength(1);
   });
+});
+
+
+it("retires previous render progress and reconnects to fresh history without remounting the queue", async () => {
+  setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+  history = [{ id: "old", nativeJobId: "old", filename: "old.mp4", createdAt: 1, status: "rendering", progress: 10 }];
+  queue = mountRenderQueue(useRenderQueue);
+  await act(async () => {});
+  const old = ProgressStream.instances.at(-1)!;
+  expect(old.url).toContain("old");
+  history = [{ id: "fresh", nativeJobId: "fresh", filename: "fresh.mp4", createdAt: 2, status: "rendering", progress: 20 }];
+  await act(async () => {
+    clearPrivateSwrCache("logout");
+    setPrivateSwrIdentity({ userId: "fixture-b", workspaceId: "workspace" });
+  });
+  expect(old.closed).toBe(true);
+  expect(queue.api().jobs.map(job => job.id)).toEqual(["fresh"]);
+  const fresh = ProgressStream.instances.at(-1)!;
+  expect(fresh.url).toContain("fresh");
+  act(() => { old.progress({ status: "complete", progress: 100 }); fresh.progress({ status: "rendering", progress: 40 }); });
+  expect(queue.api().jobs.map(job => [job.id, job.progress])).toEqual([["fresh", 40]]);
 });

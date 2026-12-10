@@ -1,3 +1,4 @@
+import { getPrivateCacheEpoch, getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { studioApiFetch } from "../../utils/studioApiFetch";
 
 export { isolatedPreviewOrigin } from "../../motion/hostRuntime";
@@ -19,7 +20,6 @@ interface InFlightSharedGrant {
 }
 
 const SHARED_GRANT_MIN_TTL_MS = 30_000;
-const FALLBACK_SHARED_GRANT_TTL_MS = 5 * 60_000;
 const sharedGrantsByProject = new Map<string, SharedPreviewGrant>();
 const inFlightSharedGrants = new Map<string, InFlightSharedGrant>();
 
@@ -30,10 +30,8 @@ function normalizeOrigin(origin: string): string {
 function recordSharedGrant(project: string, origin: string, grant: Grant): SharedPreviewGrant {
   const normalizedOrigin = normalizeOrigin(origin);
   const parsedExpiry = typeof grant.expiresAt === "string" ? Date.parse(grant.expiresAt) : NaN;
-  const expiresAt =
-    Number.isFinite(parsedExpiry) && parsedExpiry > Date.now()
-      ? parsedExpiry
-      : Date.now() + FALLBACK_SHARED_GRANT_TTL_MS;
+  if (!(parsedExpiry > Date.now())) throw new Error("Invalid preview authorization expiry");
+  const expiresAt = parsedExpiry;
   const entry: SharedPreviewGrant = {
     origin: normalizedOrigin,
     token: grant.token,
@@ -42,6 +40,10 @@ function recordSharedGrant(project: string, origin: string, grant: Grant): Share
   };
   sharedGrantsByProject.set(project, entry);
   return entry;
+}
+
+function assertCurrentEpoch(epoch: number, signal: AbortSignal): void {
+  if (signal.aborted || epoch !== getPrivateCacheEpoch()) throw new DOMException("Aborted", "AbortError");
 }
 
 function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal, onAbort: () => void): Promise<T> {
@@ -79,11 +81,13 @@ export function acquireSharedPreviewGrant(
   signal: AbortSignal,
 ): Promise<SharedPreviewGrant> {
   if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  const epoch = getPrivateCacheEpoch();
+  const current = (grant: SharedPreviewGrant) => { assertCurrentEpoch(epoch, signal); return grant; };
   const expectedOrigin = normalizeOrigin(previewOrigin);
   const project = encodeURIComponent(projectId);
   const cached = sharedGrantsByProject.get(project);
   if (cached && cached.origin === expectedOrigin && cached.expiresAt - Date.now() > SHARED_GRANT_MIN_TTL_MS) {
-    return Promise.resolve(cached);
+    return Promise.resolve(cached).then(current);
   }
 
   const flightKey = `${project}::${expectedOrigin}`;
@@ -92,6 +96,7 @@ export function acquireSharedPreviewGrant(
     const controller = new AbortController();
     const requestPromise = requestPreviewLease(project, expectedOrigin, undefined, controller.signal)
       .then((response) => {
+        assertCurrentEpoch(epoch, controller.signal);
         if (!response.grant || !response.grant.token) {
           if (response.status === 401 || response.status === 403 || response.status === 404) {
             sharedGrantsByProject.delete(project);
@@ -131,7 +136,7 @@ export function acquireSharedPreviewGrant(
     }
   };
 
-  return awaitWithAbort(activeFlight.promise, signal, () => releaseWaiter(true)).finally(() => {
+  return awaitWithAbort(activeFlight.promise, signal, () => releaseWaiter(true)).then(current).finally(() => {
     releaseWaiter(false);
   });
 }
@@ -145,7 +150,7 @@ export function invalidateSharedPreviewGrant(projectId: string, token?: string):
   }
 }
 
-export function clearSharedPreviewGrantsForTest(): void {
+function clearSharedPreviewGrants(): void {
   sharedGrantsByProject.clear();
   for (const flight of inFlightSharedGrants.values()) {
     flight.controller.abort();
@@ -153,9 +158,14 @@ export function clearSharedPreviewGrantsForTest(): void {
   inFlightSharedGrants.clear();
 }
 
+export const clearSharedPreviewGrantsForTest = clearSharedPreviewGrants;
+subscribePrivateCacheInvalidation(clearSharedPreviewGrants);
+
 async function requestPreviewLease(project: string, origin: string, assetLease: string | undefined, signal: AbortSignal): Promise<GrantResponse> {
   // A new visit still authenticates and obtains its own document grant. Asking the server
   // to renew an existing asset lease preserves the browser cache of versioned project scripts.
+  const epoch = getPrivateCacheEpoch();
+  assertCurrentEpoch(epoch, signal);
   const cached = sharedGrantsByProject.get(project);
   const reusable = cached?.origin === normalizeOrigin(origin) && cached.expiresAt > Date.now() ? cached.assetLease : undefined;
   const response = await studioApiFetch(`/api/projects/${project}/preview-token`, {
@@ -166,16 +176,19 @@ async function requestPreviewLease(project: string, origin: string, assetLease: 
     cache: "no-store",
     signal,
   });
-  return { status: response.status, grant: response.ok ? await response.json() : null };
+  const grant = response.ok ? await response.json() : null;
+  assertCurrentEpoch(epoch, signal);
+  return { status: response.status, grant };
 }
 
 /** Grant prefetch and asset URL continuity belong to a single open project. */
 export function preparePreviewLease(projectId: string, origin: string, route?: AbortSignal) {
   const project = encodeURIComponent(projectId);
-  const signal = route && AbortSignal.any([route, AbortSignal.timeout(10_000)]);
+  const epoch = getPrivateCacheEpoch();
+  const signal = route && AbortSignal.any([route, getPrivateCacheSignal(), AbortSignal.timeout(10_000)]);
   let pending: Promise<GrantResponse | undefined> | undefined = signal && requestPreviewLease(project, origin, undefined, signal)
     .then((result) => {
-      if (!signal.aborted && result.grant?.token && result.grant.previewOrigin === origin &&
+      if (!signal.aborted && epoch === getPrivateCacheEpoch() && result.grant?.token && result.grant.previewOrigin === origin &&
           typeof result.grant.expiresAt === "string" && Date.parse(result.grant.expiresAt) > Date.now()) {
         recordSharedGrant(project, origin, result.grant);
       }
@@ -183,26 +196,30 @@ export function preparePreviewLease(projectId: string, origin: string, route?: A
     })
     .catch(() => undefined);
   signal?.addEventListener("abort", () => { pending = undefined; }, { once: true });
+  let assetLease: string | undefined;
   const scope = {
-    project, origin,
-    assetLease: undefined as string | undefined,
+    project, origin, epoch,
+    get assetLease() { return epoch === getPrivateCacheEpoch() ? assetLease : undefined; },
+    set assetLease(value: string | undefined) { assetLease = epoch === getPrivateCacheEpoch() ? value : undefined; },
     takeInitial(): Promise<GrantResponse | undefined> | undefined {
       const response = pending;
       pending = undefined;
       // A newly mounted clip can navigate with this open project's live grant.
       // Match the asset lease as well as the origin so another visit cannot supply its credentials.
+      if (epoch !== getPrivateCacheEpoch()) return;
       if (!response && !signal?.aborted && scope.assetLease) {
         const cached = sharedGrantsByProject.get(project);
         if (cached?.origin === origin && cached.assetLease === scope.assetLease &&
             cached.expiresAt - Date.now() > SHARED_GRANT_MIN_TTL_MS) {
-          return Promise.resolve({ status: 200, grant: {
-            previewOrigin: origin, token: cached.token, assetLease: cached.assetLease,
-            expiresAt: new Date(cached.expiresAt).toISOString(),
-          } });
+          return Promise.resolve().then(() => epoch === getPrivateCacheEpoch() && !signal?.aborted
+            && cached.expiresAt > Date.now() ? { status: 200, grant: {
+              previewOrigin: origin, token: cached.token, assetLease: cached.assetLease,
+              expiresAt: new Date(cached.expiresAt).toISOString(),
+            } } : undefined);
         }
       }
       return response?.then(result => {
-        if (signal?.aborted || !result?.grant || !(Date.parse(result.grant.expiresAt ?? "") > Date.now())) return;
+        if (epoch !== getPrivateCacheEpoch() || signal?.aborted || !result?.grant || !(Date.parse(result.grant.expiresAt ?? "") > Date.now())) return;
         return result;
       });
     },
@@ -218,9 +235,11 @@ export function bindPreviewLease(
   navigate: (url: URL) => void,
   failed: (message: string) => void,
   prepared?: PreparedPreviewLease,
+  retired: () => void = () => {},
 ) {
   const project = /^\/api\/projects\/([^/]+)\/preview(?:\/|$)/.exec(source.pathname)?.[1];
-  const scope = prepared?.project === project && prepared?.origin === origin ? prepared : undefined;
+  const epoch = getPrivateCacheEpoch();
+  const scope = prepared?.project === project && prepared?.origin === origin && prepared.epoch === epoch ? prepared : undefined;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   let pending = false;
@@ -245,16 +264,16 @@ export function bindPreviewLease(
   }
 
   async function renew() {
-    if (pending || controller.signal.aborted) return;
+    if (pending || controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
     clearTimeout(timer);
     pending = true;
     try {
       if (!project) throw new Error("Invalid project preview URL");
       const initial = !assetLease ? scope?.takeInitial() : undefined;
       const early = initial && await initial;
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
       const response = early ?? await requestPreviewLease(project, origin, assetLease ?? scope?.assetLease, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
       if (!response.grant) {
         if (response.status === 401 || response.status === 403 || response.status === 404) {
           assetLease = undefined;
@@ -273,7 +292,7 @@ export function bindPreviewLease(
           typeof grant.assetLease !== "string" || !grant.assetLease || !(ttl > 0)) {
         throw new Error("Invalid preview authorization");
       }
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
       recordSharedGrant(project, origin, grant);
       if (navigateOnGrant || assetLease !== grant.assetLease) {
         const url = new URL(source.pathname, origin);
@@ -290,7 +309,7 @@ export function bindPreviewLease(
       const windowMs = Math.min(30_000, ttl / 5);
       schedule(ttl - windowMs * (1 + Math.random()), true);
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
       if (!assetLease) failed(error instanceof Error ? error.message : "Preview authorization failed");
       schedule(retryDelay * (0.5 + Math.random() / 2));
       retryDelay = Math.min(30_000, retryDelay * 2);
@@ -310,17 +329,25 @@ export function bindPreviewLease(
   };
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", wake);
+  const stopInvalidation = subscribePrivateCacheInvalidation(() => {
+    dispose();
+    assetLease = undefined;
+    if (scope) scope.assetLease = undefined;
+    retired();
+  });
+  function dispose() {
+    controller.abort();
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", wake);
+    window.removeEventListener("online", wake);
+    stopInvalidation();
+  }
   void renew();
   return {
     retry() {
       navigateOnGrant = true;
       return renew();
     },
-    dispose() {
-      controller.abort();
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("online", wake);
-    },
+    dispose,
   };
 }

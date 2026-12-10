@@ -51,8 +51,8 @@ export function prepareGooseStaticPlay(
 ): void {
   if (id !== "catch-goose-3d" || bundleSha256 !== LEGACY_GOOSE_SHA256) return;
 
-  const index = files.get("index.html")?.toString("utf8");
-  assert(index?.includes(INTERNAL_MAP), "Unexpected legacy goose JSON split map");
+  const index = files.get("index.html")?.toString("utf8") ?? "";
+  assert(index.includes(INTERNAL_MAP), "Unexpected legacy goose JSON split map");
   assert(!files.has(INTERNAL_JSON), "Legacy goose already contains the internal JSON");
   const parts = [0, 1].map((part) => {
     const data = files.get(`${INTERNAL_JSON}.part${part}`);

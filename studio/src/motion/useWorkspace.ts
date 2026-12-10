@@ -34,7 +34,15 @@ import {
   savePendingDraft,
   type MotionAuthFailure,
 } from "./sessionIntents";
-import { captureSwrCache, clearPrivateSwrCache, readSwrCache, writeSwrCache } from "./swrCache";
+import {
+  captureSwrCache,
+  clearPrivateSwrCache,
+  getPrivateCacheEpoch,
+  getPrivateSwrIdentity,
+  readSwrCache,
+  subscribePrivateCacheInvalidation,
+  writeSwrCache,
+} from "./swrCache";
 
 const WORKSPACE_CATALOG_CACHE_KEY = "workspace-catalog";
 
@@ -73,6 +81,7 @@ export async function motionApi<T>(
   init?: MotionApiRequestInit,
   projectId?: string,
 ): Promise<T> {
+  const epoch = getPrivateCacheEpoch();
   const { suppressAuthRecovery, ...fetchInit } = init ?? {};
   const isCurrentCache = captureSwrCache();
   const response = await diagnosticFetch(
@@ -90,7 +99,13 @@ export async function motionApi<T>(
     // Non-JSON error body.
   }
   if (!response.ok) {
-    if (response.status === 401 && isCurrentCache()) clearPrivateSwrCache();
+    if (
+      response.status === 401 &&
+      isCurrentCache() &&
+      epoch === getPrivateCacheEpoch() &&
+      getPrivateSwrIdentity()
+    )
+      clearPrivateSwrCache("unauthorized");
     const message = typeof data.error === "string" ? data.error : "Workspace connection failed";
     const error = new Error(message) as Error & {
       status?: number;
@@ -330,6 +345,7 @@ export function useWorkspace(
     const refreshCatalog = watchWorkspaceRead(
       controller.signal,
       async () => {
+        const epoch = getPrivateCacheEpoch();
         let catalog: ProjectCatalog;
         try {
           catalog = await motionApi<ProjectCatalog>("/projects", {
@@ -337,6 +353,7 @@ export function useWorkspace(
             priority: editingProject ? "low" : "auto",
           });
         } catch (err) {
+          if (epoch !== getPrivateCacheEpoch()) return 0;
           const status = (err as { status?: number } | null)?.status;
           if (status === 401) {
             if (!controller.signal.aborted) {
@@ -349,6 +366,7 @@ export function useWorkspace(
           throw err;
         }
         if (controller.signal.aborted) return Infinity;
+        if (epoch !== getPrivateCacheEpoch()) return 0;
         setAuthRequired(false);
         setCatalogLoaded(true);
         updateCatalog(catalog);
@@ -395,10 +413,12 @@ export function useWorkspace(
     const refreshStatus = watchWorkspaceRead(
       controller.signal,
       async () => {
+        const epoch = getPrivateCacheEpoch();
         let data: WorkspaceStatus;
         try {
           data = await request<WorkspaceStatus>(workspaceStatusPath, { signal: controller.signal });
         } catch (err) {
+          if (epoch !== getPrivateCacheEpoch()) return 0;
           const statusCode = (err as { status?: number } | null)?.status;
           if (statusCode === 401) {
             if (!controller.signal.aborted) {
@@ -423,6 +443,7 @@ export function useWorkspace(
           throw err;
         }
         if (controller.signal.aborted) return Infinity;
+        if (epoch !== getPrivateCacheEpoch()) return 0;
         if (
           effectiveProjectId &&
           data.projectId !== effectiveProjectId &&
@@ -462,6 +483,8 @@ export function useWorkspace(
       } else if (event === "render-updated") refreshStatus(activeWorkspaceInterval);
     });
     const handleAccountChanged = () => {
+      knownCatalog.current = null;
+      setStatus(null);
       setProjects([]);
       setActiveProjectId(null);
       setSessions([]);
@@ -471,11 +494,13 @@ export function useWorkspace(
       refreshWorkspaceCatalog.current?.(0);
     };
     const unsubscribe = session?.on("accountChanged", handleAccountChanged);
+    const unsubscribeInvalidation = subscribePrivateCacheInvalidation(handleAccountChanged);
     return () => {
       controller.abort();
       unsubscribeSaves();
       unsubscribeActivity();
       unsubscribe?.();
+      unsubscribeInvalidation();
     };
   }, [effectiveProjectId, request, connectionCheck, sessionWithoutProject, session]);
 
@@ -726,16 +751,17 @@ export function useWorkspace(
       acting.current = true;
       setBusy(true);
       setError("");
+      const epoch = getPrivateCacheEpoch();
       try {
-        updateCatalog(
-          await motionApi<ProjectCatalog>(`/${kind}/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            ...jsonBody({ title }),
-          }),
-        );
+        const catalog = await motionApi<ProjectCatalog>(`/${kind}/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          ...jsonBody({ title }),
+        });
+        if (epoch !== getPrivateCacheEpoch()) return false;
+        updateCatalog(catalog);
         return true;
       } catch (err) {
-        setError((err as Error).message);
+        if (epoch === getPrivateCacheEpoch()) setError((err as Error).message);
         return false;
       } finally {
         acting.current = false;

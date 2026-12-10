@@ -31,7 +31,12 @@ import { useToast } from "../../hooks/useToast";
 import { StudioToastViewport } from "../../components/StudioToastViewport";
 import { gatewayRequest, type CloudApiError } from "../../motion/gatewayClient";
 import { useNotifyProvidersChanged } from "./useProviderDirectory";
-import { clearPrivateSwrCache, setPrivateSwrIdentity } from "../../motion/swrCache";
+import {
+  clearPrivateSwrCache,
+  getPrivateCacheEpoch,
+  setPrivateSwrIdentity,
+  subscribeAccountBoundaryChange,
+} from "../../motion/swrCache";
 import { markAuthenticatedSession } from "../../motion/runtime/authRecoveryStore";
 import {
   isOdSilentSignInOptedOut,
@@ -298,6 +303,23 @@ export function resetAccountSummaryCacheForTest(): void {
   publishAccountSummary(null);
 }
 
+subscribeAccountBoundaryChange((signedOut) => {
+  if (signedOut) {
+    suppressOneTapAfterConfirmedLogout();
+    optOutOfOdSilentSignIn();
+    markAuthenticatedSession(false);
+    resetMotionTrackingIdentity();
+    publishAccountSummary({
+      state: "signed-out",
+      consoleUrl: resolveDefaultConsoleUrl(),
+      authMode: "oidc",
+    });
+  } else {
+    publishAccountSummary(null);
+  }
+  notifyLegacyAccountChanged(cachedAccountSummary ?? undefined);
+});
+
 function retryAccountAfterSilentSignIn(): void {
   if (silentSignInRetry) return;
   silentSignInRetry = (async () => {
@@ -329,8 +351,12 @@ export async function refreshAccountSummary(
   },
 ): Promise<CloudAccountSummary | undefined> {
   const request = ++accountRequestSequence;
+  const epoch = getPrivateCacheEpoch();
   // Consumers share one account and private cache identity. Compare reads across all of them.
-  const obsolete = () => request < lastPublishedRequest || options?.isCurrent?.() === false;
+  const obsolete = () =>
+    epoch !== getPrivateCacheEpoch() ||
+    request < lastPublishedRequest ||
+    options?.isCurrent?.() === false;
   let raw: CloudSummaryApiResponse;
   try {
     raw = await gatewayRequest<CloudSummaryApiResponse>(
@@ -352,7 +378,7 @@ export async function refreshAccountSummary(
         result === "complete",
       );
     }
-    setPrivateSwrIdentity(null);
+    const scopeChanged = setPrivateSwrIdentity(null);
     const signedOut = {
       state: "signed-out",
       consoleUrl: resolveDefaultConsoleUrl(),
@@ -360,7 +386,8 @@ export async function refreshAccountSummary(
     } as const;
     const changed = cachedAccountSummary && cachedAccountSummary.state !== "signed-out";
     publishAccountSummary(signedOut, request);
-    if (changed || options?.notifyAccountChanged) notifyLegacyAccountChanged(signedOut);
+    if (changed || scopeChanged || options?.notifyAccountChanged)
+      notifyLegacyAccountChanged(signedOut);
     return signedOut;
   }
   if (obsolete()) return;
@@ -373,7 +400,7 @@ export async function refreshAccountSummary(
   const scopeChanged = setPrivateSwrIdentity(
     account.state === "signed-in"
       ? {
-          userId: account.userId ?? account.user?.email ?? "signed-in",
+          userId: account.userId ?? account.user?.email,
           workspaceId: account.activeWorkspace?.id ?? "default",
         }
       : null,
@@ -753,7 +780,7 @@ export function AccountSettings({
         consoleUrl: account?.consoleUrl || resolveDefaultConsoleUrl(),
         authMode: account?.authMode ?? "oidc",
       });
-      clearPrivateSwrCache();
+      clearPrivateSwrCache("logout");
       resetMotionTrackingIdentity();
       notifyProvidersChanged();
       notifyLegacyAccountChanged(getCachedAccountSummary() ?? undefined);
@@ -790,9 +817,23 @@ export function AccountSettings({
     switchInFlight.current = true;
     setSwitchingWorkspace(true);
     try {
+      const epoch = getPrivateCacheEpoch();
       await gatewayRequest("account/workspaces/switch", "POST", { workspaceId });
-      clearPrivateSwrCache();
-      await state.refresh(true, { notifyAccountChanged: true });
+      if (epoch !== getPrivateCacheEpoch()) return;
+      // The server has committed the target workspace. Publish that known identity
+      // directly rather than broadcasting a temporary guest scope to sibling tabs.
+      const target = workspaces.find((ws) => ws.id === workspaceId)!;
+      setPrivateSwrIdentity({ userId: account?.userId ?? account?.user?.email, workspaceId });
+      const switched = account && {
+        ...account,
+        activeWorkspace: target,
+        balance: undefined,
+        quota: undefined,
+        billingUnavailable: true,
+      };
+      if (switched) state.setAccount(switched);
+      notifyLegacyAccountChanged(switched ?? undefined);
+      await state.refresh(true);
       notifyProvidersChanged();
       toast.showToast(t("Workspace switched"), "info");
     } catch (error) {

@@ -209,7 +209,7 @@ export function ApplicationAccountMenu({
         authMode: account?.authMode ?? "oidc",
       } as const;
       setAccount(signedOut);
-      clearPrivateSwrCache();
+      clearPrivateSwrCache("logout");
       resetMotionTrackingIdentity();
       notifyLegacyAccountChanged(signedOut);
     } catch {

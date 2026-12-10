@@ -204,6 +204,9 @@ jobs:
       - name: Studio regression
         if: steps.scope.outputs.full == 'true'
         run: npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2
+      - name: Cross-tab private cache retirement in Chromium
+        if: steps.scope.outputs.full == 'true' && matrix.shard == 1
+        run: node studio/tests/e2e/private-cache-account-boundary.mjs
 
   cloud:
     name: Cloud backend, security scan & container checks
