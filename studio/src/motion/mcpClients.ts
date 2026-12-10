@@ -114,20 +114,11 @@ export function resolveDynamicMcpUrl(
   }
 }
 
-/**
- * Build a Cursor one-click MCP install deeplink for BOTH Cloud Streamable HTTP and local stdio modes.
- * Fixes the Cloud P1 bug where `streamable-http` returned `null` and broke the Cursor install button.
- */
-export function buildCursorMcpInstallDeeplink(
+/** Local stdio launcher only. Cloud setup must use the safe Agent prompt or manual config:
+ * the browser cannot inspect or back up the host's existing MCP settings. */
+export function buildLocalCursorMcpInstallDeeplink(
   info: IntegrationInfo | null | undefined,
-  fallbackOrigin?: string,
 ): string | null {
-  if (info && isStreamableHttpTransport(info.transport)) {
-    const encoded = encodeBase64Utf8(JSON.stringify({ url: info.transport.url }));
-    return encoded
-      ? `cursor://anysphere.cursor-deeplink/mcp/install?name=openmotion&config=${encodeURIComponent(encoded)}`
-      : null;
-  }
   if (info && info.transport.type === "stdio" && info.deployment?.type !== "docker") {
     const encoded = encodeBase64Utf8(
       JSON.stringify({
@@ -140,18 +131,5 @@ export function buildCursorMcpInstallDeeplink(
       ? `cursor://anysphere.cursor-deeplink/mcp/install?name=openmotion&config=${encodeURIComponent(encoded)}`
       : null;
   }
-  if (!info && fallbackOrigin) {
-    const mcpUrl = resolveDynamicMcpUrl(null, fallbackOrigin);
-    if (!mcpUrl) return null;
-    const encoded = encodeBase64Utf8(JSON.stringify({ url: mcpUrl }));
-    return encoded
-      ? `cursor://anysphere.cursor-deeplink/mcp/install?name=openmotion&config=${encodeURIComponent(encoded)}`
-      : null;
-  }
   return null;
-}
-
-export function buildVsCodeMcpInstallDeeplink(mcpUrl: string): string {
-  const payload = JSON.stringify({ name: "openmotion", type: "http", url: mcpUrl });
-  return `vscode:mcp/install?${encodeURIComponent(payload)}`;
 }

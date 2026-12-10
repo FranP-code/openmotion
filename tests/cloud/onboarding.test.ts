@@ -6,6 +6,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  agentGuide,
+  cloudMcpLocalMigrationInstructions,
   buildCloudIntegrationInfo,
   integrationConfig,
   manualConnection,
@@ -13,6 +15,11 @@ import {
   setupPrompt,
   templatePrompt,
 } from "../../shared/integration.ts";
+import {
+  cloudMcpConflictPolicy,
+  cloudMcpConflictPolicyZh,
+} from "../../shared/cloud-mcp-connection-policy.ts";
+import { projectInstruction, sessionInstruction } from "../../shared/conversation.ts";
 import { projectAgentPrompt } from "../../shared/project-agent-prompt.ts";
 import { platformExportPrompt } from "../../shared/platform-export.ts";
 import { reviewCommentsPrompt } from "../../shared/review-comments.ts";
@@ -98,14 +105,55 @@ describe("Cloud install guide and stateless onboarding endpoints", () => {
       "Cloud install.md must not contain unresolved template placeholders",
     );
     assert.ok(body.includes("codex mcp add openmotion --url"));
-    assert.ok(body.includes("codex mcp remove openmotion"));
-    assert.ok(body.includes("codex plugin remove <plugin@marketplace>"));
-    assert.ok(body.includes("whose `transport.url` differs from"));
+    assert.match(body, /Keep existing configurations by default/);
+    assert.match(body, /Back up before changing an existing configuration file/);
+    assert.match(body, /Wait for explicit user consent before replacing a same-name conflict/);
+    assert.match(body, /If a restorable backup cannot be made, stop/);
+    assert.match(
+      body,
+      /the user declines or has not replied, leave the existing configuration unchanged/,
+    );
+    assert.match(
+      body,
+      /Connecting to the cloud is not permission to delete, disable, uninstall, or replace/,
+    );
+    assert.match(
+      body,
+      /This never applies to configuration conflicts, backup, consent, or authentication/,
+    );
+    assert.doesNotMatch(body, /silently clean up|codex mcp remove|codex plugin remove/);
+    const consentedReplacement = body.indexOf("### Consented same-name replacement");
+    assert.ok(consentedReplacement > body.indexOf("Wait for explicit user consent"));
+    assert.doesNotMatch(body.slice(0, consentedReplacement), /claude mcp remove/);
+    assert.equal((body.match(/claude mcp remove/g) ?? []).length, 1);
+    const replacement = body.slice(consentedReplacement, body.indexOf("| Host | Add MCP server"));
+    assert.match(replacement, /only after the backup and explicit approval/);
+    assert.match(
+      replacement,
+      /user's explicit consent to the \*\*specific same-name entry and scope\*\*/,
+    );
+    assert.ok(replacement.includes("claude mcp remove --scope user openmotion"));
+    assert.ok(
+      replacement.includes(
+        `claude mcp add --transport http --scope user openmotion '${customOrigin}/mcp'`,
+      ),
+    );
+    assert.match(replacement, /use `--scope local` for both commands/);
+    assert.match(
+      replacement,
+      /restore the affected entry from the verified backup without discarding unrelated changes/,
+    );
+    assert.ok(
+      body.indexOf("Back up before changing") < body.indexOf("Wait for explicit user consent"),
+    );
+    assert.ok(
+      body.indexOf("Wait for explicit user consent") <
+        body.indexOf("codex mcp add openmotion --url"),
+    );
     assert.ok(
       body.includes(`"transport": { "type": "streamable_http", "url": "${customOrigin}/mcp" }`),
     );
     assert.ok(body.includes("claude mcp add --transport http"));
-    assert.ok(body.includes("claude mcp remove openmotion"));
     assert.ok(body.includes("codex mcp login openmotion"));
     assert.ok(body.includes("claude mcp login openmotion"));
     assert.ok(
@@ -484,8 +532,29 @@ describe("Cloud install guide and stateless onboarding endpoints", () => {
     assert.ok(
       setupPrompt(cloudInfo, "codex", "en").includes("https://app.open-design.ai/install.md"),
     );
-    assert.match(setupPrompt(cloudInfo, "codex", "zh-CN"), /本地 stdio 版 OpenMotion MCP/);
-    assert.match(setupPrompt(cloudInfo, "codex", "en"), /legacy local stdio OpenMotion MCP server/);
+    for (const locale of ["en", "zh-CN"] as const) {
+      const policy = locale === "en" ? cloudMcpConflictPolicy : cloudMcpConflictPolicyZh;
+      for (const host of ["codex", "claude", "deepseek", "mcp", "chatgpt"] as const) {
+        assert.ok(setupPrompt(cloudInfo, host, locale).includes(policy), host);
+      }
+      assert.ok(
+        projectAgentPrompt(cloudInfo, { id: "proj-1", title: "Launch Video" }, locale).includes(
+          policy,
+        ),
+      );
+    }
+    assert.ok(agentGuide(cloudInfo, "codex").includes(cloudMcpConflictPolicy));
+    assert.ok(
+      cloudMcpLocalMigrationInstructions(cloudInfo.previewUrl).includes(cloudMcpConflictPolicy),
+    );
+    assert.ok(
+      projectInstruction(cloudInfo.previewUrl, "Edit title").includes(cloudMcpConflictPolicyZh),
+    );
+    assert.ok(
+      sessionInstruction(cloudInfo.previewUrl, "session-1", "Edit title").includes(
+        cloudMcpConflictPolicyZh,
+      ),
+    );
     assert.match(
       projectAgentPrompt(cloudInfo, { id: "proj-1", title: "Launch Video" }, "zh-CN"),
       /local stdio OpenMotion MCP/,

@@ -1140,8 +1140,17 @@ it("matches cloud manual configuration instructions to each client transport and
   expect(document.querySelector(".om-mcp-manual-code")?.textContent).not.toContain('"mcpServers"');
   expect(document.querySelector("a[download]")).toBeNull();
 
-  // Cursor / Other MCP clients with OAuth 2.1 do not tell users to provide OPENMOTION_TOKEN when JSON omits headers.
+  // Cursor's cloud CTA copies the safe Agent instruction; it never launches an install URI.
   await act(async () => tab("Cursor").click());
+  expect(button("Install OpenDesign in Cursor")).toBeUndefined();
+  const launch = vi.spyOn(HTMLAnchorElement.prototype, "click");
+  await act(async () => button("Copy setup instructions for Cursor").click());
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("explicit user consent"));
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("https://app.open-design.ai/mcp"));
+  expect(launch).not.toHaveBeenCalled();
+  launch.mockRestore();
+
+  // Cursor / Other MCP clients with OAuth 2.1 do not tell users to provide OPENMOTION_TOKEN when JSON omits headers.
   await act(async () => button("Manual setup").click());
   expect(document.querySelector(".om-mcp-manual-title")?.textContent).toContain("OAuth 2.1");
   expect(document.querySelector(".om-mcp-manual-title")?.textContent).not.toContain(
@@ -1235,11 +1244,13 @@ it.each(["en", "zh-CN"] as const)(
     // Codex (default tab) shows hero upgrade hint + manual migration note + cloud FAQ entry.
     const heroHint = document.querySelector("[data-mcp-local-migration-hint]");
     expect(heroHint?.textContent).toContain(
-      locale === "en" ? "legacy local MCP/plugin" : "旧本地 MCP/插件",
+      locale === "en" ? "keep using local OpenMotion" : "继续使用本地版 OpenMotion",
     );
     await act(async () => button(locale === "en" ? "Manual setup" : "手动配置").click());
     const manualNote = document.querySelector("[data-mcp-manual-migration-note]");
-    expect(manualNote?.textContent).toContain("codex mcp remove openmotion");
+    expect(manualNote?.textContent).toContain(locale === "en" ? "explicit consent" : "明确同意");
+    expect(manualNote?.textContent).toContain(locale === "en" ? "Back up" : "备份");
+    expect(manualNote?.textContent).not.toContain("mcp remove");
 
     const faqItem = [
       ...document.querySelectorAll<HTMLDetailsElement>("#mcp-faq .om-mcp-faq-acc"),

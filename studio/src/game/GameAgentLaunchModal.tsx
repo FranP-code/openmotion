@@ -283,21 +283,6 @@ export function GameAgentLaunchModal({
     reportCopyOrLaunch("copy", "success");
   };
 
-  const handleCursorInstall = () => {
-    if (!configs.cursorInstallDeeplink) return;
-    triggerProtocolUri(configs.cursorInstallDeeplink);
-    reportOpenGameMcpConnectCopy({
-      mcpClient: "cursor",
-      action: "cursor_install",
-      entrySource: target.kind === "connect" ? target.entrySource : "modal",
-      outcome: "success",
-    });
-    notifyToast(
-      t("Cursor MCP install prompt triggered. Confirm the installation in Cursor."),
-      "info",
-    );
-  };
-
   const handleCopyConfig = async (snippet: string, label: string) => {
     const ok = await copyTextToClipboard(snippet);
     if (ok) {
@@ -589,7 +574,6 @@ export function GameAgentLaunchModal({
               configs={configs}
               open={setupExpandedByDefault}
               onCopyConfig={handleCopyConfig}
-              onCursorInstall={handleCursorInstall}
               onOpenAccountTokens={onOpenAccountTokens}
             />
 

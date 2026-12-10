@@ -4,11 +4,11 @@ import { gameTemplatePath } from "../../../shared/game-contract";
 import type { GameGenre, GameSetting, GameStyle } from "../../../shared/game-contract";
 import type { IntegrationInfo } from "../../../shared/integration";
 import {
-  buildCursorMcpInstallDeeplink,
-  buildVsCodeMcpInstallDeeplink,
-  resolveDynamicMcpUrl,
-  type GameMcpClientId,
-} from "../motion/mcpClients";
+  cloudMcpConflictPolicy,
+  cloudMcpConflictPolicyZh,
+  compactCloudMcpConflictPolicy,
+} from "../../../shared/cloud-mcp-connection-policy.ts";
+import { resolveDynamicMcpUrl, type GameMcpClientId } from "../motion/mcpClients";
 
 /** Prompts above this threshold degrade to launching an empty client session + paste hint (never blank/error). */
 export const MAX_PROTOCOL_PROMPT_CHARS = 3200;
@@ -112,12 +112,20 @@ export function gamePromptLocale(locale: string): PromptLocale {
   return Object.hasOwn(prompts, locale) ? (locale as PromptLocale) : "en";
 }
 
+const conflictPolicies = (locale: PromptLocale) => ({
+  conflictPolicy: locale === "zh-CN" ? cloudMcpConflictPolicyZh : cloudMcpConflictPolicy,
+  compactConflictPolicy: compactCloudMcpConflictPolicy,
+});
+
 function renderPrompt(template: string, values: Record<string, string>) {
   return template.replace(/\{(\w+)\}/g, (placeholder, key: string) => values[key] ?? placeholder);
 }
 
 function promptPreamble(input: { locale: PromptLocale; mcpUrl: string; installGuideUrl: string }) {
-  return renderPrompt(prompts[input.locale].preamble, input);
+  return renderPrompt(prompts[input.locale].preamble, {
+    ...input,
+    ...conflictPolicies(input.locale),
+  });
 }
 
 export function buildGameConnectPrompt(input: GameConnectPromptInput): string {
@@ -128,6 +136,7 @@ export function buildGameConnectPrompt(input: GameConnectPromptInput): string {
     installGuideUrl: input.installGuideUrl,
     setupPageUrl: mcpOrigin ? `${mcpOrigin}/mcp-setup` : "/mcp-setup",
     client: copy.clients[input.clientId],
+    ...conflictPolicies(input.locale),
   });
   return input.clientId === "workbuddy" ? `${prompt}\n${copy.workBuddyHint}` : prompt;
 }
@@ -221,7 +230,6 @@ export type GameClientConfigSnippet = {
   codexCli: string;
   claudeCli: string;
   dshYaml: string;
-  cursorInstallDeeplink: string | null;
   cursorJson: string;
   workbuddyPath: string;
   workbuddyOauthJson: string;
@@ -229,7 +237,6 @@ export type GameClientConfigSnippet = {
   doubaoJson: string;
   claudeDesktopGuide: string;
   genericJson: string;
-  vsCodeInstallDeeplink: string;
 };
 
 /** Generate dynamic, zero-hardcoded-domain setup snippets for every supported Stage 1 client. */
@@ -238,7 +245,7 @@ export function buildGameClientConfigs(
   locale: PromptLocale,
   fallbackOrigin?: string,
 ): GameClientConfigSnippet {
-  const { origin, mcpUrl, installGuideUrl } = resolveGameMcpEndpoints(info, fallbackOrigin);
+  const { mcpUrl, installGuideUrl } = resolveGameMcpEndpoints(info, fallbackOrigin);
   const quotedUrl = `'${mcpUrl.replaceAll("'", "'\"'\"'")}'`;
 
   const codexCli = [
@@ -346,7 +353,6 @@ export function buildGameClientConfigs(
     codexCli,
     claudeCli,
     dshYaml,
-    cursorInstallDeeplink: buildCursorMcpInstallDeeplink(info, origin || undefined),
     cursorJson,
     workbuddyPath: "~/.workbuddy-ai/mcp.json",
     workbuddyOauthJson,
@@ -354,6 +360,5 @@ export function buildGameClientConfigs(
     doubaoJson,
     claudeDesktopGuide,
     genericJson,
-    vsCodeInstallDeeplink: buildVsCodeMcpInstallDeeplink(mcpUrl),
   };
 }

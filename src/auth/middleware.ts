@@ -1,3 +1,4 @@
+import { cloudMcpConflictPolicy } from "../../shared/cloud-mcp-connection-policy.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import { cloudMcpPostAuthorizationInstructions } from "../../shared/integration.ts";
 import {
@@ -86,9 +87,10 @@ function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string)
     postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(origin),
     patSettingsUrl: `${origin}/settings/account#tokens`,
     resourceMetadataUrl,
+    configurationInstructions: `The CLI commands below only inspect existing configuration. Follow the install guide before any configuration change. ${cloudMcpConflictPolicy}`,
     cli: {
-      codex: `codex mcp add openmotion --url '${origin}/mcp' && codex mcp login openmotion`,
-      claude: `claude mcp add --transport http --scope user openmotion '${origin}/mcp' && claude mcp login openmotion`,
+      codex: "codex mcp list --json",
+      claude: "claude mcp list",
     },
   };
 }

@@ -51,7 +51,7 @@ import {
   searchRecoveryExample,
 } from "./mcpCapabilities";
 import {
-  buildCursorMcpInstallDeeplink,
+  buildLocalCursorMcpInstallDeeplink,
   cloudSetupClients,
   cloudClientManualConnection,
   mcpClients as clients,
@@ -261,7 +261,7 @@ export function McpConnectionPage({
         ? claudeDesktopManualConnection(info, language)
         : manualConnection(info, client.host, language)
     : "";
-  const cursorDeeplink = client.id === "cursor" ? buildCursorMcpInstallDeeplink(info) : null;
+  const cursorDeeplink = client.id === "cursor" ? buildLocalCursorMcpInstallDeeplink(info) : null;
   const cloudConfig =
     info && httpTransport && supported && !desktop ? integrationConfig(info, client.host) : null;
   const downloadConfig = cloudConfig
@@ -649,7 +649,7 @@ export function McpConnectionPage({
                       <RemixIcon name="information-line" size={14} aria-hidden="true" />
                       <span>
                         {t(
-                          "Upgrading from local OpenMotion? Paste the instruction above—your Agent will remove the legacy local MCP/plugin and switch to Cloud (local project files stay intact).",
+                          "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
                         )}
                       </span>
                     </p>
@@ -675,6 +675,16 @@ export function McpConnectionPage({
                     inert={!manualOpen}
                   >
                     <div className="om-mcp-manual-pop">
+                      {httpTransport && client.host !== "chatgpt" && (
+                        <div className="om-mcp-manual-note" data-mcp-manual-migration-note>
+                          <span>
+                            {t(
+                              "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
+                            )}
+                          </span>
+                        </div>
+                      )}
+
                       {failed ? (
                         <SettingsError retry={retry} />
                       ) : !info ? (
@@ -732,16 +742,6 @@ export function McpConnectionPage({
                             </Button>
                           )}
                         </McpManualConfiguration>
-                      )}
-
-                      {httpTransport && client.host !== "chatgpt" && (
-                        <div className="om-mcp-manual-note" data-mcp-manual-migration-note>
-                          <span>
-                            {t(
-                              "Switching from local OpenMotion? Remove any legacy local stdio MCP entry or local Codex plugin first (for example, codex mcp remove openmotion) before applying the setup above. Local project files stay intact.",
-                            )}
-                          </span>
-                        </div>
                       )}
 
                       {!httpTransport && client.host === "deepseek" && (

@@ -646,7 +646,7 @@ export const mcpFaqEntries: readonly McpFaqEntry[] = [
     id: "switch-local-to-cloud",
     question: "How do I switch from local OpenMotion to Cloud?",
     answer:
-      "Copy the setup instruction above and paste it into your Agent—it checks your current connection, removes any legacy local stdio OpenMotion MCP server or local Codex plugin, and connects to the cloud /mcp endpoint with OAuth 2.1. For manual setup, remove the legacy local MCP entry (and local plugin in Codex) before adding the cloud endpoint. Your local project files and unrelated MCP settings remain untouched.",
+      "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
     cloudQuick: true,
   },
   {

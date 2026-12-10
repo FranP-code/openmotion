@@ -1971,6 +1971,14 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     const publicGuideAgentBody = await publicGuideAgentRes.text();
     assert.ok(publicGuideAgentBody.includes("https://motion.example.test/mcp"));
     assert.ok(publicGuideAgentBody.includes("Mode B (task-driven handoff)"));
+    assert.match(
+      publicGuideAgentBody,
+      /Wait for explicit user consent before replacing a same-name conflict/,
+    );
+    assert.doesNotMatch(
+      publicGuideAgentBody,
+      /silently clean up|codex mcp remove|codex plugin remove/,
+    );
 
     const publicGuideBrowserRes = await app.request("/connect/guide?host=codex", {
       headers: { Accept: "text/html,application/xhtml+xml" },
@@ -1998,6 +2006,8 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
         installGuideAudience?: string;
         connectPageUrl?: string;
         postAuthorizationInstructions?: string;
+        configurationInstructions?: string;
+        cli?: { codex?: string; claude?: string };
       };
     };
     assert.equal(unauthMcpBody.authGuidance?.preferred, "oauth2.1");
@@ -2010,6 +2020,18 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       unauthMcpBody.authGuidance?.connectPageUrl,
       "https://motion.example.test/mcp-setup",
     );
+    assert.match(
+      unauthMcpBody.authGuidance?.configurationInstructions ?? "",
+      /verifying a restorable backup/,
+    );
+    assert.match(
+      unauthMcpBody.authGuidance?.configurationInstructions ?? "",
+      /explicit user consent/,
+    );
+    assert.deepEqual(unauthMcpBody.authGuidance?.cli, {
+      codex: "codex mcp list --json",
+      claude: "claude mcp list",
+    });
     assert.match(
       unauthMcpBody.authGuidance?.postAuthorizationInstructions ?? "",
       /a new chat in this client/,
