@@ -97,7 +97,7 @@ studio_save_result: {
 ```
 
 Keep the registry's existing `as const satisfies` declaration. Register the actual
-producer (`studio`, `mcp` or `worker`) on the event; only include `studio` for an
+producer (`studio`, `mcp`, `api` or `worker`) on the event; only include `studio` for an
 event that browsers may submit. The registry supplies both TypeScript types and
 runtime validation; unknown properties are rejected, not silently removed. A new
 Studio event automatically enters `studioEvents` without another list edit.

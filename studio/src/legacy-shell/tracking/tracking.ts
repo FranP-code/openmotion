@@ -45,6 +45,17 @@ export function isBrowserTrackingSuppressed(): boolean {
   return isDoNotTrackEnabled() || configuration === "disabled";
 }
 
+// Automatic sign-in runs before tracking may have initialized. Only create a
+// device ID once tracking is confirmed enabled; hosted HTML can confirm it
+// synchronously without delaying the sign-in or requesting config.
+export function canAttachAutomaticSignInDeviceId(): boolean {
+  if (isBrowserTrackingSuppressed()) return false;
+  return (
+    configuration === "ready" ||
+    (configuration === "uninitialized" && readTrackingRuntimeConfigFromDocument()?.enabled === true)
+  );
+}
+
 function createNoopBrowserTracker(): ReturnType<typeof createBrowserTracking<typeof studioEvents>> {
   let isEnabled = false;
   return {

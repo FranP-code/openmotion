@@ -7,6 +7,8 @@ import {
 } from "../../../../shared/od-silent-signin";
 import { isDesktopApp } from "../runtime/platformHost";
 import { isCloudWebMode } from "../../motion/runtime/entitlementModalBus";
+import { canAttachAutomaticSignInDeviceId } from "../tracking/tracking";
+import { getBrowserTrackingDeviceId } from "../tracking/trackingDeviceId";
 
 /**
  * Background OpenDesign session sync for hosted Studio.
@@ -79,6 +81,9 @@ export function silentSignInFrameUrl(): string {
     prompt: "none",
     hook_id: "silent_sync",
   });
+  if (typeof window !== "undefined" && canAttachAutomaticSignInDeviceId()) {
+    params.set("device_id", getBrowserTrackingDeviceId());
+  }
   return `/auth/login?${params.toString()}`;
 }
 

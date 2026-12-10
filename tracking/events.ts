@@ -584,13 +584,14 @@ export const omEvents = {
   // sign-in continues with a new attempt. Times are milliseconds since the click. Stage values come from the connector
   // protocol; only confirmed account IDs are allowed, never links, authorization codes or credentials.
   account_sign_in_result: {
-    producers: ["mcp"],
+    producers: ["mcp", "api"],
     fields: {
       diagnostics_version: "integer",
       web_failed_stage: webLoginStages,
       attempt_id: "uuid",
       outcome: ["success", "failure", "cancelled", "replaced"],
       is_new_user: "boolean",
+      cancel_source: ["app", "browser", "shutdown", "silent_sync"],
       source_product: ["openmotion"],
       source_detail: ["openmotion_editor_login", ...entitlementHookIds],
       entry_id: "uuid",
