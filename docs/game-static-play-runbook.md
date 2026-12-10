@@ -93,6 +93,8 @@ During unpack, `scripts/deploy-static-game-play.ts` automatically:
 - Runs `prepareStaticPlayHtml` (idempotent mobile `<meta name="viewport">`, non-intrusive mobile touch guard, and Cocos Creator `system.bundle.js` chunk-order guard).
 - Runs `auditStaticGameFiles` on every unpacked game before writing `games/<id>/...`, `manifest.json`, and `_headers`.
 
+For OPEND-6119, the pinned legacy Cocos `catch-goose-3d` archive has a static-only startup transform: restore its split internal JSON byte-for-byte at the original JSON URL (so the CDN can compress it), retain the split objects for cached older entry pages, and preload the measured startup dependencies. The transform is gated by both game ID and ZIP SHA-256; replacement versions and other games are untouched. The downloadable ZIP stays immutable. The new JSON object is uploaded before the changed entry page by the existing asset-first sync, so no metadata-only force upload is needed.
+
 **Plan-only dry-run (zero downloads, zero writes):**
 
 ```bash

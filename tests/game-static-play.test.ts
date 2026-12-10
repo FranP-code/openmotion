@@ -28,6 +28,7 @@ import {
   deployStaticGamePlay,
   withUploadRetries,
 } from "../scripts/deploy-static-game-play.ts";
+import { prepareGooseStaticPlay } from "../scripts/prepare-goose-static-play.ts";
 import { verifyStaticGameTemplates } from "../scripts/verify-static-game-templates.ts";
 
 const tempDirs: string[] = [];
@@ -49,6 +50,116 @@ function makeLfsPointer(realBytes: Buffer): Buffer {
     "utf8",
   );
 }
+
+describe("legacy catch-goose-3d static staging", () => {
+  const id = "catch-goose-3d";
+  const sha = "70f18b9bd3a1809ce5fc9f50b7cace5b17fdb13a2fbc76f5b91a775c36fa634f";
+  const jsonPath = "assets/internal/import/0f/0f5ad00a5.json";
+  const map =
+    'var MAP={"assets/internal/import/0f/0f5ad00a5.json":["0f5ad00a5.json.part0","0f5ad00a5.json.part1"]};';
+
+  function fixture(): Map<string, Buffer> {
+    const paths = [
+      "index.js",
+      "application.js",
+      "cocos-js/cc.js",
+      "src/import-map.json",
+      "src/settings.json",
+      ...[0, 1, 2, 3].map((i) => `cocos-js/_virtual_cc-208ddbac.part${i}.js`),
+      "cocos-js/assets/meshopt_decoder.wasm-12c0a404.wasm",
+      "cocos-js/assets/spine-59f406dc.wasm",
+      "cocos-js/assets/bullet.release.wasm-10f8cbd4.wasm",
+      ...["internal", "main", "item0", "prefabs", "spine", "sounds", "item1"].flatMap((name) => [
+        `assets/${name}/config.json`,
+        `assets/${name}/index.js`,
+      ]),
+      "assets/main/import/15/1523702b-f45a-4b86-a2ce-fe6a9634afdf.json",
+      "assets/prefabs/import/e5/e54f9ea5-e13e-456a-bc6a-77122f1dd3eb.json",
+      "assets/prefabs/import/0d/0d5e9fbb0.json",
+      "assets/prefabs/import/0a/0ad64508d.json",
+      "assets/prefabs/import/33/33165d2d-c612-40a4-8a3f-68c37683717f.json",
+      "assets/prefabs/import/0f/0ff8cea1d.json",
+      "assets/prefabs/import/bf/bf8fd9e4-a29f-4ae7-a205-6453798d5417.json",
+      "assets/prefabs/import/0f/0f8576c0f.json",
+      "assets/prefabs/import/45/45b55dcc-9d9b-4d16-a628-03241e7e4475.json",
+      "assets/main/import/ee/eeec5720-7028-48a1-9aec-e9bb18f4abbc.json",
+      "assets/prefabs/native/33/33165d2d-c612-40a4-8a3f-68c37683717f.png",
+      "assets/prefabs/native/bf/bf8fd9e4-a29f-4ae7-a205-6453798d5417.png",
+      "assets/prefabs/native/45/45b55dcc-9d9b-4d16-a628-03241e7e4475.png",
+      "assets/prefabs/native/68/68cff636-3303-4b8e-a7af-1fd1bdcfeeb9.png",
+      "src/system.bundle.js",
+    ];
+    return new Map([
+      ...paths.map((name) => [name, Buffer.from(name)] as const),
+      [
+        "index.html",
+        Buffer.from(
+          `<html><head><script>${map}</script></head><body><script src="src/system.bundle.js"></script></body></html>`,
+        ),
+      ],
+      ["game.json", Buffer.from(JSON.stringify({ id }))],
+      [`${jsonPath}.part0`, Buffer.from('{"value":')],
+      [`${jsonPath}.part1`, Buffer.from('"original"}')],
+    ]);
+  }
+
+  test("restores the exact JSON, preserves the original parts and preloads only existing resources", () => {
+    const files = fixture();
+    const original = new Map(files);
+    prepareGooseStaticPlay(id, sha, files);
+    assert.deepEqual(files.get(jsonPath), Buffer.from('{"value":"original"}'));
+    assert.equal(contentTypeForStaticGamePath(jsonPath), "application/json; charset=utf-8");
+    assert.equal(files.size, original.size + 1);
+    for (const [path, bytes] of original) {
+      if (path !== "index.html") assert.deepEqual(files.get(path), bytes, path);
+    }
+    const html = files.get("index.html")!.toString();
+    assert.match(html, /var MAP=\{\};/);
+    assert.ok(!html.includes(map));
+    const links = [...html.matchAll(/<link rel="preload" (.*?) href="([^"]+)">/g)];
+    assert.equal(new Set(links.map((match) => match[2])).size, links.length);
+    assert.ok(
+      links.some(
+        (match) => match[1] === 'as="fetch" crossorigin="anonymous"' && match[2] === jsonPath,
+      ),
+    );
+    assert.ok(links.some((match) => match[1] === 'as="script"' && match[2] === "cocos-js/cc.js"));
+    for (const [, , href] of links) assert.ok(files.has(href), href);
+    files.set("index.html", prepareStaticPlayHtml(html, id).html);
+    assert.equal(auditStaticGameFiles(id, files).ok, true);
+    // Staging starts from the untouched archive on each run.
+    const second = fixture();
+    prepareGooseStaticPlay(id, sha, second);
+    second.set("index.html", prepareStaticPlayHtml(second.get("index.html")!, id).html);
+    assert.deepEqual(second, files);
+  });
+
+  test("leaves other templates and replacement goose archives untouched", () => {
+    for (const [template, pin] of [
+      ["other-game", sha],
+      [id, "a".repeat(64)],
+    ]) {
+      const files = fixture();
+      prepareGooseStaticPlay(template, pin, files);
+      assert.deepEqual(files, fixture());
+    }
+  });
+
+  test("rejects missing parts or a changed split map instead of deploying a broken page", () => {
+    const files = fixture();
+    files.delete(`${jsonPath}.part1`);
+    assert.throws(
+      () => prepareGooseStaticPlay(id, sha, files),
+      /Missing legacy goose internal JSON part/,
+    );
+    const changed = fixture();
+    changed.set("index.html", Buffer.from("<html><head></head></html>"));
+    assert.throws(
+      () => prepareGooseStaticPlay(id, sha, changed),
+      /Unexpected legacy goose JSON split map/,
+    );
+  });
+});
 
 describe("shared/game-static-play contract & helpers", () => {
   test("uses native XHR for the embedded data in Stickman Race only", () => {
