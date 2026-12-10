@@ -21,6 +21,7 @@ import {
   getAuthContext,
   oidcEndSessionOnLogoutCacheKey,
   oidcIdTokenCacheKey,
+  oidcConfigFromAppConfig,
   registerOAuthClient,
   requireScope,
   revokeOAuthToken,
@@ -87,6 +88,62 @@ function extractCookieValue(setCookieHeaders: string[], name: string): string | 
 // Test Suites
 // ---------------------------------------------------------------------------
 
+describe("Auth response cache policy", () => {
+  it("covers missing OIDC configuration, anonymous sessions, disabled One Tap and dev redirects", async () => {
+    const config = makeConfig();
+    const store = new InMemoryAuthStore();
+    const app = new Hono<AuthEnv>();
+    app.route("/", createAuthRoutes({ config, store }));
+    for (const [method, path, status] of [
+      ["GET", "/auth/me", 401],
+      ["HEAD", "/auth/me", 401],
+      ["GET", "/auth/not-found", 404],
+      ["OPTIONS", "/auth/login", 404],
+      ["GET", "/auth/login", 503],
+      ["GET", "/auth/login?prompt=none", 503],
+      ["GET", "/auth/callback", 503],
+      ["POST", "/auth/one-tap/challenge", 404],
+      ["POST", "/auth/one-tap", 404],
+      ["POST", "/auth/logout", 200],
+      ["GET", "/auth/silent-complete", 200],
+      ["GET", "/auth/upgrade-handoff", 302],
+    ] as const) {
+      const response = await app.request(path, { method });
+      assert.equal(response.status, status, path);
+      assert.equal(response.headers.get("cache-control"), "no-store", path);
+    }
+
+    const devApp = createAuthRoutes({ config: makeConfig({ AUTH_MODE: "dev" }), store });
+    for (const path of ["/auth/login", "/auth/callback"]) {
+      const response = await devApp.request(path);
+      assert.equal(response.status, 302, path);
+      assert.equal(response.headers.get("cache-control"), "no-store", path);
+    }
+  });
+
+  it("marks unexpected errors after the API error handler has produced its response", async (t) => {
+    const config = makeConfig();
+    const cache = new InMemoryAuthCache();
+    const store = new InMemoryAuthStore();
+    const oidc = new OidcService(oidcConfigFromAppConfig(config), cache);
+    const unavailable = async () => {
+      throw new Error("fixture unavailable");
+    };
+    t.mock.method(oidc, "startLogin", unavailable);
+    t.mock.method(oidc, "completeCallback", unavailable);
+
+    const app = new Hono<AuthEnv>();
+    app.onError((_error, c) => c.json({ code: "INTERNAL_ERROR" }, 500));
+    app.route("/", createAuthRoutes({ config, store, cache, oidc }));
+    for (const path of ["/auth/login", "/auth/callback"]) {
+      const response = await app.request(path);
+      assert.equal(response.status, 500, path);
+      assert.equal(response.headers.get("cache-control"), "no-store", path);
+      assert.deepEqual(await response.json(), { code: "INTERNAL_ERROR" });
+    }
+  });
+});
+
 describe("AUTH_MODE=dev Auto-Provisioning & /mcp Bearer Isolation", () => {
   it("auto-provisions deterministic dev tenant for browser API and enforces DEV_PAT / no-cookie rules on /mcp", async () => {
     const config = makeConfig({
@@ -107,6 +164,7 @@ describe("AUTH_MODE=dev Auto-Provisioning & /mcp Bearer Isolation", () => {
     // Browser API auto-provisions deterministic DEV_WORKSPACE_ID + DEV_USER_ID
     const meRes = await app.request("/auth/me");
     assert.equal(meRes.status, 200);
+    assert.equal(meRes.headers.get("cache-control"), "no-store");
     const me = (await meRes.json()) as {
       authMode: string;
       authMethod: string;
@@ -204,6 +262,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
     // Step 1: Start login -> redirects to IdP with S256 PKCE + state + nonce + HttpOnly tx cookie
     const loginRes = await app.request("/auth/login?returnTo=/projects");
     assert.equal(loginRes.status, 302);
+    assert.equal(loginRes.headers.get("cache-control"), "no-store");
     const location = new URL(loginRes.headers.get("location")!);
     assert.equal(location.origin, "https://idp.example.test");
     assert.equal(location.searchParams.get("code_challenge_method"), "S256");
@@ -221,6 +280,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     );
     assert.equal(cbRes.status, 302);
+    assert.equal(cbRes.headers.get("cache-control"), "no-store");
     assert.equal(cbRes.headers.get("location"), "/projects");
     assert.ok(capturedCodeVerifier.length >= 43);
 
@@ -238,6 +298,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
     });
     assert.equal(meRes.status, 200);
+    assert.equal(meRes.headers.get("cache-control"), "no-store");
     const me = (await meRes.json()) as {
       user: { email: string; displayName: string };
       authMethod: string;
@@ -320,6 +381,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     });
     assert.equal(badOriginLogout.status, 403);
+    assert.equal(badOriginLogout.headers.get("cache-control"), "no-store");
 
     const nullOriginPat = await app.request("/motion-api/tokens", {
       method: "POST",
@@ -341,6 +403,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     });
     assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.headers.get("cache-control"), "no-store");
     const logoutBody = (await logoutRes.json()) as { ok: boolean; endSessionUrl?: string };
     assert.equal(logoutBody.ok, true);
     assert.equal(logoutBody.endSessionUrl, undefined);
@@ -349,6 +412,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
     });
     assert.equal(afterLogoutMe.status, 401);
+    assert.equal(afterLogoutMe.headers.get("cache-control"), "no-store");
   });
 
   it("keeps the OpenDesign session on a hosted Studio logout, and ends it server-side only for desktop-client sessions (OPEND-6189 / OPEND-5726)", async () => {
@@ -428,6 +492,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(txCookie)}` } },
       );
       assert.equal(cbRes.status, 302);
+      assert.equal(cbRes.headers.get("cache-control"), "no-store");
       return extractCookieValue(cbRes.headers.getSetCookie(), SESSION_COOKIE_NAME)!;
     }
 
@@ -442,6 +507,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     });
     assert.equal(logout0.status, 200);
+    assert.equal(logout0.headers.get("cache-control"), "no-store");
     assert.deepEqual(await logout0.json(), { ok: true });
     assert.equal(endSessionRequests.length, 0);
     assert.equal(await cache.get(oidcIdTokenCacheKey(session0)), null);
@@ -449,6 +515,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${session0}` },
     });
     assert.equal(afterLogout0.status, 401);
+    assert.equal(afterLogout0.headers.get("cache-control"), "no-store");
 
     // 2. A desktop-client session (marked by the desktop handoff exchange) still ends the upstream session
     //    server-side with id_token_hint and never exposes an endSessionUrl to the client (OPEND-5726).
@@ -463,6 +530,7 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     });
     assert.equal(logout1.status, 200);
+    assert.equal(logout1.headers.get("cache-control"), "no-store");
     const body1 = (await logout1.json()) as { ok: boolean; endSessionUrl?: string };
     assert.equal(body1.ok, true);
     assert.equal(body1.endSessionUrl, undefined);
@@ -483,12 +551,14 @@ describe("AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       },
     });
     assert.equal(logout2.status, 200);
+    assert.equal(logout2.headers.get("cache-control"), "no-store");
     assert.deepEqual(await logout2.json(), { ok: true });
     assert.equal(endSessionRequests.length, 2);
     const afterLogout2 = await app.request("/auth/me", {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${session2}` },
     });
     assert.equal(afterLogout2.status, 401);
+    assert.equal(afterLogout2.headers.get("cache-control"), "no-store");
   });
 });
 
@@ -587,6 +657,7 @@ describe("OAuth 2.1 Proxy & Delegated Modes (RFC 9728, RFC 8414, DCR, PKCE S256,
     // RFC 9728 Protected Resource Metadata
     const prmRes = await app.request("/.well-known/oauth-protected-resource/mcp");
     assert.equal(prmRes.status, 200);
+    assert.equal(prmRes.headers.get("cache-control"), "public, max-age=300");
     const prm = (await prmRes.json()) as { resource: string; authorization_servers: string[] };
     assert.equal(prm.resource, "https://motion.example.test/mcp");
     assert.deepEqual(prm.authorization_servers, ["https://motion.example.test"]);
@@ -594,6 +665,7 @@ describe("OAuth 2.1 Proxy & Delegated Modes (RFC 9728, RFC 8414, DCR, PKCE S256,
     // RFC 8414 Authorization Server Metadata
     const asmRes = await app.request("/.well-known/oauth-authorization-server");
     assert.equal(asmRes.status, 200);
+    assert.equal(asmRes.headers.get("cache-control"), "public, max-age=300");
     const asm = (await asmRes.json()) as {
       code_challenge_methods_supported: string[];
       registration_endpoint: string;
@@ -903,6 +975,7 @@ describe("OAuth 2.1 Proxy & Delegated Modes (RFC 9728, RFC 8414, DCR, PKCE S256,
 
     const prmRes = await app.request("/.well-known/oauth-protected-resource/mcp");
     assert.equal(prmRes.status, 200);
+    assert.equal(prmRes.headers.get("cache-control"), "public, max-age=300");
     const prm = (await prmRes.json()) as { authorization_servers: string[] };
     assert.deepEqual(prm.authorization_servers, ["https://auth.open-design.ai"]);
 
@@ -1004,6 +1077,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
 
     const loginRes = await app.request("/auth/login?returnTo=/create");
     assert.equal(loginRes.status, 302);
+    assert.equal(loginRes.headers.get("cache-control"), "no-store");
     assert.equal(discoveredUrl, `${VELA_ISSUER}/.well-known/openid-configuration`);
     const authorizeUrl = new URL(loginRes.headers.get("location")!);
     assert.equal(authorizeUrl.origin + authorizeUrl.pathname, `${VELA_ISSUER}/oauth2/authorize`);
@@ -1016,6 +1090,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(txCookie)}` } },
     );
     assert.equal(cbRes.status, 302);
+    assert.equal(cbRes.headers.get("cache-control"), "no-store");
     assert.equal(cbRes.headers.get("location"), "/create");
     assert.equal(capturedTokenParams!.get("client_id"), VELA_CLIENT_ID);
     assert.equal(capturedTokenParams!.get("client_secret"), VELA_CLIENT_SECRET);
@@ -1030,6 +1105,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
     });
     assert.equal(meRes.status, 200);
+    assert.equal(meRes.headers.get("cache-control"), "no-store");
     const me = (await meRes.json()) as {
       authenticated: boolean;
       user: { email: string; displayName: string };
@@ -1110,6 +1186,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/login?returnTo=${encodeURIComponent(returnTo)}&prompt=none&device_id=${deviceId}`,
       );
       assert.equal(res.status, 302);
+      assert.equal(res.headers.get("cache-control"), "no-store");
       const authorizeUrl = new URL(res.headers.get("location")!);
       assert.equal(authorizeUrl.searchParams.get("prompt"), "none");
       const state = authorizeUrl.searchParams.get("state")!;
@@ -1136,6 +1213,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/login?returnTo=${encodeURIComponent(returnTo)}&hook_id=header_signin`,
       );
       assert.equal(res.status, 302);
+      assert.equal(res.headers.get("cache-control"), "no-store");
       const authorizeUrl = new URL(res.headers.get("location")!);
       assert.equal(authorizeUrl.searchParams.get("prompt"), null);
       const setCookies = res.headers.getSetCookie();
@@ -1167,6 +1245,8 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       const switching = await app.request(
         "/auth/login?returnTo=%2Fcreate&switch=1&prompt=none&hook_id=silent_sync",
       );
+      assert.equal(switching.status, 302);
+      assert.equal(switching.headers.get("cache-control"), "no-store");
       const switchingUrl = new URL(switching.headers.get("location")!);
       assert.equal(switchingUrl.searchParams.get("prompt"), "login");
       assert.ok(!switchingUrl.searchParams.get("state")!.startsWith("s."));
@@ -1187,6 +1267,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: attempt.cookie } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/create/image?tab=draft");
       const setCookies = cb.headers.getSetCookie();
       assert.ok(extractCookieValue(setCookies, SESSION_COOKIE_NAME));
@@ -1202,6 +1283,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: attempt.cookie } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=login_required");
       const setCookies = cb.headers.getSetCookie();
       assert.ok(
@@ -1230,6 +1312,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: includeCookie ? { Cookie: attempt.cookie } : {} },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=miss");
     }
 
@@ -1242,6 +1325,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: attempt.cookie } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/explore?od_sso=miss");
       assert.equal(touchesInteractiveCookies(cb.headers.getSetCookie()), false);
       assert.deepEqual(signIns.at(-1), {
@@ -1264,6 +1348,8 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?error=login_required&state=${encodeURIComponent(tabB.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
         { headers: { Cookie: browserCookies } },
       );
+      assert.equal(miss.status, 302);
+      assert.equal(miss.headers.get("cache-control"), "no-store");
       assert.equal(miss.headers.get("location"), "/auth/silent-complete?od_sso=login_required");
       assert.equal(touchesInteractiveCookies(miss.headers.getSetCookie()), false);
 
@@ -1273,6 +1359,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: tabA.cookie } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/assets");
       assert.ok(extractCookieValue(cb.headers.getSetCookie(), SESSION_COOKIE_NAME));
       assert.deepEqual(signIns, [
@@ -1296,6 +1383,8 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?code=interactive-code-2&state=${encodeURIComponent(tabA.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
         { headers: { Cookie: `${tabA.cookie}; ${silentAttempt.cookie}` } },
       );
+      assert.equal(interactiveCb.status, 302);
+      assert.equal(interactiveCb.headers.get("cache-control"), "no-store");
       assert.equal(interactiveCb.headers.get("location"), "/library");
       assert.equal(interactiveCb.headers.getSetCookie().some(isSilentCookie), false);
 
@@ -1304,6 +1393,8 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?code=silent-code-3&state=${encodeURIComponent(silentAttempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
         { headers: { Cookie: silentAttempt.cookie } },
       );
+      assert.equal(silentCb.status, 302);
+      assert.equal(silentCb.headers.get("cache-control"), "no-store");
       assert.equal(silentCb.headers.get("location"), "/auth/silent-complete");
       assert.ok(extractCookieValue(silentCb.headers.getSetCookie(), SESSION_COOKIE_NAME));
     }
@@ -1317,6 +1408,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `${tabA.cookie}; ${silentAttempt.cookie}` } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/assets?auth_cancelled=1");
       assert.equal(cb.headers.getSetCookie().some(isSilentCookie), false);
     }
@@ -1331,6 +1423,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: tabA.cookie } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/auth/silent-complete?od_sso=miss");
       assert.equal(touchesInteractiveCookies(cb.headers.getSetCookie()), false);
       assert.equal(
@@ -1351,6 +1444,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `${attempt.cookieName}=${forged}` } },
       );
       assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get("cache-control"), "no-store");
       assert.equal(cb.headers.get("location"), "/?od_sso=miss");
     }
   });
@@ -1403,6 +1497,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(txCookie)}` } },
       );
       assert.equal(cbRes.status, 401);
+      assert.equal(cbRes.headers.get("cache-control"), "no-store");
     }
 
     // 2. Asymmetric RS256+JWKS IdP receiving HS256 token signed with clientSecret -> 401 (anti alg-confusion)
@@ -1457,6 +1552,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(txCookie)}` } },
       );
       assert.equal(cbRes.status, 401);
+      assert.equal(cbRes.headers.get("cache-control"), "no-store");
     }
 
     // 3. RFC 9207 iss mismatch AND OAuth error param (consumes tx state on error)
@@ -1498,6 +1594,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx1)}` } },
       );
       assert.equal(mismatchIss.status, 401);
+      assert.equal(mismatchIss.headers.get("cache-control"), "no-store");
       assert.equal(tokenCalls, 0);
 
       const login2 = await app.request(
@@ -1518,6 +1615,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       // redirects back to the originating page instead of exposing raw 401 JSON,
       // clears om_oidc_tx and om_auth_attr, never sets a session cookie, and consumes the single-use transaction.
       assert.equal(errorCb.status, 302);
+      assert.equal(errorCb.headers.get("cache-control"), "no-store");
       assert.equal(errorCb.headers.get("location"), "/create/image?tab=draft&auth_cancelled=1");
       const cancelSetCookies = errorCb.headers.getSetCookie();
       assert.ok(cancelSetCookies.some((c) => c.startsWith("om_oidc_tx=;")));
@@ -1531,12 +1629,14 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx2)}` } },
       );
       assert.equal(replayAfterError.status, 401);
+      assert.equal(replayAfterError.headers.get("cache-control"), "no-store");
       // Reloading or revisiting a consumed cancellation callback falls back safely to /?auth_cancelled=1
       const replayCancelAfterError = await app.request(
         `/auth/callback?error=login_required&state=${encodeURIComponent(state2)}`,
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx2)}` } },
       );
       assert.equal(replayCancelAfterError.status, 302);
+      assert.equal(replayCancelAfterError.headers.get("cache-control"), "no-store");
       assert.equal(replayCancelAfterError.headers.get("location"), "/?auth_cancelled=1");
       assert.equal(replayCancelAfterError.headers.getSetCookie().length, 0);
       // Fatal non-cancel OIDC errors and mismatched issuer on cancel still return 401.
@@ -1548,6 +1648,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx3)}` } },
       );
       assert.equal(serverErrCb.status, 401);
+      assert.equal(serverErrCb.headers.get("cache-control"), "no-store");
       const login3b = await app.request("/auth/login?returnTo=%2Fexplore");
       const state3b = new URL(login3b.headers.get("location")!).searchParams.get("state")!;
       const tx3b = extractCookieValue(login3b.headers.getSetCookie(), "om_oidc_tx")!;
@@ -1556,6 +1657,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx3b)}` } },
       );
       assert.equal(mismatchIssCancel.status, 401);
+      assert.equal(mismatchIssCancel.headers.get("cache-control"), "no-store");
       // Known cancellation error with missing or cross-tab-overwritten tx cookie falls back safely
       // to /?auth_cancelled=1 without honoring unverified returnTo, setting a session, or clearing another tab's cookie.
       const login4 = await app.request("/auth/login?returnTo=%2Fexplore");
@@ -1564,6 +1666,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?error=login_required&state=${encodeURIComponent(state4)}`,
       );
       assert.equal(missingTxCb.status, 302);
+      assert.equal(missingTxCb.headers.get("cache-control"), "no-store");
       assert.equal(missingTxCb.headers.get("location"), "/?auth_cancelled=1");
       assert.equal(missingTxCb.headers.getSetCookie().length, 0);
       // State4 was still consumed so it cannot be replayed with a code
@@ -1571,6 +1674,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         `/auth/callback?code=c5&state=${encodeURIComponent(state4)}`,
       );
       assert.equal(replayState4.status, 401);
+      assert.equal(replayState4.headers.get("cache-control"), "no-store");
       // Cross-tab scenario: Tab 2 starts a newer login overwriting om_oidc_tx; cancelling Tab 1
       // falls back to /?auth_cancelled=1 without clearing Tab 2's om_oidc_tx cookie.
       const tab1Login = await app.request("/auth/login?returnTo=%2Fcreate%2Fimage");
@@ -1582,6 +1686,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tab2Tx)}` } },
       );
       assert.equal(tab1Cancel.status, 302);
+      assert.equal(tab1Cancel.headers.get("cache-control"), "no-store");
       assert.equal(tab1Cancel.headers.get("location"), "/?auth_cancelled=1");
       assert.equal(tab1Cancel.headers.getSetCookie().length, 0);
       assert.equal(tokenCalls, 0);
@@ -1717,6 +1822,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       headers: { Authorization: `Bearer ${hs256Bearer}` },
     });
     assert.equal(meBearerRes.status, 401);
+    assert.equal(meBearerRes.headers.get("cache-control"), "no-store");
 
     // Multi-tenant isolation across two HS256 OIDC users (Alice & Bob)
     async function signInUser(sub: string, email: string, name: string) {
@@ -1732,11 +1838,13 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
         { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(txCookie)}` } },
       );
       assert.equal(cbRes.status, 302);
+      assert.equal(cbRes.headers.get("cache-control"), "no-store");
       const sessionCookie = extractCookieValue(cbRes.headers.getSetCookie(), SESSION_COOKIE_NAME)!;
       const meRes = await app.request("/auth/me", {
         headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
       });
       assert.equal(meRes.status, 200);
+      assert.equal(meRes.headers.get("cache-control"), "no-store");
       const me = (await meRes.json()) as { activeWorkspaceId: string; user: { id: string } };
       return { sessionCookie, workspaceId: me.activeWorkspaceId, userId: me.user.id };
     }
@@ -1754,6 +1862,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     });
     assert.equal(crossTenant.status, 403);
+    assert.equal(crossTenant.headers.get("cache-control"), "no-store");
     assert.equal(((await crossTenant.json()) as { code: string }).code, "WORKSPACE_FORBIDDEN");
   });
 
@@ -1815,6 +1924,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       `/auth/login?returnTo=/studio&device_id=${encodeURIComponent(browserDeviceId)}`,
     );
     assert.equal(loginRes.status, 302);
+    assert.equal(loginRes.headers.get("cache-control"), "no-store");
     const authUrl = new URL(loginRes.headers.get("location")!);
     capturedNonce = authUrl.searchParams.get("nonce")!;
     const loginCookies = loginRes.headers.getSetCookie();
@@ -1834,6 +1944,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     );
     assert.equal(cbRes.status, 302);
+    assert.equal(cbRes.headers.get("cache-control"), "no-store");
     assert.equal(signInCalls.length, 1);
     assert.equal(signInCalls[0]?.outcome, "success");
     assert.equal(signInCalls[0]?.deviceId, browserDeviceId);
@@ -1843,6 +1954,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     // 1b. Direct /auth/login without attribution params or om_auth_attr cookie STILL tracks sign-in and sets isNewUser=false for repeat user
     const directLoginRes = await app.request("/auth/login?returnTo=/studio");
     assert.equal(directLoginRes.status, 302);
+    assert.equal(directLoginRes.headers.get("cache-control"), "no-store");
     const directAuthUrl = new URL(directLoginRes.headers.get("location")!);
     capturedNonce = directAuthUrl.searchParams.get("nonce")!;
     const directCookies = directLoginRes.headers.getSetCookie();
@@ -1857,6 +1969,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     );
     assert.equal(directCbRes.status, 302);
+    assert.equal(directCbRes.headers.get("cache-control"), "no-store");
     assert.equal(signInCalls.length, 2);
     assert.equal(signInCalls[1]?.outcome, "success");
     assert.equal(signInCalls[1]?.isNewUser, false);
@@ -1868,6 +1981,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       `/auth/login?returnTo=/studio&hook_id=bf_banner&entry_id=${entryId}&device_id=${encodeURIComponent(browserDeviceId)}`,
     );
     assert.equal(cancelLoginRes.status, 302);
+    assert.equal(cancelLoginRes.headers.get("cache-control"), "no-store");
     const cancelAuthUrl = new URL(cancelLoginRes.headers.get("location")!);
     const cancelCookies = cancelLoginRes.headers.getSetCookie();
     const cancelTx = extractCookieValue(cancelCookies, "om_oidc_tx")!;
@@ -1881,6 +1995,7 @@ describe("AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     );
     assert.equal(cancelCbRes.status, 302);
+    assert.equal(cancelCbRes.headers.get("cache-control"), "no-store");
     assert.equal(signInCalls.length, 3);
     assert.equal(signInCalls[2]?.outcome, "cancelled");
     assert.equal(signInCalls[2]?.cancelSource, "browser");

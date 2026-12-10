@@ -40,6 +40,14 @@ export type AuthEnv = {
   };
 };
 
+// Apply to the final response, including raw redirects, middleware rejections and Hono's error responses.
+export const authNoStore: MiddlewareHandler<AuthEnv> = async (c, next) => {
+  await next();
+  if (c.res.headers.get("Cache-Control") !== "no-store") {
+    c.header("Cache-Control", "no-store");
+  }
+};
+
 export interface AuthMiddlewareDeps {
   config: AppConfig;
   store: AuthStore;

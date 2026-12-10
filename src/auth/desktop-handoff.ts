@@ -11,7 +11,7 @@ import {
 import { isCloudError } from "../contracts/errors.ts";
 import type { AppConfig } from "../infra/config.ts";
 import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
-import type { AuthEnv, AuthMiddlewareDeps } from "./middleware.ts";
+import { authNoStore, type AuthEnv, type AuthMiddlewareDeps } from "./middleware.ts";
 import {
   DEFAULT_SESSION_TTL_SEC,
   DESKTOP_OIDC_CTX_COOKIE_NAME,
@@ -765,6 +765,7 @@ export function createDesktopHandoffRoutes(
   options: DesktopHandoffOptions = {},
 ): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>();
+  app.use("/auth/desktop/*", authNoStore);
   mountDesktopHandoffRoutes(app, deps, options);
   return app;
 }

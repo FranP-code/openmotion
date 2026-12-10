@@ -30,6 +30,7 @@ import {
   parseDesktopStartReturnTo,
 } from "./desktop-handoff.ts";
 import {
+  authNoStore,
   createAuthMiddleware,
   getAuthContext,
   type AuthEnv,
@@ -569,6 +570,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       new OidcService(oidcConfigFromAppConfig(deps.config, host), oidcCache),
     ]),
   );
+  app.use("/auth/*", authNoStore);
   app.use("/auth/*", async (c, next) => {
     const host = resolveBrowserAuthHost(deps.config, c.req.raw);
     if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);

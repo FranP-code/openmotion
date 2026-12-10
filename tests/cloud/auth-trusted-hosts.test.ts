@@ -16,6 +16,7 @@ import {
   oidcEndSessionOnLogoutCacheKey,
   type AuthEnv,
 } from "../../src/auth/index.ts";
+import { createDesktopHandoffRoutes } from "../../src/auth/desktop-handoff.ts";
 import { parseConfig } from "../../src/infra/config.ts";
 
 const primary = "https://motion.example.test";
@@ -284,9 +285,33 @@ test("uses explicit client and callback per trusted host, while preserving the c
     }
   }
   assert.equal((await post(unknown, "/protected", browser.session)).status, 403);
-  for (const path of ["/auth/login", "/auth/callback", "/auth/me"]) {
-    const response = await app.request(unknown + path);
-    assert.equal(response.status, 403);
+  for (const [method, path] of [
+    ["GET", "/auth/login"],
+    ["GET", "/auth/callback"],
+    ["GET", "/auth/me"],
+    ["GET", "/auth/silent-complete"],
+    ["GET", "/auth/desktop/start"],
+    ["GET", "/auth/upgrade-handoff"],
+    ["POST", "/auth/logout"],
+    ["POST", "/auth/one-tap/challenge"],
+    ["POST", "/auth/one-tap"],
+    ["POST", "/auth/desktop/exchange"],
+  ] as const) {
+    const response = await app.request(unknown + path, { method });
+    assert.equal(response.status, 403, path);
+    assert.equal(response.headers.get("cache-control"), "no-store", path);
     assert.equal(response.headers.has("set-cookie"), false);
+  }
+});
+
+test("standalone desktop handoff rejects untrusted hosts without caching", async () => {
+  const app = createDesktopHandoffRoutes({ config: config(), store: new InMemoryAuthStore() });
+  for (const [method, path] of [
+    ["GET", "/auth/desktop/start"],
+    ["POST", "/auth/desktop/exchange"],
+  ] as const) {
+    const response = await app.request("https://unlisted.example.test" + path, { method });
+    assert.equal(response.status, 403, path);
+    assert.equal(response.headers.get("cache-control"), "no-store", path);
   }
 });

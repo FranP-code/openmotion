@@ -1720,6 +1720,25 @@ describe("Cloud API Entrypoint — Health Probes", () => {
 // ---------------------------------------------------------------------------
 
 describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap", () => {
+  it("prevents caching of structured and unexpected auth errors from the API error handler", async (t) => {
+    const { app, authStore } = createApiFixture({ config: { AUTH_MODE: "dev" } });
+    let failure: Error = new CloudError("SERVICE_UNAVAILABLE", "fixture unavailable");
+    t.mock.method(authStore, "listUserWorkspaces", async () => {
+      throw failure;
+    });
+
+    for (const [error, status, code] of [
+      [failure, 503, "SERVICE_UNAVAILABLE"],
+      [new Error("fixture failure"), 500, "INTERNAL_ERROR"],
+    ] as const) {
+      failure = error;
+      const response = await app.request("/auth/me");
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(((await response.json()) as { code: string }).code, code);
+    }
+  });
+
   it("enforces AUTH_MODE=oidc on protected APIs, rejects browser cookie on /mcp, and accepts PAT Bearer", async () => {
     const fixture = createApiFixture({ config: { AUTH_MODE: "oidc" } });
     const { app, authStore, pgClient } = fixture;
@@ -4651,6 +4670,7 @@ describe("Cloud API Entrypoint — Unified Config & Cookie-less Preview Subdomai
         hostHeader: { Host: "preview.openmotion.test" },
       },
       { method: "GET", path: "/auth/me", hostHeader: { Host: "preview.openmotion.test" } },
+      { method: "POST", path: "/auth/logout", hostHeader: { Host: "preview.openmotion.test" } },
       { method: "POST", path: "/oauth/token", hostHeader: { Host: "preview.openmotion.test" } },
       {
         method: "POST",
@@ -4686,6 +4706,8 @@ describe("Cloud API Entrypoint — Unified Config & Cookie-less Preview Subdomai
         403,
         `expected 403 on preview host for ${entry.method} ${entry.path}`,
       );
+      if (entry.path.startsWith("/auth/"))
+        assert.equal(res.headers.get("cache-control"), "no-store");
       const body = (await res.json()) as { code: string };
       assert.equal(body.code, "PREVIEW_ORIGIN_ISOLATED");
       assert.equal(
