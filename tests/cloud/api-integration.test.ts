@@ -2,6 +2,9 @@ import { assertContractResponse, assertContractRequest } from "./openapi-asserti
 import { applyProjectEdit } from "../../packages/edit-core/commands.ts";
 import { TEXT_PATCH_BASE_HEADER } from "../../shared/text-patch.ts";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -1631,18 +1634,186 @@ it("logs registered project read/write routes without recording request paths or
     ["GET", "files/private-name.html", "files/*"],
     ["POST", "text-edits", "text-edits"],
     ["POST", "text-edits/batch", "text-edits/batch"],
-    ["GET", "preview/private-name.html", null],
+    ["GET", "preview/private-name.html", "preview/*"],
+    ["GET", "preview/comp/private-name.html?pt=synthetic-preview-value", "preview/comp/*"],
+    ["GET", "unregistered-private-path", null],
   ] as const) {
     const res = await app.request(prefix + suffix, { method });
     const record = lines
       .map((line) => JSON.parse(line))
       .filter((log) => log.msg === "HTTP request completed")
       .at(-1);
-    assert.equal(record.path, expected ? "/api/projects/:id/" + expected : "[REDACTED]");
+    const template = expected ? "/api/projects/:id/" + expected : null;
+    assert.equal(record.path, template);
+    assert.equal(record.route_template, template);
+    assert.equal(record.route_id, template ?? "unmatched");
+    assert.equal(record.route_matched, template !== null);
+    assert.equal(record.route_namespace, "motion_api");
+    assert.equal(record.protocol_intent, "api");
+    assert.equal(record.auth_kind, "none");
+    assert.equal(record.auth_state, "unknown");
+    assert.equal(record.schema_version, 1);
+    assert.equal(record.event, "http_request_completed");
+    assert.equal(record.identity_coverage, "not_collected");
+    assert.ok(
+      !("anonymous_hash" in record) && !("session_hash" in record) && !("account_hash" in record),
+    );
     assert.equal(record.status, res.status);
     assert.equal(record.method, method);
     assert.equal(typeof record.durationMs, "number");
-    assert.ok(!JSON.stringify(record).includes("private-name"));
+    assert.ok(
+      !/private-name|synthetic-preview-value|unregistered-private-path|00000000-0000-4000-8000-000000000099/.test(
+        JSON.stringify(record),
+      ),
+    );
+  }
+});
+
+it("logs MCP intent, denied authentication and unmatched paths without raw credentials", async (t) => {
+  const lines: string[] = [];
+  const logger = createLogger({ sink: (_, line) => lines.push(line) });
+  const { app } = createApiFixture({ config: { AUTH_MODE: "oidc" }, deps: { logger } });
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  t.after(() => server.close());
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  for (const [url, method, routeId, namespace, intent] of [
+    ["/mcp?token=fixture-secret", "POST", "/mcp", "mcp", "mcp"],
+    ["/mcp/fixture-secret", "GET", "unmatched", "mcp", "mcp"],
+    ["/motion-api/tokens", "GET", "/motion-api/tokens", "motion_api", "api"],
+    [
+      "/motion-api/tokens/fixture%2Dsecret",
+      "DELETE",
+      "/motion-api/tokens/:id",
+      "motion_api",
+      "api",
+    ],
+  ] as const) {
+    const res = await fetch(origin + url, {
+      method,
+      headers: { Authorization: "Bearer fixture-secret", Cookie: "fixture=fixture-secret" },
+    });
+    await res.text();
+    const completion = lines
+      .map((line) => JSON.parse(line))
+      .filter((log) => log.event === "http_request_completed")
+      .at(-1);
+    assert.equal(completion.status, res.status);
+    assert.equal(completion.route_id, routeId);
+    assert.equal(completion.route_namespace, namespace);
+    assert.equal(completion.protocol_intent, intent);
+    assert.equal(completion.auth_kind, "none");
+    assert.ok(!/fixture|authorization|cookie/i.test(JSON.stringify(completion)));
+  }
+});
+
+it("classifies public route families and excludes routine API health probes", async () => {
+  const lines: string[] = [];
+  const { app } = createApiFixture({
+    deps: { logger: createLogger({ sink: (_, line) => lines.push(line) }) },
+  });
+  for (const [url, namespace] of [
+    ["/assets", "motion_web"],
+    ["/assets/fixture-id", "motion_web"],
+    ["/assets/fixture.js", "assets"],
+    ["/connect/config", "motion_web"],
+    ["/install.md", "motion_web"],
+    ["/favicon.svg", "assets"],
+  ] as const) {
+    await app.request(url);
+    const record = lines
+      .map((line) => JSON.parse(line))
+      .filter((log) => log.event === "http_request_completed")
+      .at(-1);
+    assert.equal(record.route_namespace, namespace);
+    assert.equal(record.protocol_intent, "web");
+  }
+  if (existsSync(path.join(REPO_ROOT, "studio/build/index.html"))) {
+    for (const [url, routeId] of [
+      ["/", "shell.document"],
+      ["/explore", "shell.document"],
+      ["/preview-browser-export.js", "shell.asset"],
+      ["/unregistered-fixture-path", "unmatched"],
+    ] as const) {
+      const response = await app.request(url);
+      const record = lines
+        .map((line) => JSON.parse(line))
+        .filter((log) => log.event === "http_request_completed")
+        .at(-1);
+      assert.equal(record.route_id, routeId);
+      assert.equal(record.route_matched, routeId !== "unmatched");
+      assert.equal(record.status, response.status);
+      assert.ok(!JSON.stringify(record).includes("unregistered-fixture-path"));
+    }
+  }
+  const count = lines.length;
+  await app.request("/api/health/live");
+  assert.equal(lines.length, count);
+});
+
+it("logs verified authentication categories and preserves existing audit fields for session, PAT and OAuth requests", async () => {
+  const lines: string[] = [];
+  const logger = createLogger({ sink: (_, line) => lines.push(line) });
+  const { app, config, authStore } = createApiFixture({
+    config: { AUTH_MODE: "oidc" },
+    deps: { logger },
+  });
+  const userId = config.DEV_USER_ID,
+    workspaceId = config.DEV_WORKSPACE_ID;
+  authStore.seedWorkspace({
+    userId,
+    workspaceId,
+    email: "fixture@example.test",
+    displayName: "Fixture",
+    role: "owner",
+  });
+  const session = await createBrowserSession(authStore, { userId, workspaceId });
+  const pat = await createPat(
+    authStore,
+    {
+      userId,
+      workspaceId,
+      role: "owner",
+      scopes: DEFAULT_PAT_SCOPES,
+      authMode: "oidc",
+      authMethod: "session_cookie",
+    },
+    { name: "Fixture", scopes: [...DEFAULT_PAT_SCOPES] },
+  );
+  const oauth = "om_oat_" + "a".repeat(40);
+  await authStore.createOAuthToken({
+    clientId: "fixture-client",
+    userId,
+    workspaceId,
+    accessTokenHash: createHash("sha256").update(oauth).digest("hex"),
+    refreshTokenHash: null,
+    scope: DEFAULT_PAT_SCOPES.join(" "),
+    resource: config.APP_PUBLIC_ORIGIN + "/mcp",
+    accessExpiresAt: new Date(Date.now() + 3600_000),
+    refreshExpiresAt: null,
+  });
+  for (const [headers, kind] of [
+    [{ Cookie: SESSION_COOKIE_NAME + "=" + session.token }, "session_cookie"],
+    [{ Authorization: "Bearer " + pat.token }, "pat"],
+    [{ Authorization: "Bearer " + oauth }, "oauth"],
+  ] as const) {
+    const res = await app.request("/motion-api/projects", {
+      headers: headers as Record<string, string>,
+    });
+    assert.equal(res.status, 200);
+    const line = lines
+      .filter((line) => JSON.parse(line).event === "http_request_completed")
+      .at(-1)!;
+    const record = JSON.parse(line);
+    assert.equal(record.auth_kind, kind);
+    assert.equal(record.auth_state, "authenticated");
+    assert.equal(record.userId, userId);
+    assert.equal(record.workspaceId, workspaceId);
+    assert.equal(record.authMethod, kind === "oauth" ? "oauth_bearer" : kind);
+    if (kind === "oauth") assert.equal(record.clientId, "fixture-client");
+    for (const value of [session.token, pat.token, oauth]) {
+      assert.ok(!line.includes(value), "Completion must not contain credentials");
+    }
   }
 });
 

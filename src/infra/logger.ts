@@ -9,23 +9,38 @@ const LEVEL_RANK: Readonly<Record<LogLevel, number>> = {
 };
 
 const SENSITIVE_KEY_PATTERN =
-  /(password|secret|token|apikey|api_key|authorization|cookie|set-cookie|access_key|secret_key|private_key|client_secret|pat)/i;
+  /(password|secret|token|apikey|api_key|authorization|cookie|set-cookie|access_key|secret_key|private_key|client_secret)/i;
 
-// Dashboard dimensions are registered route templates. Raw paths may carry
-// filenames or preview credentials and must still be redacted.
-const projectIoTemplates = new Set([
-  "/api/projects/:id/file-source",
-  "/api/projects/:id/files/*",
-  "/api/projects/:id/text-edits",
-  "/api/projects/:id/text-edits/batch",
-]);
+// PAT is a credential name, not a substring of "path", "pattern" or "dispatch".
+function sensitiveKey(key: string): boolean {
+  const normalized = key
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  return (
+    SENSITIVE_KEY_PATTERN.test(normalized) ||
+    /(?:^|[^a-z0-9])pat(?:s|[0-9]+)?(?:$|[^a-z0-9])/i.test(normalized) ||
+    /^(?:raw|dev)?pat(?:value|hash|prefix|id|key)?$/i.test(key)
+  );
+}
+
+// Only registered route templates may opt into path logging. Other path fields
+// can contain project filenames, preview credentials or arbitrary request data.
+export class RouteLogPath {
+  readonly template: string | null;
+  constructor(template: string | null) {
+    this.template = template;
+  }
+}
 
 const URL_CREDENTIALS_PATTERN = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]*:)([^/\s@]+)(@)/gi;
 
 export function redactString(input: string): string {
   return input
     .replace(URL_CREDENTIALS_PATTERN, "$1[REDACTED]$3")
-    .replace(/(?:om_pt_[\w-]+\.[\w-]+|om_pl_[\w-]{43})/g, "[REDACTED]");
+    .replace(
+      /(?:om_pt_[\w-]+(?:\.|%2[eE])[\w-]+|om_pl_[\w-]{43}|om_(?:pat|oat|ort|csec)_[\w-]+)/g,
+      "[REDACTED]",
+    );
 }
 
 export function redactValue(value: unknown, depth = 0): unknown {
@@ -46,9 +61,9 @@ export function redactValue(value: unknown, depth = 0): unknown {
   }
   const output: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (key === "path" && typeof entry === "string" && projectIoTemplates.has(entry)) {
-      output[key] = entry;
-    } else if (SENSITIVE_KEY_PATTERN.test(key)) {
+    if (key === "path" && entry instanceof RouteLogPath) {
+      output[key] = entry.template === null ? null : redactString(entry.template);
+    } else if (/path/i.test(key) || sensitiveKey(key)) {
       output[key] = "[REDACTED]";
     } else {
       output[key] = redactValue(entry, depth + 1);

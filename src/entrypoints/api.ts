@@ -29,7 +29,6 @@ import { serve, type ServerType } from "@hono/node-server";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Redis } from "ioredis";
 import {
@@ -122,6 +121,7 @@ import { jobs } from "../db/schema/jobs.ts";
 import { projects } from "../db/schema/projects.ts";
 import { getConfig, type AppConfig } from "../infra/config.ts";
 import { createLogger, type Logger } from "../infra/logger.ts";
+import { requestLogFields } from "../infra/http-request-log.ts";
 import { QueueService } from "../infra/queues.ts";
 import {
   workspaceCatalogChannel,
@@ -2927,32 +2927,31 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json({ code: "INTERNAL_ERROR", error: "Internal server error" }, 500);
   });
 
-  // Cover responses that short-circuit before the auth router (legacy host redirects and isolated hosts).
-  app.use("/auth/*", authNoStore);
-
-  // Structured audit/access log for API, Auth, OAuth & MCP traffic (spec §验收 2).
+  // Observe the final Hono response, including auth failures and unmatched routes.
   app.use("*", async (c, next) => {
+    // Preserve the existing probe exclusion; monitor traffic is counted separately.
+    if (c.req.path.startsWith("/api/health")) {
+      await next();
+      return;
+    }
+    const startedAt = Date.now();
+    await next();
+    const auth = c.get("auth");
+    const durationMs = Date.now() - startedAt;
     const path = c.req.path;
-    const isAuditedRoute =
+    // Preserve existing audit fields only within their previous coverage.
+    const legacyAudited =
       path.startsWith("/motion-api/") ||
       path.startsWith("/api/") ||
       path === "/mcp" ||
       path.startsWith("/mcp/") ||
       path.startsWith("/auth/") ||
       path.startsWith("/oauth/");
-    if (!isAuditedRoute || path.startsWith("/api/health")) {
-      await next();
-      return;
-    }
-    const startedAt = Date.now();
-    await next();
-    const auth = c.get("auth") as AuthContext | undefined;
     logger.info("HTTP request completed", {
-      method: c.req.method,
-      path: routePath(c),
-      status: c.res.status,
-      durationMs: Date.now() - startedAt,
-      ...(auth
+      ...requestLogFields(c, auth?.authMethod),
+      durationMs,
+      duration_ms: durationMs,
+      ...(legacyAudited && auth
         ? {
             userId: auth.userId,
             workspaceId: auth.workspaceId,
@@ -2963,6 +2962,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : {}),
     });
   });
+
+  // Cover responses that short-circuit before the auth router (legacy host redirects and isolated hosts).
+  app.use("/auth/*", authNoStore);
 
   // -------------------------------------------------------------------------
   // 0a. Legacy Host 301 Redirect Middleware (`APP_REDIRECT_FROM_HOSTS`, e.g. `app.` -> `apps.`)

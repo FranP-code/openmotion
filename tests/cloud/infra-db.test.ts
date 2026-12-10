@@ -773,6 +773,45 @@ describe("Auth Scopes, Errors, Logger Redaction, Shutdown & Extracted Helpers", 
     assert.deepEqual(redactValue({ token: "x" }), { token: "[REDACTED]" });
   });
 
+  it("distinguishes PAT fields from path-like words while protecting raw paths", () => {
+    assert.equal(
+      redactString(
+        "om_pat_fixture om_oat_fixture om_ort_fixture om_csec_fixture om_pt_fixture%2Efixture",
+      ),
+      "[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]",
+    );
+    assert.deepEqual(
+      redactValue({
+        pattern: "safe",
+        dispatch: "safe",
+        compatibility: "safe",
+        path: "/api/projects/fixture-private/preview/fixture-secret",
+        nested: {
+          PAT: "fixture-secret",
+          personalAccessToken: "fixture-secret",
+          patHash: "fixture-secret",
+          accessToken: "fixture-secret",
+          clientSecret: "fixture-secret",
+          "set-cookie": "fixture-secret",
+        },
+      }),
+      {
+        pattern: "safe",
+        dispatch: "safe",
+        compatibility: "safe",
+        path: "[REDACTED]",
+        nested: {
+          PAT: "[REDACTED]",
+          personalAccessToken: "[REDACTED]",
+          patHash: "[REDACTED]",
+          accessToken: "[REDACTED]",
+          clientSecret: "[REDACTED]",
+          "set-cookie": "[REDACTED]",
+        },
+      },
+    );
+  });
+
   it("executes ShutdownCoordinator hooks in LIFO order once", async () => {
     const order: string[] = [];
     const coordinator = new ShutdownCoordinator({ timeoutMs: 2000 });
