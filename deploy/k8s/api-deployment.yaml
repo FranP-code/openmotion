@@ -433,6 +433,42 @@ spec:
                   name: openmotion-config
                   key: OPENMOTION_TRACERT_ENDPOINT
                   optional: true
+            - name: CUTOVER_PHASE
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_PHASE
+                  optional: true
+            - name: CUTOVER_SCHEDULED_START_AT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_SCHEDULED_START_AT
+                  optional: true
+            - name: CUTOVER_ESTIMATED_DURATION_MINUTES
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_ESTIMATED_DURATION_MINUTES
+                  optional: true
+            - name: CUTOVER_MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_MESSAGE
+                  optional: true
+            - name: CUTOVER_TARGET_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_TARGET_URL
+                  optional: true
+            - name: CUTOVER_RELOAD_JITTER_MAX_SEC
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_RELOAD_JITTER_MAX_SEC
+                  optional: true
           livenessProbe:
             httpGet:
               path: /api/health/live

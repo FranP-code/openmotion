@@ -120,6 +120,12 @@ import { asInsert, asUpdate } from "../db/helpers.ts";
 import { jobs } from "../db/schema/jobs.ts";
 import { projects } from "../db/schema/projects.ts";
 import { getConfig, type AppConfig } from "../infra/config.ts";
+import {
+  buildCutoverStatus,
+  createCutoverWritePauseMiddleware,
+  respondCutoverStatus,
+} from "../infra/cutover.ts";
+import { CUTOVER_GENERATION_HEADER } from "../../shared/cutover-status.ts";
 import { createLogger, type Logger } from "../infra/logger.ts";
 import { requestLogFields } from "../infra/http-request-log.ts";
 import { QueueService } from "../infra/queues.ts";
@@ -3282,6 +3288,27 @@ export function createApiApp(deps: CreateApiAppDeps): {
       report.ok ? 200 : 503,
     );
   });
+
+  // -------------------------------------------------------------------------
+  // 1b. Cutover Status Endpoint & Entry-Level Write-Pause Switch
+  // -------------------------------------------------------------------------
+
+  const getCutoverStatus = () => buildCutoverStatus(config, "openmotion");
+
+  app.use("*", async (c, next) => {
+    c.header(CUTOVER_GENERATION_HEADER, "openmotion");
+    await next();
+    try {
+      c.res.headers.set(CUTOVER_GENERATION_HEADER, "openmotion");
+    } catch {
+      // Ignore immutable upstream responses.
+    }
+  });
+
+  app.get("/api/cutover-status", (c) => respondCutoverStatus(c, getCutoverStatus()));
+  app.get("/motion-api/cutover-status", (c) => respondCutoverStatus(c, getCutoverStatus()));
+
+  app.use("*", createCutoverWritePauseMiddleware(getCutoverStatus));
 
   // -------------------------------------------------------------------------
   // 2. Auth & OAuth 2.1 Routes (`/auth/*`, `/.well-known/*`, `/oauth/*`, `/motion-api/tokens*`)

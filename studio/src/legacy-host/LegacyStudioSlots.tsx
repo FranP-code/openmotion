@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 import { StudioConnectionToast } from "../legacy-shell/components/StudioConnectionToast";
 import { StandaloneHeaderActions, StandaloneHeaderBrand } from "../motion/shell/applicationChrome";
 import { useAccountSummary } from "../legacy-shell/settings/AccountSettings";
@@ -9,6 +9,51 @@ import { EntitlementModalHost } from "../legacy-shell/billing/EntitlementModalHo
 import { StandaloneSlotsContext } from "../motion/StandaloneSlotsContext";
 import { lazyPage } from "../motion/router/lazyPages";
 import { WorkspaceGoogleOneTap } from "./WorkspaceGoogleOneTap";
+import {
+  CutoverBlockingModal,
+  CutoverDevPreviewBar,
+  CutoverTopBanner,
+} from "../legacy-shell/cutover/CutoverNotice";
+import { useCutoverStatus } from "../legacy-shell/cutover/useCutoverStatus";
+
+const CutoverContext = createContext<ReturnType<typeof useCutoverStatus> | null>(null);
+
+function CutoverOverlays() {
+  const cutover = useContext(CutoverContext);
+  if (!cutover) return null;
+  return (
+    <>
+      <CutoverBlockingModal
+        status={cutover.status}
+        checking={cutover.checking}
+        isPreview={cutover.previewPhase !== null}
+        onCheckNow={() => {
+          void cutover.checkNow();
+        }}
+      />
+      <CutoverDevPreviewBar
+        previewPhase={cutover.previewPhase}
+        onSelectPhase={cutover.setPreviewPhase}
+      />
+    </>
+  );
+}
+
+function LegacyAuthNotice(props: ComponentProps<typeof AuthRecoveryNotice>) {
+  const cutover = useContext(CutoverContext);
+  return (
+    <>
+      {cutover && (
+        <CutoverTopBanner
+          status={cutover.status}
+          dismissed={cutover.bannerDismissed}
+          onDismiss={cutover.dismissBanner}
+        />
+      )}
+      <AuthRecoveryNotice {...props} />
+    </>
+  );
+}
 
 export function LegacyMagi2Modal(props: ComponentProps<typeof Magi2LaunchModal>) {
   const { account } = useAccountSummary({ eager: false });
@@ -22,10 +67,11 @@ const slots = {
     <>
       <StudioConnectionToast reconnecting={reconnecting} />
       <DesktopUpdatePrompt />
+      <CutoverOverlays />
     </>
   ),
   googleOneTap: WorkspaceGoogleOneTap,
-  authNotice: AuthRecoveryNotice,
+  authNotice: LegacyAuthNotice,
   entitlementHost: EntitlementModalHost,
   magi2Modal: LegacyMagi2Modal,
   settingsPage: lazyPage("settings", () =>
@@ -41,7 +87,10 @@ const slots = {
 };
 
 export function LegacyStudioSlots({ children }: { children: ReactNode }) {
+  const cutover = useCutoverStatus();
   return (
-    <StandaloneSlotsContext.Provider value={slots}>{children}</StandaloneSlotsContext.Provider>
+    <CutoverContext.Provider value={cutover}>
+      <StandaloneSlotsContext.Provider value={slots}>{children}</StandaloneSlotsContext.Provider>
+    </CutoverContext.Provider>
   );
 }

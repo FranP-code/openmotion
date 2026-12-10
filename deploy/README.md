@@ -232,3 +232,16 @@ target-machine evidence; local tests are not that evidence. Production
 activation requires a persistent outer network isolation boundary or
 equivalent validated protection, independent security review and separate
 deployment authorization.
+
+## Upgrade Cutover Notice & Write-Pause Switch
+
+To coordinate a maintenance cutover without split-brain writes, configure the optional `CUTOVER_*` environment variables on the API deployment (default `CUTOVER_PHASE=normal` is a no-op):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CUTOVER_PHASE` | `normal` | `normal` (off), `announced` (top upgrade notice bar), `migrating` (blocking modal + HTTP 503 on mutating API & `/mcp` endpoints), or `completed` (auto-refresh modal) |
+| `CUTOVER_SCHEDULED_START_AT` | *(empty)* | Optional ISO-8601 timestamp displayed in the `announced` notice bar |
+| `CUTOVER_ESTIMATED_DURATION_MINUTES` | `15` | Estimated maintenance duration shown in UI and used for `Retry-After` |
+| `CUTOVER_MESSAGE` | *(empty)* | Optional operator override copy for banner/modal and `503` responses |
+| `CUTOVER_TARGET_URL` | `APP_PUBLIC_ORIGIN` | Destination URL used when `completed` triggers automatic reload/navigation |
+| `CUTOVER_RELOAD_JITTER_MAX_SEC` | `10` | Maximum random stagger (seconds) added to `completed` auto-refresh |

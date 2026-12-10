@@ -227,6 +227,14 @@ const rawConfigSchema = z.object({
   // Cloud web analytics (Tracert spmA injected into Studio HTML at runtime; empty = disabled)
   OPENMOTION_TRACERT_SPM_A: optionalNonEmptyString,
   OPENMOTION_TRACERT_ENDPOINT: optionalNonEmptyString,
+
+  // Same-origin upgrade cutover notice & lightweight write-pause switch (default: disabled / normal)
+  CUTOVER_PHASE: z.enum(["normal", "announced", "migrating", "completed"]).default("normal"),
+  CUTOVER_SCHEDULED_START_AT: optionalNonEmptyString,
+  CUTOVER_ESTIMATED_DURATION_MINUTES: z.coerce.number().int().min(1).max(240).default(15),
+  CUTOVER_MESSAGE: optionalNonEmptyString,
+  CUTOVER_TARGET_URL: optionalUrl,
+  CUTOVER_RELOAD_JITTER_MAX_SEC: z.coerce.number().int().min(0).max(60).default(10),
 });
 
 export type AppConfig = Omit<z.infer<typeof rawConfigSchema>, "OPENDESIGN_CONSOLE_URL"> & {
