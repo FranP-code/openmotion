@@ -186,10 +186,15 @@ While an API instance waits for its first validated Prism publication, lists tha
 ## Test-only render fixture isolation
 
 The additional container targets are `render-broker`, `render-scheduler`,
-`render-runner`, `render-expectation`, and `render-verifier`. They are
-published as additional immutable Test release artifacts; the existing
-`worker-render` image and default queue remain unchanged. No Production
-activation is part of this implementation.
+`render-runner`, `render-expectation`, and `render-verifier`. The main
+workflow builds all nine immutable images, but publishes only the four
+registered fixed Test images to Orbit by default. To include the five fixture
+images in the Test release, set `ORBIT_OPENMOTION_RENDER_FIXTURES=true` in
+the `orbit-cloud-test` GitHub environment as part of the operator-approved
+nine-image Orbit mapping rollout. Do not set it while the fixed Test target
+still registers four repositories. This flag does not enable fixture execution;
+the existing `worker-render` image and default queue remain unchanged. No
+Production activation is part of this implementation.
 
 The Test fixture worker is configured with
 `RENDER_EXECUTION_MODE=isolated-fixtures` and `RENDER_FIXTURE_INPUTS`, a JSON

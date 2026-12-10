@@ -66,7 +66,7 @@ function baseEnv(overrides = {}) {
   };
 }
 
-test("publishes all nine image digests and manifests to /api/automation/v1/publications without legacy API key", async () => {
+test("publishes all nine image digests and manifests when the fixture mapping is explicitly enabled", async () => {
   const { dir, digests, manifests } = await createDigestsFixture({
     trailingNewline: true,
   });
@@ -77,7 +77,7 @@ test("publishes all nine image digests and manifests to /api/automation/v1/publi
 
     const accepted = await publishCloudTestToOrbit({
       digestsDir: dir,
-      env: baseEnv(),
+      env: baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "true" }),
       getRemoteHead: () => SOURCE_SHA,
       log: () => {},
       writeOutput: async (name, value) => outputs.push([name, value]),
@@ -217,6 +217,45 @@ test("publishes all nine image digests and manifests to /api/automation/v1/publi
     assert.equal(pending.deploymentId, "dep_pending1");
     assert.ok(pendingSummaries[0].includes("Blocked reason: Diff incomplete"));
     assert.ok(!pendingSummaries[0].includes("Generation:"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("default fixed Test publication matches the four registered image repositories", async () => {
+  const { dir, digests } = await createDigestsFixture();
+  try {
+    const expected = {
+      api: digests.api,
+      workerMedia: digests["worker-media"],
+      workerRender: digests["worker-render"],
+      catalogSync: digests["catalog-sync"],
+    };
+    const { payload } = await buildOpenMotionOrbitPayload(baseEnv(), dir);
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(payload.artifact.images).map(([key, image]) => [key, image.digest]),
+      ),
+      expected,
+    );
+
+    // Disabled fixtures do not become required publication inputs.
+    await rm(join(dir, "render-broker"));
+    for (const flag of ["", "false"]) {
+      const { payload } = await buildOpenMotionOrbitPayload(
+        baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: flag }),
+        dir,
+      );
+      assert.deepEqual(Object.keys(payload.artifact.images), Object.keys(expected));
+    }
+    await assert.rejects(
+      () => buildOpenMotionOrbitPayload(baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "true" }), dir),
+      /ENOENT/,
+    );
+    await assert.rejects(
+      () => buildOpenMotionOrbitPayload(baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "typo" }), dir),
+      /ORBIT_OPENMOTION_RENDER_FIXTURES/,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -617,6 +656,10 @@ test("release and container image workflows wire CI + multi-image gate, manifest
   assert.match(
     releaseWorkflow,
     /ORBIT_OPENMOTION_BUILD_TOKEN:\s*\$\{\{\s*secrets\.ORBIT_OPENMOTION_BUILD_TOKEN\s*\}\}/,
+  );
+  assert.match(
+    promoteJob,
+    /ORBIT_OPENMOTION_RENDER_FIXTURES:\s*\$\{\{\s*vars\.ORBIT_OPENMOTION_RENDER_FIXTURES\s*\}\}/,
   );
   assert.doesNotMatch(releaseWorkflow, /powerformer\./i);
   assert.doesNotMatch(releaseWorkflow, new RegExp(["ORBIT", "API", "KEY"].join("_")));

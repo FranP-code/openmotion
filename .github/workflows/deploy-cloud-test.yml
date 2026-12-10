@@ -91,6 +91,7 @@ jobs:
         env:
           ORBIT_API_URL: ${{ vars.ORBIT_API_URL }}
           ORBIT_OPENMOTION_BUILD_TOKEN: ${{ secrets.ORBIT_OPENMOTION_BUILD_TOKEN }}
+          ORBIT_OPENMOTION_RENDER_FIXTURES: ${{ vars.ORBIT_OPENMOTION_RENDER_FIXTURES }}
         run: node .github/scripts/orbit-publish-cloud-test.mjs "$RUNNER_TEMP/digests"
       - name: Advance the default test release
         id: legacy
