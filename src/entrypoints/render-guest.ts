@@ -1,37 +1,50 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { writeFile } from "node:fs/promises";
 import { attemptIdSchema, roleSchema } from "../render-execution/contract.ts";
 import { parseGateTargets } from "../render-execution/network-gate.ts";
 import { serveGuest } from "../render-execution/guest.ts";
+import { reportGuestHealthFailure, runGuestHealthStage } from "../render-execution/guest-health.ts";
 import { FORBIDDEN_RENDER_ENV_PATTERNS } from "../workers/render-env.ts";
 import type { LocalOperationInput, LocalOperationResult } from "../render-execution/runner.ts";
 
 async function main(): Promise<void> {
-  const role = roleSchema.parse(process.env.R1_ROLE);
-  for (const key of Object.keys(process.env)) {
-    if (FORBIDDEN_RENDER_ENV_PATTERNS.some((pattern) => pattern.test(key))) {
-      throw new Error("Unexpected sensitive environment on render guest");
+  const role = await runGuestHealthStage("env-check", () => {
+    const parsed = roleSchema.parse(process.env.R1_ROLE);
+    for (const key of Object.keys(process.env)) {
+      if (FORBIDDEN_RENDER_ENV_PATTERNS.some((pattern) => pattern.test(key))) {
+        throw new Error("Unexpected sensitive environment on render guest");
+      }
     }
-  }
+    return parsed;
+  });
   const preflight = async (signal: AbortSignal) => {
     if (role === "runner") {
-      const { verifyBrowserSandbox } = await import("../render-execution/browser-preflight.ts");
-      await verifyBrowserSandbox(signal);
+      await runGuestHealthStage("chromium-sandbox", async () => {
+        const { verifyBrowserSandbox } = await import("../render-execution/browser-preflight.ts");
+        await verifyBrowserSandbox(signal);
+      });
     }
     if (role === "runner" || role === "verifier") {
       await Promise.all(
-        ["/usr/bin/ffmpeg", "/usr/bin/ffprobe"].map((binary) =>
-          promisify(execFile)(binary, ["-version"], {
-            timeout: 5000,
-            signal,
-            maxBuffer: 64 * 1024,
-          }),
+        (["ffmpeg", "ffprobe"] as const).map((binary) =>
+          runGuestHealthStage(binary, () =>
+            promisify(execFile)(`/usr/bin/${binary}`, ["-version"], {
+              timeout: 5000,
+              signal,
+              maxBuffer: 64 * 1024,
+            }),
+          ),
         ),
       );
     }
   };
   if (process.env.R1_HEALTH_PROBE === "1") {
-    if (role === "expectation") await import("../render-execution/runner.ts");
+    if (role === "expectation")
+      await runGuestHealthStage(
+        "expectation-import",
+        () => import("../render-execution/runner.ts"),
+      );
     await preflight(AbortSignal.timeout(30_000));
     console.log(JSON.stringify({ version: 1, role, ready: true }));
     return;
@@ -71,8 +84,17 @@ async function main(): Promise<void> {
     preflight,
   });
 }
-main().catch(() => {
-  // No raw guest inputs, env values, key material or native parser output in platform logs.
-  console.error("Render guest failed closed");
+main().catch(async (error) => {
   process.exitCode = 1;
+  // No raw guest inputs, env values, key material or native parser output in platform logs.
+  if (process.env.R1_HEALTH_PROBE === "1") {
+    await reportGuestHealthFailure(
+      error,
+      process.env.R1_ROLE,
+      (record) => console.error(record),
+      (record) => writeFile("/dev/termination-log", record),
+    );
+  } else {
+    console.error("Render guest failed closed");
+  }
 });

@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import puppeteer from "puppeteer-core";
+import { guestHealthFailure, type GuestHealthStage } from "./guest-health.ts";
 
 export const ISOLATED_BROWSER_PATH = "/app/deploy/render-execution/chromium";
 
@@ -27,6 +28,20 @@ function closeServer(server: Server): Promise<void> {
 
 /** Fixed local fixture: prove actual Linux namespace/seccomp diagnostics and OOPIF site isolation. */
 export async function verifyBrowserSandbox(signal: AbortSignal): Promise<void> {
+  let stage: GuestHealthStage = "chromium-sandbox";
+  try {
+    await verifyBrowserSandboxChecks(signal, (value) => {
+      stage = value;
+    });
+  } catch (error) {
+    throw guestHealthFailure(stage, error);
+  }
+}
+
+async function verifyBrowserSandboxChecks(
+  signal: AbortSignal,
+  setStage: (stage: GuestHealthStage) => void,
+): Promise<void> {
   if (process.platform !== "linux" || process.getuid?.() === 0) {
     throw new Error("Isolated Chromium requires non-root Linux");
   }
@@ -54,6 +69,7 @@ export async function verifyBrowserSandbox(signal: AbortSignal): Promise<void> {
     ) {
       throw new Error("Chromium runtime sandbox diagnostics did not pass");
     }
+    setStage("oopif");
     const child = await siteServer("127.0.0.2", () => "<!doctype html><p>Child site</p>");
     try {
       const parent = await siteServer(
@@ -68,6 +84,7 @@ export async function verifyBrowserSandbox(signal: AbortSignal): Promise<void> {
           if (!targetInfos.some((target) => target.type === "iframe" && target.url === child.url)) {
             throw new Error("Chromium did not create an isolated cross-site iframe target");
           }
+          setStage("chromium-sandbox");
           const { processInfo } = await session.send("SystemInfo.getProcessInfo");
           const renderers = processInfo.filter((info) => info.type === "renderer");
           const browserProcess = processInfo.find((info) => info.type === "browser");
