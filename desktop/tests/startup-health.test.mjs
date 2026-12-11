@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import {
   classifyLoadFailure,
   createIncidentId,
+  isLocalStudioRefusal,
   isRetainedDocumentLoadAbort,
+  studioLoadReportLevel,
   probeConnectivity,
 } from "../src/startup-health.ts";
 
@@ -79,12 +81,12 @@ test("the retry page shows the reference that the shell reported the failure und
   const main = readFileSync(path.join(desktopRoot, "src", "main.ts"), "utf8");
   const showRetryPage = main.slice(
     main.indexOf("async function showRetryPage("),
-    main.indexOf("async function showRetryPage(") + 1400,
+    main.indexOf("async function loadStudioIntoMainWindow("),
   );
   // Every caller goes through here, so a failure cannot reach the user unreported or unnumbered.
   assert.match(
     showRetryPage,
-    /reportLoadFailure\(\{ code: info\.code, detail: info\.detail, incidentId \}\)/,
+    /reportLoadFailure\(\{ code: info\.code, detail: info\.detail, incidentId, targetUrl: info\.targetUrl \}\)/,
   );
   assert.match(showRetryPage, /query\.incident = incidentId/);
 });
@@ -152,4 +154,31 @@ test("a superseded load cannot clear the active watchdog or restore the old read
   assert.equal(rendererReady, false);
   assert.equal(authFallback, false);
   assert.equal(newIsCurrent(), true);
+});
+
+test("only a refused connection to the currently selected local test/dev Studio is expected", () => {
+  const local = {
+    code: "NET_-102",
+    targetUrl: "http://127.0.0.1:4173/editor",
+    activeStudioUrl: "http://127.0.0.1:4173/",
+    channel: "test",
+  };
+  assert.equal(isLocalStudioRefusal(local), true);
+  assert.equal(isLocalStudioRefusal({ ...local, channel: "dev" }), true);
+  for (const change of [
+    { channel: "stable" },
+    { code: "NET_-100" },
+    { code: "LOAD_FAILED" },
+    { targetUrl: undefined },
+    { targetUrl: "https://studio.example.test/" },
+    { targetUrl: "http://127.0.0.1:4174/" },
+    { targetUrl: "http://127.0.0.1.example.test:4173/" },
+    { activeStudioUrl: "https://studio.example.test/" },
+    { targetUrl: "http://user@127.0.0.1:4173/" },
+  ])
+    assert.equal(isLocalStudioRefusal({ ...local, ...change }), false);
+  assert.equal(studioLoadReportLevel("local_unreachable"), "warning");
+  assert.equal(studioLoadReportLevel("offline"), "warning");
+  assert.equal(studioLoadReportLevel("studio_unreachable"), "error");
+  assert.equal(studioLoadReportLevel("not_checked"), "error");
 });

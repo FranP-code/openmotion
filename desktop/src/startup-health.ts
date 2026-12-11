@@ -9,6 +9,8 @@
 
 import { randomBytes } from "node:crypto";
 import type { DesktopTelemetryOutcome } from "../../shared/desktop-telemetry.ts";
+import type { HostReleaseChannel } from "../../shared/desktop-contract.ts";
+import { parseExplicitLoopbackOrigin } from "./env-switcher.ts";
 
 // No 0/O, 1/I/L: the reference is read aloud and copied from screenshots.
 const INCIDENT_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -72,7 +74,27 @@ export function isRetainedDocumentLoadAbort(options: {
   );
 }
 
-export type ConnectivityVerdict = "offline" | "studio_unreachable" | "not_checked";
+export type ConnectivityVerdict =
+  | "offline"
+  | "studio_unreachable"
+  | "local_unreachable"
+  | "not_checked";
+
+export function isLocalStudioRefusal(options: {
+  code: string;
+  targetUrl?: string;
+  activeStudioUrl: string;
+  channel: HostReleaseChannel;
+}): boolean {
+  if (options.code !== "NET_-102" || options.channel === "stable" || !options.targetUrl)
+    return false;
+  const target = parseExplicitLoopbackOrigin(options.targetUrl);
+  return target !== null && target === parseExplicitLoopbackOrigin(options.activeStudioUrl);
+}
+
+export function studioLoadReportLevel(connectivity: ConnectivityVerdict): "warning" | "error" {
+  return connectivity === "offline" || connectivity === "local_unreachable" ? "warning" : "error";
+}
 
 type ProbeFetch = (
   url: string,
@@ -88,7 +110,7 @@ export async function probeConnectivity(
   referenceUrl: string,
   fetchImpl: ProbeFetch,
   timeoutMs = 3_000,
-): Promise<Exclude<ConnectivityVerdict, "not_checked">> {
+): Promise<"offline" | "studio_unreachable"> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
