@@ -255,6 +255,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Isolated preview Retry hit target in Chromium
+        if: steps.scope.outputs.full == 'true'
+        run: bash studio/tests/e2e/run-preview-retry-hit-target.sh
       - name: Run cloud backend and integration test suite
         if: steps.scope.outputs.full == 'true'
         run: |
