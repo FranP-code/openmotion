@@ -113,8 +113,9 @@ function projectTimelineUrls(data: PreviewMessage, preview: ReturnType<typeof cr
   if (!Array.isArray(data.clips) || !preview.projectId) return data;
   const prefix = `/api/projects/${encodeURIComponent(preview.projectId)}/preview/`;
   function projectUrl(value: string | null) {
-    if (!value || !URL.canParse(value)) return value;
-    const url = new URL(value);
+    if (!value) return value;
+    let url: URL;
+    try { url = new URL(value); } catch { return value; }
     if (url.origin !== preview.targetOrigin || !url.pathname.startsWith(prefix)) return value;
     const path = url.pathname.slice(prefix.length).replace(/^~assets\/[^/]+\//, "");
     const local = new URL(prefix + path, window.location.origin);
