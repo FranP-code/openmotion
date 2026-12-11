@@ -59,7 +59,9 @@ import { createDesktopSentryReporter, resolveDesktopSentryDsn } from "./sentry.t
 import {
   classifyLoadFailure,
   createIncidentId,
+  buildStartupSpans,
   createStudioLoadGeneration,
+  isElectronNavigationAbort,
   isLocalStudioRefusal,
   isRetainedDocumentLoadAbort,
   probeConnectivity,
@@ -1206,56 +1208,9 @@ function recordStartupPerformanceTransaction(
   errorCode?: string,
   stage?: "renderer_ready" | "did_finish_load",
 ): void {
-  const spans: Array<{
-    op: string;
-    description: string;
-    startMs: number;
-    endMs: number;
-    status?: "ok" | "deadline_exceeded" | "internal_error";
-  }> = [];
-  if (appReadyAt !== null) {
-    spans.push({
-      op: "electron.ready",
-      description: "Electron app.whenReady",
-      startMs: appStartupStartedAt,
-      endMs: appReadyAt,
-    });
-  }
-  if (appReadyAt !== null && windowCreatedAt !== null) {
-    spans.push({
-      op: "window.create",
-      description: "Create main BrowserWindow",
-      startMs: appReadyAt,
-      endMs: windowCreatedAt,
-    });
-  }
-  if (studioLoadStartedAt !== null) {
-    if (domReadyAt !== null) {
-      spans.push({
-        op: "studio.dom_ready",
-        description: "Studio DOM ready",
-        startMs: studioLoadStartedAt,
-        endMs: domReadyAt,
-      });
-    }
-    if (didFinishLoadAt !== null) {
-      spans.push({
-        op: "studio.did_finish_load",
-        description: "Studio did-finish-load",
-        startMs: domReadyAt ?? studioLoadStartedAt,
-        endMs: didFinishLoadAt,
-      });
-    }
-    spans.push({
-      op: "studio.load",
-      description:
-        outcome === "ok" ? "Studio load to ready" : `Studio load failed (${errorCode ?? outcome})`,
-      startMs: studioLoadStartedAt,
-      endMs: finishedAt,
-      status:
-        outcome === "ok" ? "ok" : outcome === "timeout" ? "deadline_exceeded" : "internal_error",
-    });
-  }
+  const loaded = { studioLoadStartedAt, domReadyAt, didFinishLoadAt };
+  const marks = { appStartupStartedAt, appReadyAt, windowCreatedAt, ...loaded };
+  const spans = buildStartupSpans(marks, outcome, finishedAt, errorCode);
   const durationMs = Math.max(0, finishedAt - appStartupStartedAt);
   void desktopSentry.captureTransaction({
     name: "desktop.startup",
@@ -1376,6 +1331,8 @@ async function showRetryPage(info: {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
   if (showingRetryPage && !info.force) return;
+  const isCurrentGeneration = studioLoadGeneration.begin();
+  const isCurrentRetry = () => mainWindow === win && !win.isDestroyed() && isCurrentGeneration();
   const incidentId = info.incidentId ?? createIncidentId();
   if (!info.incidentId)
     reportLoadFailure({
@@ -1410,9 +1367,26 @@ async function showRetryPage(info: {
   if (info.message) query.message = info.message;
   if (info.detail) query.detail = info.detail;
   query.incident = incidentId;
-  await win.loadFile(path.join(distDir, "retry.html"), { query });
-  revealMainWindow();
-  refreshDesktopMenus();
+  const finishRetry = () => {
+    if (!isCurrentRetry() || !showingRetryPage || shuttingDown) return;
+    revealMainWindow();
+    refreshDesktopMenus();
+  };
+  try {
+    await win.loadFile(path.join(distDir, "retry.html"), { query });
+  } catch (error) {
+    if (isElectronNavigationAbort(error)) {
+      // A newer Studio navigation can abort this local page. Electron can
+      // also reject the current load promise with another load's -3 event.
+      if (!isCurrentRetry() || shuttingDown) return;
+      if (win.webContents.isLoadingMainFrame()) {
+        win.webContents.once("did-finish-load", finishRetry);
+        return;
+      }
+    }
+    throw error;
+  }
+  finishRetry();
 }
 
 async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
@@ -1422,6 +1396,7 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   const isCurrentLoad = () => mainWindow === win && isCurrentGeneration();
   const previousUrl = win.webContents.getURL();
   const previousRendererReady = rendererReady;
+  const previousWasLoading = win.webContents.isLoadingMainFrame();
   const previousAuthFallback = inWindowAuthFallbackActive;
   clearStartupLoadWatchdog();
   clearUnresponsiveTimer();
@@ -1501,13 +1476,17 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   } catch (error) {
     // A superseded load must not disarm the next load watchdog.
     if (!isCurrentLoad()) return;
-    clearStartupLoadWatchdog();
     // If shutting down, window was destroyed, or `did-fail-load` already transitioned to retry.html
     // (which aborts the superseded `loadURL` promise with ERR_ABORTED -3), exit cleanly.
     if (shuttingDown || win.isDestroyed() || showingRetryPage) return;
+    // Electron can reject the new load promise for an earlier aborted
+    // navigation even while its main frame is still loading. Keep the active
+    // watchdog: actual network errors still reach did-fail-load or timeout.
+    if (isElectronNavigationAbort(error) && win.webContents.isLoadingMainFrame()) return;
+    clearStartupLoadWatchdog();
     const message = error instanceof Error ? error.message : String(error);
     if (
-      isOdShellPrototypeActive() &&
+      (isOdShellPrototypeActive() || previousRendererReady || !previousWasLoading) &&
       isRetainedDocumentLoadAbort({
         error,
         previousUrl,

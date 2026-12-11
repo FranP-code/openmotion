@@ -50,6 +50,14 @@ export function createStudioLoadGeneration() {
   };
 }
 
+/** Electron may report an empty error code for a canceled overlapping load. */
+export function isElectronNavigationAbort(error: unknown): boolean {
+  if (typeof error === "object" && error !== null && "errno" in error && error.errno === -3)
+    return true;
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message.startsWith("ERR_ABORTED (-3)");
+}
+
 /** A canceled navigation is not a load failure when its trusted document remains available. */
 export function isRetainedDocumentLoadAbort(options: {
   error: unknown;
@@ -57,12 +65,7 @@ export function isRetainedDocumentLoadAbort(options: {
   currentUrl: string;
   studioOrigin: string;
 }): boolean {
-  if (
-    !(options.error instanceof Error) ||
-    !("errno" in options.error) ||
-    options.error.errno !== -3
-  )
-    return false;
+  if (!isElectronNavigationAbort(options.error)) return false;
   if (!options.previousUrl || options.previousUrl !== options.currentUrl) return false;
   const previous = URL.parse(options.previousUrl);
   return Boolean(
@@ -121,4 +124,71 @@ export async function probeConnectivity(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Startup phases reported with the desktop launch transaction. */
+export function buildStartupSpans(
+  marks: {
+    appStartupStartedAt: number;
+    appReadyAt: number | null;
+    windowCreatedAt: number | null;
+    studioLoadStartedAt: number | null;
+    domReadyAt: number | null;
+    didFinishLoadAt: number | null;
+  },
+  outcome: "ok" | "timeout" | "network_error" | "error",
+  finishedAt: number,
+  errorCode?: string,
+) {
+  const spans: Array<{
+    op: string;
+    description: string;
+    startMs: number;
+    endMs: number;
+    status?: "ok" | "deadline_exceeded" | "internal_error";
+  }> = [];
+  if (marks.appReadyAt !== null) {
+    spans.push({
+      op: "electron.ready",
+      description: "Electron app.whenReady",
+      startMs: marks.appStartupStartedAt,
+      endMs: marks.appReadyAt,
+    });
+  }
+  if (marks.appReadyAt !== null && marks.windowCreatedAt !== null) {
+    spans.push({
+      op: "window.create",
+      description: "Create main BrowserWindow",
+      startMs: marks.appReadyAt,
+      endMs: marks.windowCreatedAt,
+    });
+  }
+  if (marks.studioLoadStartedAt !== null) {
+    if (marks.domReadyAt !== null) {
+      spans.push({
+        op: "studio.dom_ready",
+        description: "Studio DOM ready",
+        startMs: marks.studioLoadStartedAt,
+        endMs: marks.domReadyAt,
+      });
+    }
+    if (marks.didFinishLoadAt !== null) {
+      spans.push({
+        op: "studio.did_finish_load",
+        description: "Studio did-finish-load",
+        startMs: marks.domReadyAt ?? marks.studioLoadStartedAt,
+        endMs: marks.didFinishLoadAt,
+      });
+    }
+    spans.push({
+      op: "studio.load",
+      description:
+        outcome === "ok" ? "Studio load to ready" : `Studio load failed (${errorCode ?? outcome})`,
+      startMs: marks.studioLoadStartedAt,
+      endMs: finishedAt,
+      status:
+        outcome === "ok" ? "ok" : outcome === "timeout" ? "deadline_exceeded" : "internal_error",
+    });
+  }
+  return spans;
 }

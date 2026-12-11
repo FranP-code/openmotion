@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   classifyLoadFailure,
   createIncidentId,
+  isElectronNavigationAbort,
   isLocalStudioRefusal,
   isRetainedDocumentLoadAbort,
   studioLoadReportLevel,
@@ -86,7 +87,7 @@ test("the retry page shows the reference that the shell reported the failure und
   // Every caller goes through here, so a failure cannot reach the user unreported or unnumbered.
   assert.match(
     showRetryPage,
-    /reportLoadFailure\(\{ code: info\.code, detail: info\.detail, incidentId, targetUrl: info\.targetUrl \}\)/,
+    /reportLoadFailure\(\{\s*code: info\.code,\s*detail: info\.detail,\s*incidentId,\s*targetUrl: info\.targetUrl,?\s*\}\)/,
   );
   assert.match(showRetryPage, /query\.incident = incidentId/);
 });
@@ -95,17 +96,14 @@ test("canceled platform navigation retains a trusted document without entering r
   const studioOrigin = "https://shell.example.test";
   const previousUrl = studioOrigin + "/motion/editor/project";
   const options = {
-    error: Object.assign(new Error("Navigation canceled"), { errno: -3 }),
+    error: "ERR_ABORTED (-3) loading 'https://shell.example.test/motion/explore'",
     previousUrl,
     currentUrl: previousUrl,
     studioOrigin,
   };
   assert.equal(isRetainedDocumentLoadAbort(options), true);
   assert.equal(
-    isRetainedDocumentLoadAbort({
-      ...options,
-      error: Object.assign(new Error("Network error"), { errno: -101 }),
-    }),
+    isRetainedDocumentLoadAbort({ ...options, error: "ERR_CONNECTION_RESET (-101)" }),
     false,
   );
   assert.equal(
@@ -154,6 +152,56 @@ test("a superseded load cannot clear the active watchdog or restore the old read
   assert.equal(rendererReady, false);
   assert.equal(authFallback, false);
   assert.equal(newIsCurrent(), true);
+});
+
+test("recognizes Electron errno -3 even with the empty code used by overlapping loads", () => {
+  const aborted = Object.assign(new Error(" (-3) loading 'file:///retry.html'"), {
+    code: "",
+    errno: -3,
+  });
+  assert.equal(isElectronNavigationAbort(aborted), true);
+  assert.equal(
+    isElectronNavigationAbort(Object.assign(new Error("refused"), { errno: -102 })),
+    false,
+  );
+  assert.equal(isElectronNavigationAbort(new Error("arbitrary (-3) string")), false);
+  const previousUrl = "https://shell.example.test/";
+  assert.equal(
+    isRetainedDocumentLoadAbort({
+      error: aborted,
+      previousUrl,
+      currentUrl: previousUrl,
+      studioOrigin: new URL(previousUrl).origin,
+    }),
+    true,
+  );
+});
+
+test("retry page and cloud navigation share a generation and a pending abort leaves the cloud watchdog armed", () => {
+  const main = readFileSync(path.join(desktopRoot, "src", "main.ts"), "utf8");
+  const retry = main.slice(
+    main.indexOf("async function showRetryPage("),
+    main.indexOf("async function loadStudioIntoMainWindow("),
+  );
+  const load = main.slice(
+    main.indexOf("async function loadStudioIntoMainWindow("),
+    main.indexOf("const sessionDownloads"),
+  );
+  assert.match(retry, /studioLoadGeneration\.begin\(\)/);
+  assert.match(retry, /if \(!isCurrentRetry\(\) \|\| shuttingDown\) return/);
+  assert.match(retry, /if \(!isCurrentRetry\(\) \|\| !showingRetryPage \|\| shuttingDown\) return/);
+  const caught = load.slice(load.indexOf("await win.loadURL(targetUrl)"));
+  assert.ok(
+    caught.indexOf("isElectronNavigationAbort(error) && win.webContents.isLoadingMainFrame()") >= 0,
+  );
+  assert.ok(
+    caught.indexOf("isElectronNavigationAbort(error) && win.webContents.isLoadingMainFrame()") <
+      caught.indexOf("clearStartupLoadWatchdog()"),
+  );
+  assert.match(
+    caught,
+    /isOdShellPrototypeActive\(\) \|\| previousRendererReady \|\| !previousWasLoading/,
+  );
 });
 
 test("only a refused connection to the currently selected local test/dev Studio is expected", () => {
