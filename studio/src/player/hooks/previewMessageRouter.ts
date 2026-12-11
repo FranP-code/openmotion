@@ -12,6 +12,7 @@
 import { usePlayerStore, type TimelineElement } from "../store/playerStore";
 import type { ClipManifestClip, IframeWindow, PlaybackAdapter } from "../lib/playbackTypes";
 import { rememberIsolatedManifest } from "../lib/isolatedTimelineManifest";
+import { canonicalProjectPreviewUrl } from "../lib/previewMediaUrl";
 import { hasTimelinePerformanceFixtureLease } from "../lib/timelinePerformanceFixture";
 import { acceptStudioRuntimeMessage, postRuntimeControlMessage } from "../lib/runtimeProtocol";
 import {
@@ -117,12 +118,7 @@ function projectTimelineUrls(data: PreviewMessage, preview: ReturnType<typeof cr
     let url: URL;
     try { url = new URL(value); } catch { return value; }
     if (url.origin !== preview.targetOrigin || !url.pathname.startsWith(prefix)) return value;
-    const path = url.pathname.slice(prefix.length).replace(/^~assets\/[^/]+\//, "");
-    const local = new URL(prefix + path, window.location.origin);
-    local.search = url.search;
-    local.searchParams.delete("pt");
-    local.hash = url.hash;
-    return local.href;
+    return canonicalProjectPreviewUrl(url, prefix, window.location.origin, false) ?? value;
   }
   const clips = data.clips.map((clip: ClipManifestClip) => ({
     ...clip, assetUrl: projectUrl(clip.assetUrl), compositionSrc: projectUrl(clip.compositionSrc),
