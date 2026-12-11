@@ -217,8 +217,20 @@ async function requestOneTapJson<T>(
   valid: (data: Partial<T>) => boolean,
 ): Promise<OneTapRequestResult<T>> {
   const startedAt = performance.now();
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = AbortSignal.any([parentSignal, timeoutSignal]);
+  // Older browsers have AbortController but not AbortSignal.any/timeout.
+  // Follow the caller and the request deadline only for the life of this request.
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const timeoutReason = new DOMException("One Tap request timed out", "TimeoutError");
+  const cancel = () => controller.abort(parentSignal.reason);
+  parentSignal.addEventListener("abort", cancel, { once: true });
+  if (parentSignal.aborted) cancel();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    if (signal.aborted) return;
+    timedOut = true;
+    controller.abort(timeoutReason);
+  }, timeoutMs);
   let httpStatus: number | undefined;
   const diagnostics = (
     failureReason?: OneTapRequestFailureReason,
@@ -263,7 +275,7 @@ async function requestOneTapJson<T>(
       if (signal.aborted || !isErrorNamed(error, "SyntaxError")) throw error;
       return null;
     })) as (Partial<T> & OneTapFailure) | null;
-    signal.throwIfAborted();
+    if (signal.aborted) throw signal.reason;
     if (!response.ok) {
       return fail(
         isOneTapUpstreamFailureReason(data?.reason) ? data.reason : "http_error",
@@ -305,16 +317,16 @@ async function requestOneTapJson<T>(
     });
     return { ok: true, data: data as T, diagnostics: details, serverDateMs };
   } catch (error) {
-    if (
-      (signal.aborted && timeoutSignal.aborted && signal.reason === timeoutSignal.reason) ||
-      isErrorNamed(error, "TimeoutError")
-    ) {
+    if (timedOut || isErrorNamed(error, "TimeoutError")) {
       return fail("browser_timeout", "NETWORK_TIMEOUT");
     }
     if (parentSignal.aborted || isErrorNamed(error, "AbortError")) {
       return fail("cancelled");
     }
     return fail("network_error", "AUTH_UNAVAILABLE");
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener("abort", cancel);
   }
 }
 

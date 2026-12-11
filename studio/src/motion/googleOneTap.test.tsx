@@ -1702,3 +1702,93 @@ it("reports cancellation after credential without treating it as an exchange fai
   expect(tracked.some((row) => row.event === "onetap_login_failed")).toBe(false);
   expect(onError).not.toHaveBeenCalled();
 });
+
+it.each([
+  { outcome: "success", legacyReason: false },
+  { outcome: "timeout", legacyReason: false },
+  { outcome: "cancel", legacyReason: false },
+  { outcome: "timeout", legacyReason: true },
+  { outcome: "cancel", legacyReason: true },
+] as const)(
+  "supports $outcome without newer AbortSignal static methods (legacy reason: $legacyReason)",
+  async ({ outcome, legacyReason }) => {
+    const any = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+    const timeout = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
+    const reason = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "reason");
+    if (legacyReason) {
+      const nativeAbort = AbortController.prototype.abort;
+      vi.spyOn(AbortController.prototype, "abort").mockImplementation(function (
+        this: AbortController,
+      ) {
+        nativeAbort.call(this);
+      });
+      Object.defineProperty(AbortSignal.prototype, "reason", {
+        configurable: true,
+        get: () => undefined,
+      });
+    }
+    Object.defineProperty(AbortSignal, "any", { configurable: true, value: undefined });
+    Object.defineProperty(AbortSignal, "timeout", { configurable: true, value: undefined });
+    try {
+      const initialize = vi.fn();
+      window.google = { accounts: { id: { initialize, prompt: vi.fn(), cancel: vi.fn() } } };
+      const fetchSpy = vi.fn((_url: string, init: RequestInit) => {
+        if (outcome === "success")
+          return Promise.resolve(
+            Response.json({
+              challengeId: "challenge",
+              nonce: "nonce",
+              clientId: "gid",
+              expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+            }),
+          );
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+        });
+      });
+      vi.stubGlobal("fetch", fetchSpy);
+      mountOneTap({ delayMs: 0 });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      if (outcome === "timeout") {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+        expect(tracked[0].properties).toMatchObject({
+          stage: "challenge",
+          failure_reason: "browser_timeout",
+          error_code: "NETWORK_TIMEOUT",
+        });
+      } else if (outcome === "cancel") {
+        await act(async () => {
+          suppressOneTapAfterConfirmedLogout();
+        });
+        expect(tracked[0].properties).toMatchObject({
+          stage: "challenge",
+          outcome: "cancelled",
+          failure_reason: "cancelled",
+        });
+      } else {
+        expect(initialize).toHaveBeenCalledTimes(1);
+        const requestSignal = fetchSpy.mock.calls[0][1].signal!;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+        // A completed request must no longer be aborted by its deadline.
+        expect(requestSignal.aborted).toBe(false);
+        expect(tracked[0].properties).toMatchObject({ stage: "challenge", outcome: "success" });
+      }
+    } finally {
+      if (any) Object.defineProperty(AbortSignal, "any", any);
+      else Reflect.deleteProperty(AbortSignal, "any");
+      if (timeout) Object.defineProperty(AbortSignal, "timeout", timeout);
+      else Reflect.deleteProperty(AbortSignal, "timeout");
+      if (legacyReason) {
+        if (reason) Object.defineProperty(AbortSignal.prototype, "reason", reason);
+        else Reflect.deleteProperty(AbortSignal.prototype, "reason");
+      }
+    }
+  },
+);
