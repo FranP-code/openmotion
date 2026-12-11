@@ -189,7 +189,13 @@ export function createTracker<const R extends Registry>(options: {
     if (!validPending(options.registry, raw)) return "invalid";
     if (seen.has(raw.event_id)) return "duplicate";
     if (queue.length >= maxQueue) return "full";
-    queue.push(structuredClone(raw));
+    // PendingEvent has validated primitive fields and two flat records. Take a
+    // detached snapshot even on browsers that lack structuredClone.
+    queue.push({
+      ...raw,
+      properties: { ...raw.properties },
+      ...(raw.host_context ? { host_context: { ...raw.host_context } } : {}),
+    });
     seen.add(raw.event_id);
     // shortcut: process-local queue and dedup; add durable storage only if crash recovery is required.
     if (seen.size > 2048) seen.delete(seen.values().next().value!);

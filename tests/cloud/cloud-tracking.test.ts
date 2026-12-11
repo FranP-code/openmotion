@@ -16,7 +16,7 @@ import {
   serializeTrackingRuntimeConfigTag,
 } from "../../shared/tracking-runtime-config.ts";
 import { createAppTracking } from "../../shared/tracking.ts";
-import { validProperties } from "../../tracking/core.ts";
+import { createTracker, validProperties, type PendingEvent } from "../../tracking/core.ts";
 import { omEvents } from "../../tracking/events.ts";
 import {
   CLOUD_ALLOWED_STUDIO_EVENTS,
@@ -2037,5 +2037,50 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(creates[1].properties.creation_route, "template");
     assert.equal(creates[1].properties.effect_status, "not_applied");
     assert.equal(creates[1].properties.error_code, "INVALID_ARGUMENT");
+  });
+});
+
+test("tracker queues detached validated event records without structuredClone", async (t) => {
+  t.mock.method(globalThis, "structuredClone", () => {
+    throw new ReferenceError("structuredClone is not defined");
+  });
+  const received: PendingEvent[] = [];
+  const tracker = createTracker({
+    registry: { sample: { fields: { result: "code" }, required: ["result"] } },
+    entrypoint: "studio",
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async (events) => {
+      received.push(...events);
+      return "accepted";
+    },
+  });
+  const raw: PendingEvent = {
+    event: "sample",
+    event_id: crypto.randomUUID(),
+    occurred_at: new Date().toISOString(),
+    entrypoint: "studio",
+    device_timezone: null,
+    utc_offset_minutes: 0,
+    properties: { result: "before" },
+    host_context: {
+      host_agent: "codex",
+      host_agent_source: "mcp_client_info",
+      mcp_client_name: "codex",
+    },
+  };
+  assert.equal(tracker.ingest(raw), "queued");
+  assert.equal(tracker.ingest(raw), "duplicate");
+  raw.properties.result = "after";
+  raw.host_context!.mcp_client_name = "changed";
+  raw.event = "changed";
+  assert.equal(await tracker.flush(), "accepted");
+  assert.equal(received.length, 1);
+  assert.equal(received[0].event, "sample");
+  assert.deepEqual(received[0].properties, { result: "before" });
+  assert.deepEqual(received[0].host_context, {
+    host_agent: "codex",
+    host_agent_source: "mcp_client_info",
+    mcp_client_name: "codex",
   });
 });
