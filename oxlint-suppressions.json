@@ -10,6 +10,14 @@
     },
     "od/no-process-env": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  ".github/scripts/motion-registry.mjs": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   ".github/scripts/motion-release-notes.mjs": {
@@ -21,6 +29,9 @@
     },
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 7
     }
   },
   ".github/scripts/motion-release.mjs": {
@@ -30,16 +41,19 @@
     "od/no-process-env": {
       "count": 28
     },
+    "od/no-product-token": {
+      "count": 9
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   ".github/scripts/motion-scan.mjs": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 2
     }
   },
   ".github/scripts/notify-cloud-test.mjs": {
@@ -49,6 +63,9 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 1
     }
@@ -56,6 +73,9 @@
   ".github/scripts/orbit-publish-cloud-test.mjs": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 11
     }
   },
   ".github/scripts/publish-install-guide.mjs": {
@@ -64,17 +84,20 @@
     },
     "od/no-process-env": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 3
     }
   },
   ".github/scripts/publish-template-catalog.mjs": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-error-message-match": {
       "count": 1
     },
     "od/no-process-env": {
       "count": 11
+    },
+    "od/no-product-token": {
+      "count": 6
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -83,6 +106,9 @@
   ".github/scripts/template-runtime-check.mjs": {
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 5
     },
     "od/no-raw-fetch": {
       "count": 1
@@ -95,11 +121,11 @@
     }
   },
   "design-projects.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "od/no-api-path-literal": {
-      "count": 2
+      "count": 1
+    },
+    "od/no-product-token": {
+      "count": 5
     },
     "od/no-swallowed-catch": {
       "count": 7
@@ -116,6 +142,9 @@
   "desktop/scripts/build.mjs": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 15
     }
   },
   "desktop/scripts/notarize.cjs": {
@@ -133,6 +162,9 @@
     "od/no-process-env": {
       "count": 33
     },
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -141,6 +173,9 @@
     "od/no-process-env": {
       "count": 12
     },
+    "od/no-product-token": {
+      "count": 8
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -148,6 +183,9 @@
   "desktop/scripts/resolve-release-version.mjs": {
     "od/no-process-env": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "desktop/scripts/sign-mac.cjs": {
@@ -162,9 +200,6 @@
     }
   },
   "desktop/src/auth-handoff.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 1
     },
@@ -188,14 +223,17 @@
     }
   },
   "desktop/src/env-switcher.ts": {
-    "no-control-regex": {
-      "count": 2
+    "od/no-product-token": {
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 3
     }
   },
   "desktop/src/ipc-guard.ts": {
+    "od/no-product-token": {
+      "count": 14
+    },
     "od/no-swallowed-catch": {
       "count": 4
     }
@@ -246,6 +284,9 @@
     "od/no-process-env": {
       "count": 8
     },
+    "od/no-product-token": {
+      "count": 9
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -256,6 +297,9 @@
   "desktop/src/menu.ts": {
     "od/no-cjk-literal": {
       "count": 35
+    },
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "desktop/src/prefs.ts": {
@@ -264,14 +308,14 @@
     }
   },
   "desktop/src/preload.ts": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "desktop/src/protocol.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -284,6 +328,9 @@
   "desktop/src/sentry.ts": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 6
     },
     "od/no-swallowed-catch": {
       "count": 5
@@ -301,14 +348,14 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 3
     }
   },
   "desktop/src/updater.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-error-message-match": {
       "count": 2
     },
@@ -325,9 +372,6 @@
     }
   },
   "desktop/src/window-policy.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -368,6 +412,9 @@
   "drizzle.config.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "gateway/brand-assets.ts": {
@@ -378,8 +425,8 @@
       "count": 1
     }
   },
-  "gateway/brand-context.ts": {
-    "no-control-regex": {
+  "gateway/brand-catalog.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -407,11 +454,17 @@
     }
   },
   "gateway/brand-network.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "gateway/brand-package.ts": {
+    "od/no-product-token": {
+      "count": 5
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -435,14 +488,35 @@
       "count": 6
     }
   },
+  "integrations/dsh/build.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "integrations/dsh/candidate.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "integrations/dsh/config.ts": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 6
+    }
+  },
+  "integrations/dsh/download.ts": {
+    "od/no-product-token": {
+      "count": 5
     }
   },
   "integrations/dsh/install.ts": {
     "od/no-process-env": {
       "count": 5
+    },
+    "od/no-product-token": {
+      "count": 21
     },
     "od/no-raw-fetch": {
       "count": 1
@@ -457,6 +531,9 @@
     }
   },
   "integrations/dsh/plugin/src/client.tsx": {
+    "od/no-product-token": {
+      "count": 34
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -468,6 +545,9 @@
     }
   },
   "integrations/dsh/plugin/src/editing.tsx": {
+    "od/no-product-token": {
+      "count": 4
+    },
     "od/no-raw-storage": {
       "count": 1
     },
@@ -482,8 +562,26 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 12
+    },
     "od/no-raw-fetch": {
       "count": 2
+    }
+  },
+  "integrations/dsh/plugin/src/studio.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "integrations/dsh/plugin/src/templateRecommendationAction.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "integrations/dsh/plugin/src/templateRecommendationCards.ts": {
+    "od/no-product-token": {
+      "count": 15
     }
   },
   "integrations/dsh/plugin/src/useDashboardList.ts": {
@@ -513,15 +611,24 @@
     },
     "od/no-process-env": {
       "count": 6
+    },
+    "od/no-product-token": {
+      "count": 5
     }
   },
   "integrations/dsh/release.ts": {
     "od/no-process-env": {
       "count": 5
+    },
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "integrations/dsh/start.ts": {
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -531,6 +638,9 @@
     }
   },
   "mcp-ui/template-recommendations/app.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -538,6 +648,19 @@
   "mcp-ui/template-recommendations/i18n.ts": {
     "od/no-cjk-literal": {
       "count": 89
+    },
+    "od/no-product-token": {
+      "count": 27
+    }
+  },
+  "mcp-ui/template-recommendations/native.ts": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "packages/connect-script/cli.ts": {
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "packages/connect-script/server.ts": {
@@ -553,6 +676,9 @@
   "packages/design-system/catalog-view.js": {
     "od/no-cjk-literal": {
       "count": 46
+    },
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "packages/design-system/catalog.js": {
@@ -561,6 +687,9 @@
     },
     "od/no-cjk-literal": {
       "count": 34
+    },
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-raw-fetch": {
       "count": 3
@@ -573,6 +702,16 @@
     },
     "unicorn/no-useless-spread": {
       "count": 1
+    }
+  },
+  "packages/design-system/hosted-fonts.mjs": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "packages/design-system/index.js": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "packages/design-system/inline-feedback.ts": {
@@ -588,6 +727,9 @@
   "packages/design-system/metadata.js": {
     "od/no-cjk-literal": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "packages/design-system/theme.js": {
@@ -610,13 +752,13 @@
     }
   },
   "packages/design-system/workbench/server.js": {
-    "od/no-api-path-literal": {
-      "count": 3
-    },
     "od/no-cjk-literal": {
       "count": 11
     },
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "unicorn/no-useless-fallback-in-spread": {
@@ -647,6 +789,11 @@
   "packages/edit-core/canvas-position.ts": {
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "packages/edit-core/captions.ts": {
+    "od/no-product-token": {
+      "count": 5
     }
   },
   "packages/edit-core/clipboard-payload.ts": {
@@ -703,6 +850,9 @@
     }
   },
   "packages/local-atoms/credential.ts": {
+    "od/no-product-token": {
+      "count": 6
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -719,15 +869,15 @@
     }
   },
   "packages/local-atoms/exec.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-process-env": {
       "count": 2
     }
   },
   "packages/local-atoms/install-component.ts": {
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
@@ -738,12 +888,20 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 3
     }
   },
-  "packages/motion-package/index.mjs": {
-    "no-control-regex": {
+  "packages/motion/src/fonts.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "packages/motion/src/hosted-fonts.d.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -756,11 +914,17 @@
     }
   },
   "packages/observability/config.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "packages/observability/sanitize.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -768,11 +932,29 @@
   "packages/observability/vite.ts": {
     "od/no-process-env": {
       "count": 3
+    },
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "packages/open-design-ui/site/handbook.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "packages/open-design-ui/site/main.tsx": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "packages/open-design-ui/site/navigation.tsx": {
     "od/no-window-bus": {
       "count": 1
+    }
+  },
+  "packages/signed-config/default-config.ts": {
+    "od/no-product-token": {
+      "count": 4
     }
   },
   "packages/signed-config/store.ts": {
@@ -795,12 +977,28 @@
     "od/no-cjk-literal": {
       "count": 15
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
+  "scripts/boundary/motion-package-graph.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "scripts/build-local-edit.mjs": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "scripts/build-onboarding-previews.mjs": {
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-raw-fetch": {
@@ -812,6 +1010,19 @@
   },
   "scripts/build-open-design-ui.mjs": {
     "no-unused-vars": {
+      "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "scripts/build-template-cards.mjs": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "scripts/build-template-guide.mjs": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -844,11 +1055,19 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 8
+    },
     "od/no-swallowed-catch": {
       "count": 1
     },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 1
+    }
+  },
+  "scripts/check-readme-resources.mjs": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "scripts/check-repository-storage.ts": {
@@ -859,11 +1078,17 @@
   "scripts/check-routing.ts": {
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "scripts/check-source-update.mjs": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-swallowed-catch": {
       "count": 3
@@ -874,17 +1099,33 @@
       "count": 1
     }
   },
+  "scripts/check.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "scripts/cleanup-harness-bundles.mjs": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
   "scripts/codex-host-handoff.mjs": {
     "od/no-process-env": {
       "count": 3
     },
     "od/no-product-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 9
     }
   },
   "scripts/connect-local-agent.mjs": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -898,8 +1139,16 @@
       "count": 3
     }
   },
+  "scripts/design-tokens.ts": {
+    "od/no-product-token": {
+      "count": 19
+    }
+  },
   "scripts/diagnostics.mjs": {
     "od/no-process-env": {
+      "count": 2
+    },
+    "od/no-product-token": {
       "count": 2
     },
     "od/no-swallowed-catch": {
@@ -909,6 +1158,9 @@
   "scripts/export-adapters.ts": {
     "od/no-cjk-literal": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 22
     }
   },
   "scripts/generate-template-filmstrips.ts": {
@@ -919,21 +1171,53 @@
   "scripts/init-s3.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "scripts/inline-onboarding.mjs": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "scripts/inline-storyboard.mjs": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "scripts/install-guide.mjs": {
+    "od/no-product-token": {
+      "count": 6
+    }
+  },
+  "scripts/install-library-skill.mjs": {
+    "od/no-product-token": {
+      "count": 106
     }
   },
   "scripts/install-onboarding.mjs": {
     "od/no-process-env": {
       "count": 10
+    },
+    "od/no-product-token": {
+      "count": 9
     }
   },
   "scripts/install-public-skill.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 9
+    }
+  },
+  "scripts/lib/dev-backend.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "scripts/mcp-client.mjs": {
@@ -943,6 +1227,9 @@
     "od/no-process-env": {
       "count": 2
     },
+    "od/no-product-token": {
+      "count": 4
+    },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 2
     }
@@ -950,6 +1237,14 @@
   "scripts/merge-prepared-pr.ts": {
     "od/no-process-env": {
       "count": 5
+    },
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "scripts/onboarding-catalog.ts": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "scripts/open-template-library.ts": {
@@ -960,6 +1255,14 @@
   "scripts/package-in-repo-game-templates.ts": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "scripts/prepare-font.ts": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "scripts/prepare-pr-media.ts": {
@@ -968,6 +1271,9 @@
     },
     "od/no-process-env": {
       "count": 17
+    },
+    "od/no-product-token": {
+      "count": 6
     },
     "od/no-raw-fetch": {
       "count": 6
@@ -979,13 +1285,13 @@
     }
   },
   "scripts/runtime-assets.mjs": {
-    "no-control-regex": {
-      "count": 1
-    },
     "no-unused-expressions": {
       "count": 1
     },
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-raw-fetch": {
@@ -995,6 +1301,9 @@
   "scripts/sign-desktop-config.mjs": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 19
     }
   },
   "scripts/source-build-state.mjs": {
@@ -1008,6 +1317,9 @@
     },
     "od/no-product-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 18
     }
   },
   "scripts/sync-brand-websites.ts": {
@@ -1022,6 +1334,9 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1034,8 +1349,8 @@
       "count": 1
     }
   },
-  "scripts/template-library.ts": {
-    "no-control-regex": {
+  "scripts/ui-metrics.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -1066,6 +1381,9 @@
   "scripts/vision-runtime.mjs": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "shared/asset-library.ts": {
@@ -1074,8 +1392,13 @@
     }
   },
   "shared/asset-names.ts": {
-    "no-control-regex": {
+    "od/no-product-token": {
       "count": 1
+    }
+  },
+  "shared/asset-tools.ts": {
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "shared/audio-kind.ts": {
@@ -1083,8 +1406,18 @@
       "count": 1
     }
   },
+  "shared/black-friday-skills.ts": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
   "shared/brand-catalog.ts": {
     "od/no-api-path-literal": {
+      "count": 1
+    }
+  },
+  "shared/brand-kit.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -1112,12 +1445,22 @@
       "count": 3
     }
   },
-  "shared/conversation.ts": {
-    "no-control-regex": {
+  "shared/clip-move-guide.ts": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "shared/connect-script-protocol.ts": {
+    "od/no-product-token": {
       "count": 1
-    },
+    }
+  },
+  "shared/conversation.ts": {
     "od/no-cjk-literal": {
       "count": 5
+    },
+    "od/no-product-token": {
+      "count": 7
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1137,6 +1480,14 @@
     },
     "od/no-locale-branch": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 32
+    }
+  },
+  "shared/design-tools.ts": {
+    "od/no-product-token": {
+      "count": 12
     }
   },
   "shared/desktop-auth-handoff.ts": {
@@ -1145,6 +1496,9 @@
     }
   },
   "shared/desktop-builtin-rules.ts": {
+    "od/no-product-token": {
+      "count": 17
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -1152,6 +1506,11 @@
   "shared/entry.ts": {
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "shared/font-catalog.ts": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "shared/fuzzy-search.ts": {
@@ -1162,14 +1521,25 @@
   "shared/game-contract.ts": {
     "od/no-cjk-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "shared/game-static-play.ts": {
     "od/no-process-env": {
       "count": 2
     },
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "shared/game-tools.ts": {
+    "od/no-product-token": {
+      "count": 27
     }
   },
   "shared/generation-options.ts": {
@@ -1178,13 +1548,28 @@
     }
   },
   "shared/hosted-template-catalog.ts": {
-    "no-control-regex": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "shared/hyperframes-capture-fix.mjs": {
+    "od/no-product-token": {
       "count": 1
+    }
+  },
+  "shared/inline-onboarding-renderer.ts": {
+    "od/no-product-token": {
+      "count": 7
     }
   },
   "shared/inline-video-result.js": {
     "od/no-error-message-match": {
       "count": 1
+    }
+  },
+  "shared/inline-video.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "shared/integration.ts": {
@@ -1197,6 +1582,9 @@
     "od/no-locale-branch": {
       "count": 10
     },
+    "od/no-product-token": {
+      "count": 75
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1206,25 +1594,46 @@
       "count": 27
     }
   },
+  "shared/library-skill-catalog.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "shared/mcp-registry.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
   "shared/mcp-template-recommendations.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 7
     },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "shared/opendesign-urls.ts": {
-    "no-control-regex": {
-      "count": 1
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "shared/ordered-text-edits.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
   "shared/phase1-tools.ts": {
     "od/no-cjk-literal": {
       "count": 5
+    },
+    "od/no-product-token": {
+      "count": 47
     }
   },
   "shared/platform-export.ts": {
@@ -1233,11 +1642,19 @@
     },
     "od/no-locale-branch": {
       "count": 14
+    },
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "shared/preview-asset-name.ts": {
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "shared/preview-canvas-framing.ts": {
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "shared/preview-visual-insert.ts": {
@@ -1251,11 +1668,27 @@
     },
     "od/no-locale-branch": {
       "count": 3
+    },
+    "od/no-product-token": {
+      "count": 4
     }
   },
   "shared/project-archive.ts": {
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
+  "shared/project-file-guide.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "shared/project-management.ts": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "shared/project-source-url.ts": {
@@ -1264,15 +1697,10 @@
     }
   },
   "shared/project-validation.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "od/no-cjk-literal": {
       "count": 4
-    }
-  },
-  "shared/project-zip.ts": {
-    "no-control-regex": {
+    },
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -1281,22 +1709,30 @@
       "count": 1
     }
   },
+  "shared/public-names.mjs": {
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
   "shared/render-failure.ts": {
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "shared/render-name.ts": {
-    "no-control-regex": {
+    "od/no-product-token": {
       "count": 1
     }
   },
-  "shared/repository-template-catalog.ts": {
-    "no-control-regex": {
+  "shared/repository-media.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
   "shared/review-comments.ts": {
+    "od/no-product-token": {
+      "count": 10
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1304,6 +1740,9 @@
   "shared/scenario-content.ts": {
     "od/no-cjk-literal": {
       "count": 90
+    },
+    "od/no-product-token": {
+      "count": 4
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1320,8 +1759,8 @@
     }
   },
   "shared/scenarios.ts": {
-    "no-control-regex": {
-      "count": 5
+    "od/no-product-token": {
+      "count": 96
     }
   },
   "shared/search-synonyms.ts": {
@@ -1332,16 +1771,19 @@
   "shared/session.ts": {
     "od/no-cjk-literal": {
       "count": 1
-    }
-  },
-  "shared/signed-config.ts": {
-    "no-control-regex": {
-      "count": 1
+    },
+    "od/no-product-token": {
+      "count": 4
     }
   },
   "shared/spa-routes.ts": {
     "od/no-api-path-literal": {
       "count": 3
+    }
+  },
+  "shared/studio-catalog.ts": {
+    "od/no-product-token": {
+      "count": 44
     }
   },
   "shared/studio-fonts.ts": {
@@ -1355,11 +1797,11 @@
     }
   },
   "shared/studio-render-attempts.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "no-useless-escape": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 4
@@ -1376,8 +1818,8 @@
     }
   },
   "shared/template-guide.ts": {
-    "no-control-regex": {
-      "count": 1
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1391,9 +1833,25 @@
   "shared/template-prompts.ts": {
     "od/no-cjk-literal": {
       "count": 9
+    },
+    "od/no-product-token": {
+      "count": 14
+    }
+  },
+  "shared/template-search-brief.ts": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "shared/text-patch.ts": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "shared/tracking-runtime-config.ts": {
+    "od/no-product-token": {
+      "count": 8
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -1402,8 +1860,16 @@
     "od/no-process-env": {
       "count": 11
     },
+    "od/no-product-token": {
+      "count": 8
+    },
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "shared/transcript-workflow.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "shared/video-compare.ts": {
@@ -1414,16 +1880,47 @@
   "shared/webmcp-tools.ts": {
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
+  "shared/workflow-entry.js": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "shared/workflow.ts": {
+    "od/no-product-token": {
+      "count": 103
+    },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "skills/openmotion-recreate/assets/reconstruction.js": {
+    "od/no-product-token": {
       "count": 1
     }
   },
   "skills/openmotion-recreate/scripts/measure_frame.mjs": {
     "od/no-process-env": {
       "count": 2
+    }
+  },
+  "skills/openmotion-recreate/scripts/vision-tools.mjs": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "skills/openmotion-template-to-video/scripts/delivery.mjs": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "skills/openmotion-template-to-video/scripts/playback.mjs": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "src/auth/amr-identity.ts": {
@@ -1435,14 +1932,14 @@
     }
   },
   "src/auth/desktop-handoff.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 8
     }
   },
   "src/auth/middleware.ts": {
+    "od/no-product-token": {
+      "count": 7
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1450,6 +1947,9 @@
   "src/auth/oauth21.ts": {
     "od/no-cjk-literal": {
       "count": 28
+    },
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 6
@@ -1461,25 +1961,19 @@
     }
   },
   "src/auth/pat.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "src/auth/preview-token.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 4
     }
   },
   "src/auth/routes.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
-    "od/no-api-path-literal": {
-      "count": 5
-    },
     "od/no-error-message-match": {
       "count": 1
     },
@@ -1488,18 +1982,19 @@
     }
   },
   "src/auth/session.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 8
-    }
-  },
-  "src/auth/store.ts": {
-    "no-control-regex": {
-      "count": 1
     }
   },
   "src/cloud-tracking.ts": {
     "od/no-process-env": {
       "count": 3
+    },
+    "od/no-product-token": {
+      "count": 19
     },
     "od/no-swallowed-catch": {
       "count": 3
@@ -1508,28 +2003,39 @@
   "src/db/migrate.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "src/entrypoints/api.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "no-unused-vars": {
       "count": 1
     },
     "od/no-api-path-literal": {
-      "count": 85
+      "count": 5
     },
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 20
     },
     "od/no-swallowed-catch": {
       "count": 11
     }
   },
+  "src/entrypoints/worker.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "src/infra/config.ts": {
     "od/no-process-env": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 9
     }
   },
   "src/infra/logger.ts": {
@@ -1551,9 +2057,6 @@
     }
   },
   "src/infra/storage.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1564,14 +2067,22 @@
     }
   },
   "src/mcp/import-assets.ts": {
-    "no-control-regex": {
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 8
     }
   },
+  "src/mcp/project-file-read.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "src/mcp/resources.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -1579,6 +2090,14 @@
   "src/mcp/server.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "src/mcp/tool-dispatcher.ts": {
+    "od/no-product-token": {
+      "count": 36
     }
   },
   "src/routes/account.ts": {
@@ -1587,8 +2106,8 @@
     }
   },
   "src/routes/archives.ts": {
-    "od/no-api-path-literal": {
-      "count": 3
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1608,35 +2127,24 @@
     }
   },
   "src/routes/models.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 6
     }
   },
-  "src/routes/onboarding.ts": {
-    "od/no-api-path-literal": {
-      "count": 2
-    }
-  },
   "src/routes/projects.ts": {
-    "od/no-api-path-literal": {
-      "count": 28
-    },
     "od/no-swallowed-catch": {
       "count": 15
     }
   },
   "src/routes/sessions.ts": {
-    "od/no-api-path-literal": {
-      "count": 9
-    },
     "od/no-swallowed-catch": {
       "count": 6
     }
   },
   "src/services/asset-library-service.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "od/no-swallowed-catch": {
       "count": 6
     }
@@ -1654,6 +2162,9 @@
   "src/services/builtin-template-source.ts": {
     "od/no-cjk-literal": {
       "count": 7
+    },
+    "od/no-product-token": {
+      "count": 10
     }
   },
   "src/services/catalog-filmstrip-autobake.ts": {
@@ -1662,11 +2173,11 @@
     }
   },
   "src/services/catalog-service.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 6
+    },
+    "od/no-product-token": {
+      "count": 4
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1675,14 +2186,12 @@
       "count": 2
     }
   },
-  "src/services/catalog-template-source.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "src/services/cloud-onboarding.ts": {
     "od/no-error-message-match": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 9
     }
   },
   "src/services/export-service.ts": {
@@ -1691,14 +2200,14 @@
     }
   },
   "src/services/game-asset-search-service.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "src/services/game-catalog-service.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 2
     },
@@ -1715,16 +2224,19 @@
     "od/no-api-path-literal": {
       "count": 4
     },
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 3
     }
   },
   "src/services/project-archive-service.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 5
     },
     "od/no-swallowed-catch": {
       "count": 5
@@ -1748,6 +2260,11 @@
       "count": 4
     }
   },
+  "src/services/welcome-bootstrap.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "src/services/work-rounds-service.ts": {
     "unicorn/no-useless-fallback-in-spread": {
       "count": 2
@@ -1757,11 +2274,24 @@
     "no-unused-vars": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 6
+    },
     "od/no-swallowed-catch": {
       "count": 1
     },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 1
+    }
+  },
+  "src/studio/context.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "src/studio/engine/composition-filmstrip-sprite.ts": {
+    "od/no-product-token": {
+      "count": 8
     }
   },
   "src/studio/engine/lint-project.ts": {
@@ -1772,12 +2302,17 @@
   "src/studio/engine/preview-bridge.ts": {
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "src/studio/engine/preview-browser-export.ts": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "src/studio/engine/preview-bundler.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "no-unused-vars": {
       "count": 1
     },
@@ -1785,6 +2320,9 @@
       "count": 5
     },
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
@@ -1799,13 +2337,31 @@
       "count": 1
     }
   },
-  "src/studio/etag.ts": {
-    "no-control-regex": {
-      "count": 2
+  "src/studio/engine/preview-live-edits.ts": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "src/studio/engine/preview-parked-scene.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "src/studio/engine/preview-scene-fragment.ts": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "src/studio/engine/standalone-html-sources.ts": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "src/studio/fonts-catalog.ts": {
     "od/no-process-env": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
@@ -1816,59 +2372,44 @@
     "no-unused-vars": {
       "count": 1
     },
-    "od/no-api-path-literal": {
-      "count": 4
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "src/studio/routes/file-mutations.ts": {
-    "od/no-api-path-literal": {
-      "count": 16
-    },
     "od/no-swallowed-catch": {
       "count": 16
     }
   },
   "src/studio/routes/files.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
-    "od/no-api-path-literal": {
-      "count": 11
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-swallowed-catch": {
       "count": 11
     }
   },
   "src/studio/routes/fonts.ts": {
-    "od/no-api-path-literal": {
-      "count": 5
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "src/studio/routes/gsap.ts": {
-    "od/no-api-path-literal": {
-      "count": 13
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "src/studio/routes/history.ts": {
-    "od/no-api-path-literal": {
-      "count": 14
-    },
     "od/no-swallowed-catch": {
       "count": 5
     }
   },
   "src/studio/routes/lint-selection-system.ts": {
     "od/no-api-path-literal": {
-      "count": 16
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 11
@@ -1876,42 +2417,31 @@
   },
   "src/studio/routes/media.ts": {
     "od/no-api-path-literal": {
-      "count": 12
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 7
     }
   },
-  "src/studio/routes/preview-bridge-assets.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    }
-  },
   "src/studio/routes/preview.ts": {
     "od/no-api-path-literal": {
-      "count": 9
+      "count": 6
+    },
+    "od/no-product-token": {
+      "count": 5
     },
     "od/no-swallowed-catch": {
       "count": 4
     }
   },
   "src/studio/routes/projects.ts": {
-    "od/no-api-path-literal": {
-      "count": 4
-    },
     "od/no-swallowed-catch": {
       "count": 3
     }
   },
   "src/studio/routes/render.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "no-useless-escape": {
       "count": 1
-    },
-    "od/no-api-path-literal": {
-      "count": 7
     },
     "od/no-swallowed-catch": {
       "count": 9
@@ -1932,7 +2462,7 @@
   },
   "src/workers/filmstrip-renderer.ts": {
     "od/no-api-path-literal": {
-      "count": 6
+      "count": 4
     },
     "od/no-process-env": {
       "count": 2
@@ -1953,6 +2483,9 @@
     "od/no-process-env": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 19
     }
@@ -1963,9 +2496,6 @@
     }
   },
   "src/workers/render-export.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-error-message-match": {
       "count": 1
     },
@@ -1982,6 +2512,9 @@
   "src/workers/worker.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 6
     },
     "od/no-swallowed-catch": {
       "count": 3
@@ -2030,6 +2563,11 @@
       "count": 2
     }
   },
+  "studio/src/components/LintModal.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/components/OpenInDesktopButton.tsx": {
     "od/no-api-path-literal": {
       "count": 1
@@ -2046,6 +2584,11 @@
   "studio/src/components/StudioErrorBoundary.test.tsx": {
     "od/no-raw-storage": {
       "count": 3
+    }
+  },
+  "studio/src/components/StudioErrorBoundary.tsx": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/src/components/StudioLeftPanels.tsx": {
@@ -2266,8 +2809,8 @@
     }
   },
   "studio/src/components/editor/isolatedSourceTarget.ts": {
-    "no-control-regex": {
-      "count": 1
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "studio/src/components/editor/manualEditingAvailability.ts": {
@@ -2569,6 +3112,9 @@
   "studio/src/components/renders/RenderQueueItem.tsx": {
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/src/components/renders/renderSettings.ts": {
@@ -2606,11 +3152,11 @@
     }
   },
   "studio/src/components/renders/useRenderQueue.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 2
@@ -2636,11 +3182,6 @@
   },
   "studio/src/components/sidebar/AssetContextMenu.test.tsx": {
     "od/no-window-bus": {
-      "count": 1
-    }
-  },
-  "studio/src/components/sidebar/AssetContextMenu.tsx": {
-    "no-control-regex": {
       "count": 1
     }
   },
@@ -2680,11 +3221,6 @@
       "count": 1
     }
   },
-  "studio/src/components/sidebar/InlineAssetRename.tsx": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "studio/src/components/sidebar/assetUsage.test.ts": {
     "od/no-api-path-literal": {
       "count": 9
@@ -2692,7 +3228,7 @@
   },
   "studio/src/components/sidebar/assetUsage.ts": {
     "od/no-api-path-literal": {
-      "count": 2
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -2755,6 +3291,9 @@
     }
   },
   "studio/src/design/DesignProjectEditor.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 4
     },
@@ -2819,6 +3358,56 @@
       "count": 1
     }
   },
+  "studio/src/game/FableModelHubView.tsx": {
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
+  "studio/src/game/GameAgentLaunchModal.tsx": {
+    "od/no-product-token": {
+      "count": 11
+    }
+  },
+  "studio/src/game/GameAgentSetup.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "studio/src/game/GameAssetsSection.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "studio/src/game/GameProject.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "studio/src/game/GameStudio.tsx": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "studio/src/game/McpGameStudioLink.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "studio/src/game/SuperAgentPromptPage.tsx": {
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
+  "studio/src/game/gameClientPrompts.ts": {
+    "od/no-product-token": {
+      "count": 17
+    }
+  },
+  "studio/src/game/gameTracking.ts": {
+    "od/no-product-token": {
+      "count": 47
+    }
+  },
   "studio/src/hooks/canvasQuickSaves.test.tsx": {
     "od/no-api-path-literal": {
       "count": 1
@@ -2833,9 +3422,6 @@
     }
   },
   "studio/src/hooks/cloudProjectUpload.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 8
     },
@@ -3174,6 +3760,9 @@
     "od/no-api-path-literal": {
       "count": 10
     },
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 3
     },
@@ -3417,12 +4006,28 @@
     }
   },
   "studio/src/legacy-host/billing.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "studio/src/legacy-host/mountLegacyStudio.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/legacy-host/tracking.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
   "studio/src/legacy-shell/billing/EntitlementPromoModal.tsx": {
     "od/no-constant-flag": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
@@ -3434,17 +4039,31 @@
       "count": 2
     }
   },
+  "studio/src/legacy-shell/billing/PricingEntry.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/legacy-shell/chrome/ApplicationChrome.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 1
     }
   },
   "studio/src/legacy-shell/runtime/localConnectBridge.ts": {
+    "od/no-product-token": {
+      "count": 5
+    },
     "od/no-swallowed-catch": {
       "count": 7
     }
   },
   "studio/src/legacy-shell/runtime/platformHost.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 16
     }
@@ -3455,6 +4074,9 @@
     }
   },
   "studio/src/legacy-shell/session/googleOneTap.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 2
     },
@@ -3480,6 +4102,9 @@
     }
   },
   "studio/src/legacy-shell/settings/AccountSettings.tsx": {
+    "od/no-product-token": {
+      "count": 10
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -3488,6 +4113,9 @@
     }
   },
   "studio/src/legacy-shell/settings/AgentSettings.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     },
@@ -3497,6 +4125,9 @@
   },
   "studio/src/legacy-shell/settings/DiagnosticExport.tsx": {
     "od/no-error-message-match": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -3511,16 +4142,30 @@
   "studio/src/legacy-shell/settings/ModelSettings.tsx": {
     "no-unused-vars": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "studio/src/legacy-shell/settings/PrivacySettings.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 1
+    }
+  },
+  "studio/src/legacy-shell/settings/ProviderSetupNotice.tsx": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "studio/src/legacy-shell/settings/SettingsCenter.tsx": {
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 3
     },
     "od/no-raw-fetch": {
       "count": 1
@@ -3529,17 +4174,15 @@
       "count": 2
     }
   },
-  "studio/src/legacy-shell/settings/settingsValidation.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "studio/src/legacy-shell/settings/useProviderDirectory.ts": {
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "studio/src/legacy-shell/tracking/tracertClient.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 13
     }
@@ -3553,6 +4196,9 @@
     }
   },
   "studio/src/legacy-shell/tracking/trackingDeviceId.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-storage": {
       "count": 6
     },
@@ -3562,6 +4208,9 @@
   },
   "studio/src/main.tsx": {
     "od/no-error-message-match": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
@@ -3617,11 +4266,6 @@
       "count": 1
     }
   },
-  "studio/src/motion/AssetLibraryImport.test.tsx": {
-    "od/no-api-path-literal": {
-      "count": 1
-    }
-  },
   "studio/src/motion/AssetsPage.test.tsx": {
     "od/no-api-path-literal": {
       "count": 2
@@ -3663,6 +4307,9 @@
     "od/no-error-message-match": {
       "count": 1
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 3
     }
@@ -3688,6 +4335,11 @@
   "studio/src/motion/BrandKitInspector.tsx": {
     "od/no-swallowed-catch": {
       "count": 3
+    }
+  },
+  "studio/src/motion/BrandKitLivePreview.tsx": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "studio/src/motion/BrandKitPage.test.tsx": {
@@ -3731,6 +4383,9 @@
     }
   },
   "studio/src/motion/CaptionsPanel.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 4
     }
@@ -3780,8 +4435,21 @@
     }
   },
   "studio/src/motion/ExploreSpotlight.tsx": {
+    "od/no-product-token": {
+      "count": 4
+    },
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "studio/src/motion/ExploreStories.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "studio/src/motion/ExploreStudios.tsx": {
+    "od/no-product-token": {
+      "count": 8
     }
   },
   "studio/src/motion/GenerationParameters.test.tsx": {
@@ -3819,6 +4487,9 @@
     "od/no-locale-branch": {
       "count": 3
     },
+    "od/no-product-token": {
+      "count": 6
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -3843,11 +4514,27 @@
     },
     "od/no-locale-branch": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 5
     }
   },
   "studio/src/motion/McpDeveloperDrawer.tsx": {
     "no-unused-vars": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 27
+    }
+  },
+  "studio/src/motion/McpManualConfiguration.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/McpSiteFooter.tsx": {
+    "od/no-product-token": {
+      "count": 4
     }
   },
   "studio/src/motion/McpTemplateShowcase.tsx": {
@@ -3868,6 +4555,11 @@
       "count": 3
     }
   },
+  "studio/src/motion/MobileEditorDesktopGuide.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/motion/ModelHub.test.tsx": {
     "od/no-api-path-literal": {
       "count": 1
@@ -3880,6 +4572,9 @@
   },
   "studio/src/motion/ModelHub.tsx": {
     "od/no-api-path-literal": {
+      "count": 1
+    },
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-raw-fetch": {
@@ -3897,7 +4592,7 @@
       "count": 1
     },
     "od/no-api-path-literal": {
-      "count": 13
+      "count": 11
     },
     "od/no-raw-storage": {
       "count": 8
@@ -3944,7 +4639,15 @@
     }
   },
   "studio/src/motion/MotionStudioHost.tsx": {
+    "od/no-product-token": {
+      "count": 4
+    },
     "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/MotionStudioPage.tsx": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -3961,17 +4664,22 @@
       "count": 3
     }
   },
+  "studio/src/motion/OpenMotionAgentTools.tsx": {
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
   "studio/src/motion/PreviewCanvasMenu.tsx": {
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "studio/src/motion/ProjectArchives.tsx": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-error-message-match": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 5
     }
   },
   "studio/src/motion/ProjectConversation.test.tsx": {
@@ -4022,7 +4730,15 @@
       "count": 1
     }
   },
+  "studio/src/motion/SkillSubmissionLink.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/motion/SkillsPage.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -4069,7 +4785,15 @@
       "count": 2
     }
   },
+  "studio/src/motion/StudioComingSoon.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/motion/StudioIdeas.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -4090,6 +4814,16 @@
       "count": 1
     }
   },
+  "studio/src/motion/TemplateGalleryCard.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/TemplateHandoffInfo.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
   "studio/src/motion/TemplateLibraryDialog.test.tsx": {
     "od/no-api-path-literal": {
       "count": 1
@@ -4105,6 +4839,9 @@
     }
   },
   "studio/src/motion/TemplateLibraryDialog.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -4129,10 +4866,18 @@
     }
   },
   "studio/src/motion/TemplateMotionGuide.tsx": {
+    "od/no-product-token": {
+      "count": 5
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/TemplateSearchRecovery.tsx": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -4147,6 +4892,9 @@
     }
   },
   "studio/src/motion/TranscriptEditor.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
@@ -4194,6 +4942,9 @@
     "od/no-api-path-literal": {
       "count": 7
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 7
     },
@@ -4206,6 +4957,16 @@
       "count": 9
     },
     "od/no-window-bus": {
+      "count": 2
+    }
+  },
+  "studio/src/motion/billing/DiagnosticExport.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/billing/GitHubLink.tsx": {
+    "od/no-product-token": {
       "count": 2
     }
   },
@@ -4229,6 +4990,9 @@
     "od/no-cjk-literal": {
       "count": 9
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -4238,6 +5002,11 @@
       "count": 86
     },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/campaign/BlackFridayTopBanner.tsx": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -4255,6 +5024,9 @@
     }
   },
   "studio/src/motion/campaign/ExploreBlackFridaySpotlight.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -4278,14 +5050,30 @@
       "count": 1
     }
   },
+  "studio/src/motion/campaign/ModelHubCampaignLink.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/motion/campaign/campaignWindow.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/campaign/heroCampaign.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
   "studio/src/motion/campaign/magi2LaunchModalConfig.ts": {
     "od/no-locale-branch": {
       "count": 2
+    },
+    "od/no-product-token": {
+      "count": 26
     },
     "od/no-swallowed-catch": {
       "count": 11
@@ -4336,6 +5124,11 @@
       "count": 1
     }
   },
+  "studio/src/motion/exploreTracking.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/motion/gatewayClient.ts": {
     "od/no-api-path-literal": {
       "count": 1
@@ -4373,15 +5166,38 @@
   },
   "studio/src/motion/guestLoginResume.test.tsx": {
     "od/no-api-path-literal": {
-      "count": 11
+      "count": 4
     },
     "od/no-raw-storage": {
       "count": 5
     }
   },
+  "studio/src/motion/i18n/importLocaleChunk.ts": {
+    "od/no-product-token": {
+      "count": 10
+    }
+  },
+  "studio/src/motion/mcpCapabilities.ts": {
+    "od/no-product-token": {
+      "count": 164
+    }
+  },
   "studio/src/motion/mcpClients.ts": {
+    "od/no-product-token": {
+      "count": 9
+    },
     "od/no-swallowed-catch": {
       "count": 2
+    }
+  },
+  "studio/src/motion/mcpGallery.ts": {
+    "od/no-product-token": {
+      "count": 13
+    }
+  },
+  "studio/src/motion/mcpShowcaseData.ts": {
+    "od/no-product-token": {
+      "count": 13
     }
   },
   "studio/src/motion/motionDocument.ts": {
@@ -4395,6 +5211,9 @@
     }
   },
   "studio/src/motion/navigation/WorkspaceFrame.tsx": {
+    "od/no-product-token": {
+      "count": 7
+    },
     "react-hooks/exhaustive-deps": {
       "count": 3
     }
@@ -4424,6 +5243,16 @@
       "count": 8
     }
   },
+  "studio/src/motion/reviewCommentsClient.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/router/RouteViewport.tsx": {
+    "od/no-product-token": {
+      "count": 15
+    }
+  },
   "studio/src/motion/router/lazyPages.ts": {
     "od/no-swallowed-catch": {
       "count": 1
@@ -4432,22 +5261,31 @@
   "studio/src/motion/runtime/CommunityLink.tsx": {
     "od/no-cjk-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/src/motion/runtime/MotionAppShell.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
   "studio/src/motion/runtime/accountOffer.ts": {
-    "no-control-regex": {
-      "count": 1
+    "od/no-product-token": {
+      "count": 5
     },
     "od/no-swallowed-catch": {
       "count": 2
     }
   },
   "studio/src/motion/runtime/authRecoveryStore.ts": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-raw-storage": {
       "count": 13
     },
@@ -4459,6 +5297,9 @@
     }
   },
   "studio/src/motion/runtime/chunkLoadRecovery.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-storage": {
       "count": 1
     },
@@ -4467,6 +5308,9 @@
     }
   },
   "studio/src/motion/runtime/cloudRuntime.ts": {
+    "od/no-product-token": {
+      "count": 5
+    },
     "od/no-swallowed-catch": {
       "count": 3
     }
@@ -4491,6 +5335,9 @@
     }
   },
   "studio/src/motion/runtime/githubRepository.ts": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -4501,8 +5348,43 @@
       "count": 2
     }
   },
-  "studio/src/motion/runtime/reporting.ts": {
-    "no-control-regex": {
+  "studio/src/motion/runtime/legacyPricingLinks.ts": {
+    "od/no-product-token": {
+      "count": 13
+    }
+  },
+  "studio/src/motion/runtime/settingsMeta.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/runtime/workspaceHistory.ts": {
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "studio/src/motion/sceneShowcase.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/motion/skillCatalog.ts": {
+    "od/no-product-token": {
+      "count": 215
+    }
+  },
+  "studio/src/motion/skillInstructions.ts": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "studio/src/motion/skillTechniques.ts": {
+    "od/no-product-token": {
+      "count": 203
+    }
+  },
+  "studio/src/motion/soundPresets.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -4511,9 +5393,9 @@
       "count": 2
     }
   },
-  "studio/src/motion/studioTracking.test.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
+  "studio/src/motion/storageKeys.ts": {
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "studio/src/motion/studioTracking.ts": {
@@ -4549,6 +5431,9 @@
     },
     "od/no-locale-branch": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 6
     }
   },
   "studio/src/motion/templateCredits.ts": {
@@ -4573,13 +5458,24 @@
     "od/no-locale-branch": {
       "count": 2
     },
+    "od/no-product-token": {
+      "count": 4
+    },
     "od/no-swallowed-catch": {
       "count": 5
+    }
+  },
+  "studio/src/motion/templateMotionGuideDocument.ts": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "studio/src/motion/templateSearch.ts": {
     "od/no-cjk-literal": {
       "count": 3
+    },
+    "od/no-product-token": {
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -4670,6 +5566,9 @@
     },
     "od/no-cjk-literal": {
       "count": 4
+    },
+    "od/no-product-token": {
+      "count": 2
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -4911,11 +5810,6 @@
       "count": 18
     }
   },
-  "studio/src/player/components/thumbnailUtils.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    }
-  },
   "studio/src/player/components/timelineClipDragCommit.ts": {
     "od/no-swallowed-catch": {
       "count": 2
@@ -4966,6 +5860,11 @@
       "count": 3
     }
   },
+  "studio/src/player/components/useTimelinePerformanceTelemetry.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
   "studio/src/player/components/useTimelinePlayhead.test.tsx": {
     "no-setter-return": {
       "count": 1
@@ -5003,6 +5902,11 @@
   "studio/src/player/hooks/usePlaybackKeyboard.ts": {
     "od/no-swallowed-catch": {
       "count": 3
+    }
+  },
+  "studio/src/player/hooks/usePreviewFirstFrameTelemetry.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "studio/src/player/hooks/useShadowPreviewReload.ts": {
@@ -5082,6 +5986,9 @@
     }
   },
   "studio/src/player/lib/clientCompositionCapture.ts": {
+    "od/no-product-token": {
+      "count": 4
+    },
     "od/no-swallowed-catch": {
       "count": 8
     },
@@ -5095,9 +6002,6 @@
     }
   },
   "studio/src/player/lib/cloudCompositionPoster.ts": {
-    "no-control-regex": {
-      "count": 2
-    },
     "od/no-swallowed-catch": {
       "count": 2
     },
@@ -5116,6 +6020,9 @@
     }
   },
   "studio/src/player/lib/compositionSpriteCache.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -5140,7 +6047,15 @@
       "count": 2
     }
   },
+  "studio/src/player/lib/posterFileRead.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/player/lib/previewAdapter.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
       "count": 4
     }
@@ -5179,6 +6094,9 @@
   "studio/src/player/lib/remoteCompositionFilmstrip.ts": {
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 8
     },
     "od/no-swallowed-catch": {
       "count": 3
@@ -5281,6 +6199,9 @@
     }
   },
   "studio/src/render/browserExport.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -5302,6 +6223,9 @@
     }
   },
   "studio/src/render/isolatedBrowserExport.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 3
     }
@@ -5311,14 +6235,27 @@
       "count": 1
     }
   },
+  "studio/src/render/previewBrowserExportEntry.ts": {
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
   "studio/src/scenario/AssetPoolPanel.test.tsx": {
     "od/no-api-path-literal": {
       "count": 1
     }
   },
+  "studio/src/scenario/AssetPoolPanel.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
   "studio/src/scenario/ScenarioAgentModeView.tsx": {
     "od/no-locale-branch": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 4
     }
   },
   "studio/src/scenario/ScenarioHeader.tsx": {
@@ -5327,6 +6264,9 @@
     }
   },
   "studio/src/scenario/ScenarioHub.tsx": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -5337,6 +6277,9 @@
     }
   },
   "studio/src/scenario/ScenarioStage.tsx": {
+    "od/no-product-token": {
+      "count": 4
+    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -5350,6 +6293,9 @@
     }
   },
   "studio/src/scenario/ScenarioWorkspace.tsx": {
+    "od/no-product-token": {
+      "count": 11
+    },
     "od/no-swallowed-catch": {
       "count": 3
     },
@@ -5361,8 +6307,21 @@
     "od/no-api-path-literal": {
       "count": 2
     },
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-raw-fetch": {
       "count": 1
+    }
+  },
+  "studio/src/scenario/scenarioCovers.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "studio/src/scenario/stepContract.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "studio/src/scenario/steps/BindingSlot.tsx": {
@@ -5373,14 +6332,23 @@
   "studio/src/scenario/steps/BriefStep.tsx": {
     "od/no-locale-branch": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/src/scenario/steps/MediaStep.tsx": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
   },
   "studio/src/scenario/steps/MotionPanel.tsx": {
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -5402,6 +6370,9 @@
     "od/no-locale-branch": {
       "count": 7
     },
+    "od/no-product-token": {
+      "count": 3
+    },
     "od/no-swallowed-catch": {
       "count": 5
     },
@@ -5412,6 +6383,11 @@
   "studio/src/scenario/steps/briefPresets.ts": {
     "od/no-cjk-literal": {
       "count": 68
+    }
+  },
+  "studio/src/scenario/steps/stepTestHelpers.tsx": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/src/scenario/steps/stepUtils.ts": {
@@ -5477,11 +6453,6 @@
       "count": 1
     }
   },
-  "studio/src/telemetry/ioRecovery.test.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    }
-  },
   "studio/src/telemetry/ioRecovery.ts": {
     "od/no-swallowed-catch": {
       "count": 2
@@ -5507,6 +6478,9 @@
     "od/no-error-message-match": {
       "count": 2
     },
+    "od/no-product-token": {
+      "count": 6
+    },
     "od/no-raw-fetch": {
       "count": 1
     },
@@ -5517,6 +6491,9 @@
   "studio/src/template-guide/page.ts": {
     "od/no-cjk-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 11
     },
     "od/no-swallowed-catch": {
       "count": 4
@@ -5560,9 +6537,19 @@
       "count": 1
     }
   },
+  "studio/src/utils/confirmedTextSources.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
   "studio/src/utils/designInputTracking.ts": {
     "od/no-swallowed-catch": {
       "count": 1
+    }
+  },
+  "studio/src/utils/desktopHost.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "studio/src/utils/domEditSaveQueue.ts": {
@@ -5676,9 +6663,6 @@
     }
   },
   "studio/src/utils/projectCompositionPath.ts": {
-    "no-control-regex": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -5717,7 +6701,15 @@
     }
   },
   "studio/src/utils/readVersionedSource.ts": {
+    "od/no-product-token": {
+      "count": 2
+    },
     "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "studio/src/utils/rejectionTelemetry.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -5773,6 +6765,11 @@
   },
   "studio/src/utils/studioDebug.test.ts": {
     "od/no-raw-storage": {
+      "count": 2
+    }
+  },
+  "studio/src/utils/studioFileVersion.ts": {
+    "od/no-product-token": {
       "count": 2
     }
   },
@@ -5890,7 +6887,35 @@
       "count": 1
     }
   },
+  "studio/src/webmcp/tools/animationTools.ts": {
+    "od/no-product-token": {
+      "count": 15
+    }
+  },
+  "studio/src/webmcp/tools/contentTools.ts": {
+    "od/no-product-token": {
+      "count": 10
+    }
+  },
+  "studio/src/webmcp/tools/inspectTools.ts": {
+    "od/no-product-token": {
+      "count": 5
+    }
+  },
+  "studio/src/webmcp/tools/selectionTools.ts": {
+    "od/no-product-token": {
+      "count": 10
+    }
+  },
+  "studio/src/webmcp/tools/transformTools.ts": {
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
   "studio/src/webmcp/tracking.ts": {
+    "od/no-product-token": {
+      "count": 1
+    },
     "od/no-swallowed-catch": {
       "count": 4
     }
@@ -5903,6 +6928,16 @@
   "studio/src/webmcp/useStudioAgentTools.test.tsx": {
     "od/no-raw-storage": {
       "count": 2
+    }
+  },
+  "studio/src/webmcp/useStudioAgentTools.ts": {
+    "od/no-product-token": {
+      "count": 12
+    }
+  },
+  "studio/src/webmcp/writeCoordinator.ts": {
+    "od/no-product-token": {
+      "count": 11
     }
   },
   "studio/tests/e2e/aroll-backdrop.mjs": {
@@ -6047,7 +7082,7 @@
   },
   "studio/tests/e2e/local-fonts.mjs": {
     "od/no-api-path-literal": {
-      "count": 4
+      "count": 1
     },
     "od/no-cjk-literal": {
       "count": 1
@@ -6097,7 +7132,7 @@
   },
   "studio/tests/e2e/preview-receipt-harness.mjs": {
     "od/no-api-path-literal": {
-      "count": 3
+      "count": 2
     },
     "od/no-process-env": {
       "count": 1
@@ -6265,9 +7300,6 @@
     }
   },
   "studio/tests/e2e/webmcp-edit-loop.mjs": {
-    "od/no-api-path-literal": {
-      "count": 1
-    },
     "od/no-cjk-literal": {
       "count": 3
     },
@@ -6281,21 +7313,48 @@
   "studio/tests/orderedEditFixture.ts": {
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 2
+    }
+  },
+  "studio/vite-i18n-plugin.ts": {
+    "od/no-product-token": {
+      "count": 7
+    }
+  },
+  "studio/vite-shared.ts": {
+    "od/no-product-token": {
+      "count": 3
     }
   },
   "studio/vite.config.ts": {
     "od/no-process-env": {
       "count": 3
+    },
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "studio/vite.dev.config.ts": {
     "od/no-process-env": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 4
+    }
+  },
+  "studio/vitest.config.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "template-catalog.ts": {
     "od/no-cjk-literal": {
       "count": 14
+    },
+    "od/no-product-token": {
+      "count": 7
     }
   },
   "template-library.ts": {
@@ -6304,6 +7363,9 @@
     },
     "od/no-cjk-literal": {
       "count": 7
+    },
+    "od/no-product-token": {
+      "count": 8
     }
   },
   "tests/capture-retry.test.ts": {
@@ -6381,7 +7443,7 @@
   },
   "tests/cloud/catalog-list-cache.test.ts": {
     "od/no-api-path-literal": {
-      "count": 4
+      "count": 3
     }
   },
   "tests/cloud/cloud-tracking.test.ts": {
@@ -6417,7 +7479,7 @@
   },
   "tests/cloud/model-gateway.test.ts": {
     "od/no-api-path-literal": {
-      "count": 42
+      "count": 29
     }
   },
   "tests/cloud/observability.test.ts": {
@@ -6435,7 +7497,7 @@
   },
   "tests/cloud/one-tap-routes.test.ts": {
     "od/no-api-path-literal": {
-      "count": 8
+      "count": 6
     },
     "od/no-process-env": {
       "count": 4
@@ -6627,6 +7689,11 @@
       "count": 1
     }
   },
+  "tests/release-fixture.mjs": {
+    "od/no-product-token": {
+      "count": 10
+    }
+  },
   "tests/release-scan.test.mjs": {
     "od/no-error-message-match": {
       "count": 2
@@ -6674,6 +7741,14 @@
     },
     "od/no-process-env": {
       "count": 6
+    },
+    "od/no-product-token": {
+      "count": 8
+    }
+  },
+  "tests/tracking-types.ts": {
+    "od/no-product-token": {
+      "count": 2
     }
   },
   "tracking/browser.ts": {
@@ -6682,15 +7757,30 @@
     }
   },
   "tracking/core.ts": {
-    "no-control-regex": {
+    "od/no-swallowed-catch": {
+      "count": 1
+    }
+  },
+  "tracking/device.ts": {
+    "od/no-product-token": {
+      "count": 1
+    }
+  },
+  "tracking/events.ts": {
+    "od/no-product-token": {
+      "count": 49
+    }
+  },
+  "tracking/host.ts": {
+    "od/no-product-token": {
       "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
     }
   },
-  "tracking/host.ts": {
-    "od/no-swallowed-catch": {
+  "tracking/node.ts": {
+    "od/no-product-token": {
       "count": 1
     }
   },
@@ -6704,9 +7794,17 @@
       "count": 1
     }
   },
+  "tracking/tool-fields.ts": {
+    "od/no-product-token": {
+      "count": 21
+    }
+  },
   "web/connect.ts": {
     "od/no-api-path-literal": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 15
     },
     "od/no-raw-fetch": {
       "count": 1
@@ -6718,10 +7816,21 @@
     },
     "od/no-error-message-match": {
       "count": 1
+    },
+    "od/no-product-token": {
+      "count": 3
+    }
+  },
+  "web/inline-video.js": {
+    "od/no-product-token": {
+      "count": 1
     }
   },
   "web/template-gallery.ts": {
     "od/no-api-path-literal": {
+      "count": 2
+    },
+    "od/no-product-token": {
       "count": 2
     },
     "od/no-raw-fetch": {
@@ -6731,6 +7840,11 @@
       "count": 2
     },
     "od/no-swallowed-catch": {
+      "count": 4
+    }
+  },
+  "workers/install-guide/index.ts": {
+    "od/no-product-token": {
       "count": 4
     }
   }
