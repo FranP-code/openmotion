@@ -88,7 +88,7 @@ describe("curveForDrag", () => {
   /** The segment the drag describes, as the model would store it. */
   const bentLane = (bend: { viaX: number; viaY: number } | null) => ({
     target: "volume",
-    points: [{ ...a, ...(bend ?? {}) }, b],
+    points: [{ ...a, ...bend }, b],
   });
 
   it("puts the curved segment through the point that was dragged", () => {

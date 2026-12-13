@@ -57,7 +57,7 @@ function fakeIframe(
   const seek = vi.fn((t: number) => opts.onSeek?.(t));
   const iframe = {
     contentWindow: {
-      __timelines: { [compKey]: timeline, ...(opts.extraTimelines ?? {}) },
+      __timelines: { [compKey]: timeline, ...opts.extraTimelines },
       __player: { getTime: () => now, seek },
     },
     contentDocument: { querySelector: (sel: string) => (sel === `#${el.id}` ? el : null) },

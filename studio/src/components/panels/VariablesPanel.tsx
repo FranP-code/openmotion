@@ -331,7 +331,7 @@ export const VariablesPanel = memo(function VariablesPanel({
 
   const commitPreviewValue = useCallback(
     (id: string, value: unknown, declDefault: unknown) => {
-      const next = { ...(previewValues ?? {}) };
+      const next = { ...previewValues };
       if (JSON.stringify(value) === JSON.stringify(declDefault)) {
         delete next[id];
       } else {

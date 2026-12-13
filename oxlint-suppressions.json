@@ -2813,11 +2813,6 @@
       "count": 2
     }
   },
-  "studio/src/components/editor/manualEditingAvailability.ts": {
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
-    }
-  },
   "studio/src/components/editor/manualEdits.ts": {
     "od/no-swallowed-catch": {
       "count": 10
@@ -2825,11 +2820,6 @@
   },
   "studio/src/components/editor/manualEditsDom.ts": {
     "od/no-swallowed-catch": {
-      "count": 2
-    }
-  },
-  "studio/src/components/editor/manualEditsParsing.ts": {
-    "unicorn/no-useless-fallback-in-spread": {
       "count": 2
     }
   },
@@ -3079,11 +3069,6 @@
       "count": 11
     }
   },
-  "studio/src/components/panels/VariablesPanel.tsx": {
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
-    }
-  },
   "studio/src/components/panels/motionBlurPanelModel.ts": {
     "od/no-swallowed-catch": {
       "count": 1
@@ -3330,9 +3315,6 @@
     },
     "od/no-swallowed-catch": {
       "count": 2
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
     }
   },
   "studio/src/design/previewBridge.ts": {
@@ -3481,9 +3463,6 @@
   "studio/src/hooks/gsapResizeSweep.test.ts": {
     "od/no-error-message-match": {
       "count": 1
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 2
     }
   },
   "studio/src/hooks/gsapRuntimeKeyframes.ts": {
@@ -3494,17 +3473,9 @@
       "count": 2
     }
   },
-  "studio/src/hooks/gsapRuntimePatch.test.ts": {
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
-    }
-  },
   "studio/src/hooks/gsapRuntimePatch.ts": {
     "od/no-swallowed-catch": {
       "count": 3
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
     }
   },
   "studio/src/hooks/gsapRuntimeReaders.ts": {
@@ -4775,9 +4746,6 @@
   "studio/src/motion/SoundStudioWorkspace.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 4
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
     }
   },
   "studio/src/motion/SoundWaveforms.tsx": {
@@ -5757,11 +5725,6 @@
       "count": 1
     }
   },
-  "studio/src/player/components/automationLaneGeometry.test.ts": {
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
-    }
-  },
   "studio/src/player/components/automationSimplify.ts": {
     "unicorn/no-new-array": {
       "count": 1
@@ -6298,9 +6261,6 @@
     },
     "od/no-swallowed-catch": {
       "count": 3
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 1
     }
   },
   "studio/src/scenario/scenarioClient.ts": {

@@ -76,7 +76,7 @@ function fakeSource(initial: GsapAnimation[]) {
     current = current.map((animation) => {
       if (animation.id !== id) return animation;
       const before = classifyTweenPropertyGroup(animation.properties ?? {});
-      const merged = { ...(animation.properties ?? {}), ...properties };
+      const merged = { ...animation.properties, ...properties };
       const after = classifyTweenPropertyGroup(merged);
       // Mixing is only a fault when the resize CAUSED it. A tween that already
       // spanned two groups is an input, and splitting it is the point.
@@ -91,7 +91,7 @@ function fakeSource(initial: GsapAnimation[]) {
     const byGroup = new Map<string, Props>();
     for (const [key, value] of Object.entries(target.properties ?? {})) {
       const group = classifyTweenPropertyGroup({ [key]: value as number }) ?? "other";
-      byGroup.set(group, { ...(byGroup.get(group) ?? {}), [key]: value as number });
+      byGroup.set(group, { ...byGroup.get(group), [key]: value as number });
     }
     current = [
       ...current.filter((animation) => animation.id !== id),

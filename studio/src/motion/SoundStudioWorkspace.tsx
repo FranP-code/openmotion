@@ -938,7 +938,7 @@ export function SoundStudioWorkspace({
       ...current,
       prompt: localizedPrompt,
       ...(targetModel ? { model: targetModel.id } : {}),
-      parameters: { ...(current.parameters ?? {}), ...nextValues },
+      parameters: { ...current.parameters, ...nextValues },
     }));
     setMobileView("create");
     requestAnimationFrame(() => promptRef.current?.focus());
