@@ -100,7 +100,7 @@ export function mergeFileChangePayloads(waiting: unknown, incoming: unknown): un
   const laterVersions = changedFileVersions(incoming);
   const fileVersions =
     earlierVersions || laterVersions
-      ? { ...(earlierVersions ?? {}), ...(laterVersions ?? {}) }
+      ? { ...earlierVersions, ...laterVersions }
       : undefined;
   const indexHeadHash =
     readFileChangeIndexHeadHash(incoming) ??

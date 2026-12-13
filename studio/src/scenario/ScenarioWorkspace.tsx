@@ -837,7 +837,7 @@ export function ScenarioWorkspace({
     async (iteration: StepIteration) => {
       try {
         const nextDraft: Record<string, unknown> = {
-          ...(iteration.settings ?? {}),
+          ...iteration.settings,
           ...(iteration.prompt !== undefined
             ? { prompt: iteration.prompt, promptEdited: true }
             : {}),

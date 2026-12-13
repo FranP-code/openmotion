@@ -182,7 +182,7 @@ function mergeKeyframeStep(
     }
   }
   if (key === null) key = `${pct}%`;
-  next[key] = { ...(next[key] ?? {}), ...props };
+  next[key] = { ...next[key], ...props };
   return next;
 }
 

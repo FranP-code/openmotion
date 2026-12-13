@@ -36,7 +36,7 @@ const runtimeEnv =
   typeof window !== "undefined"
     ? ((window as Window & { __HF_STUDIO_ENV__?: StudioFeatureFlagEnv }).__HF_STUDIO_ENV__ ?? {})
     : {};
-const env = { ...(import.meta.env ?? {}), ...runtimeEnv } as StudioFeatureFlagEnv;
+const env = { ...import.meta.env, ...runtimeEnv } as StudioFeatureFlagEnv;
 
 // Stage 7 SDK cutover — routes Studio edits through SDK dispatch instead of the
 // server patch/mutation routes. Default TRUE as of the flip release (spec:
