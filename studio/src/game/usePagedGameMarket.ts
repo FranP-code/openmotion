@@ -44,6 +44,7 @@ export function usePagedGameMarket({
   const [lookedUpGame, setLookedUpGame] = useState<GameCardWithMeta | null>(null);
   const [leaderboardGames, setLeaderboardGames] = useState<{
     locale: string;
+    attempt: number;
     games: GameCardWithMeta[];
   } | null>(null);
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
@@ -63,7 +64,7 @@ export function usePagedGameMarket({
   // Leaderboards rank the most played templates, which a single gallery page does not contain.
   useEffect(() => {
     if (!enabled || gallery.isLegacyCatalog || category !== "leaderboard") return;
-    if (leaderboardGames?.locale === locale) return;
+    if (leaderboardGames?.locale === locale && leaderboardGames.attempt === reloadAttempt) return;
     const controller = new AbortController();
     const qs = new URLSearchParams({
       category: "all",
@@ -82,12 +83,20 @@ export function usePagedGameMarket({
           : Array.isArray(page.items)
             ? page.items
             : null;
-        if (list) setLeaderboardGames({ locale, games: list });
+        if (list) setLeaderboardGames({ locale, attempt: reloadAttempt, games: list });
       })
       // fail-open: a failed or aborted leaderboard request keeps the current list.
       .catch(() => {});
     return () => controller.abort();
-  }, [enabled, gallery.isLegacyCatalog, category, locale, leaderboardGames?.locale]);
+  }, [
+    enabled,
+    gallery.isLegacyCatalog,
+    category,
+    locale,
+    reloadAttempt,
+    leaderboardGames?.locale,
+    leaderboardGames?.attempt,
+  ]);
 
   const sourceGames = useMemo(() => {
     if (!enabled) return games;

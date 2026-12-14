@@ -40,7 +40,7 @@ function createSessionBinding(
       const { state, user, workspace } = snapshot.account;
       setPrivateSwrIdentity(
         state === "signed-in"
-          ? { userId: user?.id ?? "signed-in", workspaceId: workspace?.id ?? "default" }
+          ? { userId: user?.id, workspaceId: workspace?.id ?? "default" }
           : null,
       );
     }

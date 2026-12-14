@@ -27,12 +27,15 @@ const standaloneCache = createMemoryCache(true);
 let cache = standaloneCache;
 
 export function connectSwrCache(standalone: boolean): () => void {
-  const releaseCrossTabSync = retainCrossTabAccountSync();
+  const releaseCrossTabSync = standalone ? retainCrossTabAccountSync() : undefined;
   const current = standalone ? standaloneCache : createMemoryCache(false);
   cache = current;
   return () => {
-    if (cache === current) cache = standaloneCache;
-    releaseCrossTabSync();
+    if (cache !== current) return;
+    // Module-level private stores outlive a mounted product; retire them with its account.
+    if (!standalone) invalidatePrivateCaches(true);
+    cache = standaloneCache;
+    releaseCrossTabSync?.();
   };
 }
 let testModeOverride: boolean | null = null;
