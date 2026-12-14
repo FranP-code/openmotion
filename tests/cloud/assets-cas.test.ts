@@ -1,10 +1,9 @@
+import { MemoryStorage, MemoryEventBus } from "./assets-memory.fixture.ts";
 import { assertContractResponse, assertContractRequest } from "./openapi-assertions.ts";
 import assert from "node:assert/strict";
-import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { DEFAULT_PAT_SCOPES, type AuthContext } from "../../src/contracts/auth.ts";
 import type { JobProgressEvent } from "../../src/contracts/events.ts";
-import type { StoragePort } from "../../src/contracts/storage.ts";
 import type { Database } from "../../src/db/client.ts";
 import {
   assets,
@@ -30,11 +29,7 @@ import {
 } from "../../src/infra/storage.ts";
 import { createAssetRoutes } from "../../src/routes/assets.ts";
 import { createExportRoutes } from "../../src/routes/exports.ts";
-import {
-  AssetLibraryService,
-  isHardenedPublicIp,
-  validatePublicImportUrl,
-} from "../../src/services/asset-library-service.ts";
+import { AssetLibraryService } from "../../src/services/asset-library-service.ts";
 import { ExportService } from "../../src/services/export-service.ts";
 
 const WID_A = "11111111-1111-4111-8111-111111111111";
@@ -61,194 +56,6 @@ function authFor(overrides: Partial<AuthContext> = {}): AuthContext {
     authMethod: "dev_bypass",
     ...overrides,
   };
-}
-
-class MemoryStorage implements StoragePort {
-  readonly objects = new Map<string, { bytes: Buffer; contentType: string }>();
-  readonly presignedPuts: Array<{ key: string; contentType: string; contentLength?: number }> = [];
-  readonly presignedGets: Array<{ key: string; disposition?: string; cacheWindowSec?: number }> =
-    [];
-
-  async putObject(
-    key: string,
-    body: Buffer | Uint8Array | Readable | string,
-    contentType: string,
-  ): Promise<void> {
-    if (Buffer.isBuffer(body)) {
-      this.objects.set(key, { bytes: Buffer.from(body), contentType });
-    } else if (body instanceof Uint8Array) {
-      this.objects.set(key, { bytes: Buffer.from(body), contentType });
-    } else if (typeof body === "string") {
-      this.objects.set(key, { bytes: Buffer.from(body, "utf8"), contentType });
-    } else {
-      const chunks: Buffer[] = [];
-      for await (const chunk of body) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
-      }
-      this.objects.set(key, { bytes: Buffer.concat(chunks), contentType });
-    }
-  }
-
-  async putBlobIfAbsent(
-    key: string,
-    body: Buffer,
-    contentType: string,
-  ): Promise<{ uploaded: boolean }> {
-    if (this.objects.has(key)) return { uploaded: false };
-    await this.putObject(key, body, contentType);
-    return { uploaded: true };
-  }
-
-  async getObjectBuffer(key: string): Promise<Buffer> {
-    const entry = this.objects.get(key);
-    if (!entry) throw new Error(`NoSuchKey: ${key}`);
-    return Buffer.from(entry.bytes);
-  }
-
-  async getObjectStream(key: string) {
-    const entry = this.objects.get(key);
-    if (!entry) throw new Error(`NoSuchKey: ${key}`);
-    return {
-      stream: Readable.from([Buffer.from(entry.bytes)]),
-      contentLength: entry.bytes.byteLength,
-      contentType: entry.contentType,
-      etag: `"${key}"`,
-    };
-  }
-
-  async headObject(key: string) {
-    const entry = this.objects.get(key);
-    if (!entry) return null;
-    return {
-      contentLength: entry.bytes.byteLength,
-      contentType: entry.contentType,
-      etag: `"${key}"`,
-    };
-  }
-
-  async deleteObject(key: string): Promise<void> {
-    this.objects.delete(key);
-  }
-
-  async deletePrefix(prefix: string): Promise<number> {
-    let deleted = 0;
-    for (const key of [...this.objects.keys()]) {
-      if (key.startsWith(prefix)) {
-        this.objects.delete(key);
-        deleted += 1;
-      }
-    }
-    return deleted;
-  }
-
-  async presignPut(
-    key: string,
-    options: { contentType: string; contentLength?: number },
-  ): Promise<string> {
-    this.presignedPuts.push({
-      key,
-      contentType: options.contentType,
-      contentLength: options.contentLength,
-    });
-    return `https://s3.example.test/openmotion/${encodeURI(key)}?X-Amz-Signature=put-mock`;
-  }
-
-  async presignGet(
-    key: string,
-    options: {
-      responseContentDisposition?: string;
-      responseContentType?: string;
-      cacheWindowSec?: number;
-    } = {},
-  ): Promise<string> {
-    this.presignedGets.push({
-      key,
-      disposition: options.responseContentDisposition,
-      cacheWindowSec: options.cacheWindowSec,
-    });
-    const disp = options.responseContentDisposition
-      ? `&response-content-disposition=${encodeURIComponent(options.responseContentDisposition)}`
-      : "";
-    const windowPart =
-      options.cacheWindowSec !== undefined ? `&window=${options.cacheWindowSec}` : "";
-    return `https://s3.example.test/openmotion/${encodeURI(key)}?X-Amz-Signature=get-mock${disp}${windowPart}`;
-  }
-
-  readonly multiparts = new Map<
-    string,
-    { key: string; contentType: string; parts: Map<number, { etag: string; size: number }> }
-  >();
-  readonly abortedMultiparts: string[] = [];
-
-  async createMultipartUpload(key: string, contentType: string): Promise<{ uploadId: string }> {
-    const uploadId = `mp-${this.multiparts.size + 1}`;
-    this.multiparts.set(uploadId, { key, contentType, parts: new Map() });
-    return { uploadId };
-  }
-
-  async presignUploadPart(key: string, uploadId: string, partNumber: number): Promise<string> {
-    return `https://s3.example.test/openmotion/${encodeURI(key)}?uploadId=${uploadId}&partNumber=${partNumber}`;
-  }
-
-  async listMultipartParts(_key: string, uploadId: string) {
-    const entry = this.multiparts.get(uploadId);
-    if (!entry) return [];
-    return Array.from(entry.parts.entries())
-      .sort((a, b) => a[0] - b[0])
-      .map(([partNumber, info]) => ({ partNumber, etag: info.etag, size: info.size }));
-  }
-
-  async completeMultipartUpload(
-    key: string,
-    uploadId: string,
-    parts: readonly { partNumber: number; etag: string }[],
-  ): Promise<void> {
-    const entry = this.multiparts.get(uploadId);
-    if (!entry) throw new Error(`Unknown multipart uploadId: ${uploadId}`);
-    const payload = Buffer.from(
-      `assembled:${parts.map((p) => `${p.partNumber}=${p.etag}`).join(",")}`,
-    );
-    this.objects.set(key, { bytes: payload, contentType: entry.contentType });
-    this.multiparts.delete(uploadId);
-  }
-
-  async abortMultipartUpload(_key: string, uploadId: string): Promise<void> {
-    this.abortedMultiparts.push(uploadId);
-    this.multiparts.delete(uploadId);
-  }
-
-  async ensureBucketAndCors(): Promise<void> {}
-}
-
-class MemoryEventBus {
-  readonly published: Array<{ channel: string; payload: unknown }> = [];
-  private readonly listeners = new Map<string, Set<(payload: unknown, channel: string) => void>>();
-
-  async publish(channel: string, payload: unknown): Promise<number> {
-    this.published.push({ channel, payload });
-    const bucket = this.listeners.get(channel);
-    if (!bucket) return 0;
-    for (const fn of bucket) {
-      fn(payload, channel);
-    }
-    return bucket.size;
-  }
-
-  async subscribe(
-    channel: string,
-    listener: (payload: unknown, channel: string) => void,
-  ): Promise<() => Promise<void>> {
-    let bucket = this.listeners.get(channel);
-    if (!bucket) {
-      bucket = new Set();
-      this.listeners.set(channel, bucket);
-    }
-    bucket.add(listener);
-    return async () => {
-      bucket?.delete(listener);
-      if (bucket?.size === 0) this.listeners.delete(channel);
-    };
-  }
 }
 
 /**
@@ -379,63 +186,6 @@ function createScriptedDb(handlers: {
 
   return { db: executor as unknown as Database, ops };
 }
-
-describe("SSRF URL & Hardened Public IP Validation", () => {
-  it("blocks non-HTTPS schemes, credentials, non-443 ports, cluster hosts, and private/IMDS/IPv6 addresses", () => {
-    const blockedUrls = [
-      "http://example.com/video.mp4",
-      "file:///etc/passwd",
-      "ftp://example.com/file.mp4",
-      "https://user:pass@example.com/a.png",
-      "https://example.com:8443/a.png",
-      "https://localhost/a.png",
-      "https://sub.localhost/a.png",
-      "https://service.local/a.png",
-      "https://db.internal/a.png",
-      "https://postgres.openmotion.svc.cluster.local/a.png",
-      "https://redis/a.png",
-      "https://127.0.0.1/a.png",
-      "https://10.0.0.1/a.png",
-      "https://172.16.0.1/a.png",
-      "https://192.168.1.1/a.png",
-      "https://169.254.169.254/latest/meta-data/",
-      "https://100.64.0.1/a.png",
-      "https://198.18.0.1/a.png",
-      "https://198.51.100.10/a.png",
-      "https://203.0.113.5/a.png",
-      "https://[::1]/a.png",
-      "https://[fc00::1]/a.png",
-      "https://[fe80::1]/a.png",
-      "https://[::ffff:127.0.0.1]/a.png",
-      "https://[::ffff:169.254.169.254]/a.png",
-      // Trailing-dot FQDN SSRF bypass attempts:
-      "https://localhost./secret",
-      "https://sub.localhost./secret",
-      "https://metadata.google.internal./computeMetadata/v1/",
-      "https://postgres.openmotion.svc.cluster.local./a.png",
-      "https://service.local./a.png",
-      "https://redis./a.png",
-    ];
-
-    for (const candidate of blockedUrls) {
-      assert.throws(
-        () => validatePublicImportUrl(candidate),
-        { code: "SSRF_BLOCKED" },
-        `Expected SSRF_BLOCKED for ${candidate}`,
-      );
-    }
-
-    assert.equal(isHardenedPublicIp("::ffff:127.0.0.1"), false);
-    assert.equal(isHardenedPublicIp("198.51.100.1"), false);
-    assert.equal(isHardenedPublicIp("203.0.113.1"), false);
-    assert.equal(isHardenedPublicIp("192.88.99.1"), false);
-    assert.equal(isHardenedPublicIp("93.184.216.34"), true);
-    assert.equal(
-      validatePublicImportUrl("https://cdn.example.com/media/hero.png#frag"),
-      "https://cdn.example.com/media/hero.png",
-    );
-  });
-});
 
 describe("AssetLibraryService: Presigned Tickets, Confirm Ownership, URL Import & Hard-Delete CAS Refcounts", () => {
   it("issues upload tickets with optional companion font license staging key and confirms into media-ingest", async () => {

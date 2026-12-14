@@ -55,6 +55,7 @@
         "tests/cloud/api-integration.test.ts",
         "tests/cloud/assets-cas.test.ts",
         "tests/cloud/cloud-tracking.test.ts",
+        "tests/cloud/cloud-tracking-routes.test.ts",
         "tests/cloud/cutover-status.test.ts",
         "tests/cloud/infra-db.test.ts",
         "tests/cloud/studio-diskless.test.ts"

@@ -20,10 +20,13 @@ import { RemixIcon } from "../icons/RemixIcons";
 import { useToast } from "../hooks/useToast";
 import { StudioToastViewport } from "../components/StudioToastViewport";
 import { useIntegrationInfo } from "./useIntegrationInfo";
-import { MCP_LOCAL_MIGRATION_NOTE } from "./mcpCapabilities";
+import { mcpFaqEntries } from "./mcpCapabilities";
 import { SettingsDialog, SettingsLoading } from "./billing/settingsPrimitives";
 
 /** Connect an external client to this workspace over Streamable HTTP MCP; never grants access itself. */
+const localMigrationNote =
+  mcpFaqEntries.find(({ id }) => id === "switch-local-to-cloud")?.answer ?? "";
+
 export function AgentConnectionDialog({
   onClose,
   returnFocus,
@@ -146,7 +149,7 @@ export function AgentConnectionDialog({
               <>
                 {isHttp && host !== "chatgpt" && (
                   <p className="om-muted" data-mcp-manual-migration-note>
-                    {t(MCP_LOCAL_MIGRATION_NOTE)}
+                    {t(localMigrationNote)}
                   </p>
                 )}
                 <pre className="om-code-block">{manual}</pre>

@@ -592,9 +592,6 @@ export interface McpFaqEntry {
   readonly requiresFeature?: "brandKit" | "designStudio" | "workflows";
 }
 
-export const MCP_LOCAL_MIGRATION_NOTE =
-  "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.";
-
 export const mcpFaqEntries: readonly McpFaqEntry[] = [
   {
     id: "project-audio-usage",
@@ -648,7 +645,8 @@ export const mcpFaqEntries: readonly McpFaqEntry[] = [
   {
     id: "switch-local-to-cloud",
     question: "How do I switch from local OpenMotion to Cloud?",
-    answer: MCP_LOCAL_MIGRATION_NOTE,
+    answer:
+      "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
     cloudQuick: true,
   },
   {
