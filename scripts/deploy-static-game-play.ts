@@ -1,3 +1,4 @@
+import { mapConcurrent, collectFilesRecursively } from "./lib/static-play-files.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -118,23 +119,6 @@ async function pathExists(target: string): Promise<boolean> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     },
-  );
-}
-
-async function mapConcurrent<T>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let cursor = 0;
-  const count = Math.max(1, Math.min(concurrency, items.length));
-  await Promise.all(
-    Array.from({ length: count }, async () => {
-      while (cursor < items.length) {
-        const index = cursor++;
-        await worker(items[index]);
-      }
-    }),
   );
 }
 
@@ -393,23 +377,6 @@ async function fetchOrCacheBundleZip(
     await rename(tempFile, cachedFile);
   }
   return archive;
-}
-
-async function collectFilesRecursively(rootDir: string, prefix = ""): Promise<string[]> {
-  const results: string[] = [];
-  const entries = (await readdir(path.join(rootDir, prefix), { withFileTypes: true })).sort(
-    (a, b) => a.name.localeCompare(b.name),
-  );
-  for (const entry of entries) {
-    if (entry.name.startsWith(".")) continue;
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      results.push(...(await collectFilesRecursively(rootDir, relative)));
-    } else if (entry.isFile()) {
-      results.push(relative);
-    }
-  }
-  return results;
 }
 
 export async function deployStaticGamePlay(

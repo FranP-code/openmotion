@@ -1,3 +1,4 @@
+import { oneTapErrorCodes, pages, settingsSection } from "./event-vocabulary.ts";
 import { ONE_TAP_REQUEST_FAILURE_REASONS } from "../shared/one-tap-diagnostics.ts";
 import { desktopAnalyticsEvents } from "./desktop-events.ts";
 import {
@@ -25,19 +26,6 @@ const oneTapRequestDiagnostics = {
   upstream_status: { min: 100, max: 599 },
   failure_reason: ONE_TAP_REQUEST_FAILURE_REASONS,
 } as const;
-const oneTapErrorCodes = [
-  "INVALID_ID_TOKEN",
-  "CHALLENGE_INVALID",
-  "ORIGIN_NOT_ALLOWED",
-  "ACCOUNT_BANNED",
-  "ACCOUNT_FROZEN",
-  "EMAIL_DOMAIN_BLOCKED",
-  "LINK_CONFIRM_REQUIRED",
-  "NETWORK_TIMEOUT",
-  "AUTH_UNAVAILABLE",
-  "ONE_TAP_UNAVAILABLE",
-  "UNKNOWN",
-] as const;
 
 export const toolNames = [
   "motion_assets",
@@ -198,22 +186,6 @@ const templateList = {
   sort: sortOrder,
   applied_filter_count: "integer",
 } as const;
-// Application pages that report their own views and clicks. The template library keeps page_name=studio.
-const pages = [
-  "home",
-  "studio",
-  "skills",
-  "brand_kit",
-  "mcp",
-  "assets",
-  "settings",
-  "projects",
-  "explore",
-  "creative_studio",
-  "api",
-  "model_overview",
-  "model_hub",
-] as const;
 // Explore, the top navigation and the creative Studios. Destinations are catalogue ids only: Studio, scene, community, carousel slide or model.
 // A model id that is not a bounded slug is left out. Prompts, example text and model labels never become fields.
 // A catalogue model key `provider:modelId` is sent as model_provider + model_id; custom providers send neither.
@@ -263,21 +235,6 @@ const campaign = {
 // Workspace assets: which shelf the library shows and what kind of media an action is about.
 const assetKind = ["all", "image", "video", "audio", "trash"] as const;
 const modality = ["image", "video", "audio"] as const;
-// Settings sections as routed in the workspace; providers and Agents are named by their built-in ids only.
-const settingsSection = [
-  "account",
-  "subscription",
-  "providers",
-  "models",
-  "local",
-  "general",
-  "appearance",
-  "privacy",
-  "about",
-  "help",
-  "mcp",
-  "brand-kit",
-] as const;
 const provider = {
   provider_id: "slug",
   provider_kind: ["builtin", "custom", "account", "agent"],

@@ -9,12 +9,12 @@ import { InMemoryAuthCache, InMemoryAuthStore } from "../../src/auth/index.ts";
 import { createApiApp } from "../../src/entrypoints/api.ts";
 import { parseConfig } from "../../src/infra/config.ts";
 import { InMemoryMcpSessionStore } from "../../src/mcp/http-transport.ts";
+import { PrismGameCatalog } from "../../src/services/prism-game-catalog.ts";
 import {
   PRISM_GAME_RESOURCE_ID,
-  PrismGameCatalog,
   normalizePrismLocaleKey,
   parsePrismGamePublication,
-} from "../../src/services/prism-game-catalog.ts";
+} from "../../src/services/prism-game-publication.ts";
 import { deflateZip } from "../../shared/game-static-play.ts";
 import { readProjectZip } from "../../shared/project-zip.ts";
 import { TOP_EARNING_GAME_TAG } from "../../shared/game-contract.ts";
