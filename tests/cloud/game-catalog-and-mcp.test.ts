@@ -1298,24 +1298,23 @@ describe("OpenGame Stage 1 — OAuth Consent De-Biasing, WorkBuddy OAuth, Redire
     });
     assert.equal(healthRes.status, 200);
 
-    // /game and /game/* redirect 301 to /studios/game preserving query and subpath
-    const gameRootRedirect = await app.request("https://apps.open-design.ai/game?tab=top", {
-      headers: { Host: "apps.open-design.ai" },
-    });
-    assert.equal(gameRootRedirect.status, 301);
-    assert.equal(gameRootRedirect.headers.get("location"), "/studios/game?tab=top");
-
-    const gameSubRedirect = await app.request(
-      "https://apps.open-design.ai/game/play/catch-goose-3d?mobile=1",
-      {
-        headers: { Host: "apps.open-design.ai" },
-      },
-    );
-    assert.equal(gameSubRedirect.status, 301);
-    assert.equal(
-      gameSubRedirect.headers.get("location"),
-      "/studios/game/play/catch-goose-3d?mobile=1",
-    );
+    for (const method of ["GET", "HEAD"]) {
+      for (const path of [
+        "/game",
+        "/game/",
+        "/game?tab=top&tab=new",
+        "/game/play/catch-goose-3d?mobile=1",
+      ]) {
+        const redirect = await app.request(`https://apps.open-design.ai${path}`, {
+          method,
+          headers: { Host: "apps.open-design.ai" },
+        });
+        const request = `${method} ${path}`;
+        assert.equal(redirect.status, 301, request);
+        assert.equal(redirect.headers.get("location"), `/studios${path}`, request);
+        assert.equal(redirect.headers.get("cache-control"), "no-store", request);
+      }
+    }
   });
 
   it("refuses a static play origin that shares the app host or sits under it", () => {

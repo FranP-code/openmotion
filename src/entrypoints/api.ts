@@ -3930,7 +3930,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const requestUrl = new URL(c.req.url);
     const tail = requestUrl.pathname.slice("/game".length);
     const targetPath = `/studios/game${tail}${requestUrl.search}`;
-    c.header("Cache-Control", "public, max-age=300");
+    c.header("Cache-Control", "no-store");
     return c.redirect(targetPath, 301);
   };
   app.get("/game", redirectLegacyGameRoute);
