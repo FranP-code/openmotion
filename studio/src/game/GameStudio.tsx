@@ -246,6 +246,7 @@ export function GameStudio({
     openId,
     scrollRoot: root,
     onPlayOrigin: acceptCatalogPlayOrigin,
+    reloadAttempt: playOriginAttempt,
   });
   const { gallery } = market;
   useEffect(() => {
@@ -257,7 +258,6 @@ export function GameStudio({
     gallery.settled,
     gallery.initialFailed,
     gallery.playOrigin,
-    playOriginAttempt,
     requireIsolatedPlay,
     acceptCatalogPlayOrigin,
   ]);

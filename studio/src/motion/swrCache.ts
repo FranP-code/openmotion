@@ -27,11 +27,12 @@ const standaloneCache = createMemoryCache(true);
 let cache = standaloneCache;
 
 export function connectSwrCache(standalone: boolean): () => void {
-  ensureCrossTabAccountSync();
+  const releaseCrossTabSync = retainCrossTabAccountSync();
   const current = standalone ? standaloneCache : createMemoryCache(false);
   cache = current;
   return () => {
     if (cache === current) cache = standaloneCache;
+    releaseCrossTabSync();
   };
 }
 let testModeOverride: boolean | null = null;
@@ -49,7 +50,6 @@ export function getPrivateCacheSignal(): AbortSignal {
 }
 
 export function subscribePrivateCacheInvalidation(listener: () => void): () => void {
-  ensureCrossTabAccountSync();
   privateCacheListeners.add(listener);
   return () => {
     privateCacheListeners.delete(listener);
@@ -58,7 +58,6 @@ export function subscribePrivateCacheInvalidation(listener: () => void): () => v
 
 /** Remote transitions and local session loss require account-summary reconciliation. */
 export function subscribeAccountBoundaryChange(listener: (signedOut: boolean) => void): () => void {
-  ensureCrossTabAccountSync();
   accountBoundaryListeners.add(listener);
   return () => {
     accountBoundaryListeners.delete(listener);
@@ -176,7 +175,6 @@ function persistAccountChange(scope: string | null, signedOut: boolean): void {
 }
 
 export function getPrivateSwrIdentity(): string | null {
-  ensureCrossTabAccountSync();
   if (cache.privateScope !== undefined) {
     return cache.privateScope;
   }
@@ -358,31 +356,40 @@ export function clearAllSwrCache(): void {
   clearSwrScope("private");
 }
 
-let crossTabSyncInstalled = false;
+let crossTabSyncHolders = 0;
 
 // The originating tab owns the shared-storage purge. Receiving tabs only clear
 // resident state, so they cannot delete the new account's freshly written snapshots.
-function ensureCrossTabAccountSync(): void {
-  if (crossTabSyncInstalled || typeof window === "undefined") return;
-  crossTabSyncInstalled = true;
-  window.addEventListener("storage", (event) => {
-    if (event.storageArea && event.storageArea !== getStorage()) return;
-    if (
-      event.key !== PRIVATE_SCOPE_STORAGE_KEY &&
-      event.key !== ACCOUNT_CHANGE_STORAGE_KEY &&
-      event.key !== null
-    )
-      return;
-    const marker = readAccountChange();
-    const markerChanged = marker !== lastAccountChange;
-    if (!markerChanged && event.key === ACCOUNT_CHANGE_STORAGE_KEY) return;
-    const change = markerChanged ? parseAccountChange(marker) : null;
-    const nextScope = change ? change.scope : persistedScope();
-    const scopeChanged = cache.privateScope !== nextScope;
-    if (!scopeChanged && !markerChanged && event.key !== null) return;
-    cache.privateScope = nextScope;
-    lastAccountChange = marker;
-    invalidatePrivateCaches(true);
-    notifyAccountBoundary(nextScope === null && change?.signedOut === true);
-  });
+function handleCrossTabStorage(event: StorageEvent): void {
+  if (event.storageArea && event.storageArea !== getStorage()) return;
+  if (
+    event.key !== PRIVATE_SCOPE_STORAGE_KEY &&
+    event.key !== ACCOUNT_CHANGE_STORAGE_KEY &&
+    event.key !== null
+  )
+    return;
+  const marker = readAccountChange();
+  const markerChanged = marker !== lastAccountChange;
+  if (!markerChanged && event.key === ACCOUNT_CHANGE_STORAGE_KEY) return;
+  const change = markerChanged ? parseAccountChange(marker) : null;
+  const nextScope = change ? change.scope : persistedScope();
+  const scopeChanged = cache.privateScope !== nextScope;
+  if (!scopeChanged && !markerChanged && event.key !== null) return;
+  cache.privateScope = nextScope;
+  lastAccountChange = marker;
+  invalidatePrivateCaches(true);
+  notifyAccountBoundary(nextScope === null && change?.signedOut === true);
+}
+
+function retainCrossTabAccountSync(): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (crossTabSyncHolders === 0) window.addEventListener("storage", handleCrossTabStorage);
+  crossTabSyncHolders += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    crossTabSyncHolders -= 1;
+    if (crossTabSyncHolders === 0) window.removeEventListener("storage", handleCrossTabStorage);
+  };
 }

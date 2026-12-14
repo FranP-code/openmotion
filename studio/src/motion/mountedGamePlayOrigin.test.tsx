@@ -64,7 +64,7 @@ it.each([
             ? descriptor.promise
             : Promise.resolve(Response.json({ gamePlayOrigin: origin }));
         }
-        if (String(input) === gameCatalogPath) {
+        if (String(input).split("?")[0] === gameCatalogPath) {
           return catalogRequests++ === 0
             ? catalog.promise
             : Promise.resolve(catalogResponse(origin));

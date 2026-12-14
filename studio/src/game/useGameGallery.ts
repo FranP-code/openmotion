@@ -30,6 +30,7 @@ export interface UseGameGalleryOptions {
   sort: string;
   locale: string;
   pageSize?: number;
+  reloadAttempt?: number;
 }
 
 const emptyPage: GameGalleryState = {
@@ -68,7 +69,15 @@ function filterListedTemplates(cards: readonly GameCard[] | undefined): GameCard
  * - Gracefully degrades to legacy client-side filtering when talking to an unpaged response.
  */
 export function useGameGallery(enabled: boolean, options: UseGameGalleryOptions) {
-  const { category, tag, query, sort, locale, pageSize = DEFAULT_GAME_GALLERY_PAGE_SIZE } = options;
+  const {
+    category,
+    tag,
+    query,
+    sort,
+    locale,
+    pageSize = DEFAULT_GAME_GALLERY_PAGE_SIZE,
+    reloadAttempt = 0,
+  } = options;
   const trimmedQuery = query.trim();
   const params = new URLSearchParams({
     category,
@@ -102,6 +111,7 @@ export function useGameGallery(enabled: boolean, options: UseGameGalleryOptions)
   const [playOrigin, setPlayOrigin] = useState<string | null>();
   const [supportsPaging, setSupportsPaging] = useState(false);
   const legacySnapshot = useRef<GameGalleryState | null>(null);
+  const loadedAttempt = useRef(reloadAttempt);
 
   const current = useRef<{
     controller: AbortController;
@@ -219,7 +229,9 @@ export function useGameGallery(enabled: boolean, options: UseGameGalleryOptions)
 
   useEffect(() => {
     if (!enabled) return;
-    if (legacySnapshot.current) return;
+    if (legacySnapshot.current && loadedAttempt.current === reloadAttempt) return;
+    loadedAttempt.current = reloadAttempt;
+    legacySnapshot.current = null;
     const controller = new AbortController();
     current.current = { controller, busy: false, next: 0, page: emptyPage };
     setState((prev) => ({
@@ -242,7 +254,7 @@ export function useGameGallery(enabled: boolean, options: UseGameGalleryOptions)
       controller.abort();
       current.current = null;
     };
-  }, [enabled, key, fetchPage, trimmedQuery]);
+  }, [enabled, key, fetchPage, trimmedQuery, reloadAttempt]);
 
   if (legacySnapshot.current) {
     return {

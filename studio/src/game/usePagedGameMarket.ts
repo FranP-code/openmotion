@@ -26,6 +26,7 @@ export function usePagedGameMarket({
   openId,
   scrollRoot,
   onPlayOrigin,
+  reloadAttempt,
 }: {
   enabled: boolean;
   category: MarketCategory;
@@ -38,6 +39,7 @@ export function usePagedGameMarket({
   openId: string | null;
   scrollRoot: RefObject<HTMLDivElement | null>;
   onPlayOrigin: (origin: string | null | undefined) => void;
+  reloadAttempt: number;
 }) {
   const [lookedUpGame, setLookedUpGame] = useState<GameCardWithMeta | null>(null);
   const [leaderboardGames, setLeaderboardGames] = useState<{
@@ -52,6 +54,7 @@ export function usePagedGameMarket({
     query,
     sort,
     locale,
+    reloadAttempt,
   });
   const backendActive = enabled && gallery.supportsPaging;
   const pagedMode = enabled && gallery.paged;

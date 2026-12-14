@@ -2,6 +2,7 @@
 import { safeLocalStorage } from "../utils/safeStorage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  connectSwrCache,
   clearAllSwrCache,
   clearPrivateSwrCache,
   getPrivateCacheEpoch,
@@ -17,7 +18,10 @@ import {
 const dispatchWindow = window.dispatchEvent.bind(window);
 
 describe("swrCache", () => {
+  let disconnect = () => {};
+
   beforeEach(() => {
+    disconnect = connectSwrCache(true);
     setSwrCacheEnabledForTests(true);
     clearPrivateSwrCache();
     clearAllSwrCache();
@@ -25,6 +29,7 @@ describe("swrCache", () => {
   });
 
   afterEach(() => {
+    disconnect();
     clearPrivateSwrCache();
     clearAllSwrCache();
     localStorage.clear();

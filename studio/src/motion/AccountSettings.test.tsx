@@ -18,7 +18,12 @@ import {
   getBrowserTrackingDeviceId,
   resetBrowserTrackingDeviceIdForTests,
 } from "../legacy-shell/tracking/trackingDeviceId";
-import { clearPrivateSwrCache, getPrivateSwrIdentity, setPrivateSwrIdentity } from "./swrCache";
+import {
+  clearPrivateSwrCache,
+  connectSwrCache,
+  getPrivateSwrIdentity,
+  setPrivateSwrIdentity,
+} from "./swrCache";
 
 const dispatchWindow = window.dispatchEvent.bind(window);
 
@@ -1002,6 +1007,7 @@ it("does not publish a pending account summary after a remote identity transitio
     })
     .mockReturnValueOnce(summary.promise);
   const pending = refreshAccountSummary(false);
+  const disconnect = connectSwrCache(true);
   try {
     safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
     safeLocalStorage()?.setItem(
@@ -1025,6 +1031,7 @@ it("does not publish a pending account summary after a remote identity transitio
     expect(await pending).toBeUndefined();
     expect(getPrivateSwrIdentity()).toBe("fixture-b:workspace");
   } finally {
+    disconnect();
     act(() => {
       clearPrivateSwrCache();
       resetAccountSummaryCacheForTest();
