@@ -282,16 +282,16 @@
       "count": 9
     },
     "od/no-process-env": {
-      "count": 8
+      "count": 7
     },
     "od/no-product-token": {
-      "count": 9
+      "count": 5
     },
     "od/no-raw-fetch": {
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 22
+      "count": 20
     }
   },
   "desktop/src/menu.ts": {
@@ -352,7 +352,7 @@
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop/src/updater.ts": {
@@ -1577,13 +1577,13 @@
       "count": 3
     },
     "od/no-cjk-literal": {
-      "count": 27
+      "count": 26
     },
     "od/no-locale-branch": {
       "count": 10
     },
     "od/no-product-token": {
-      "count": 75
+      "count": 73
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1928,7 +1928,7 @@
       "count": 3
     },
     "od/no-swallowed-catch": {
-      "count": 4
+      "count": 3
     }
   },
   "src/auth/desktop-handoff.ts": {
@@ -1938,7 +1938,7 @@
   },
   "src/auth/middleware.ts": {
     "od/no-product-token": {
-      "count": 7
+      "count": 3
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -1978,7 +1978,7 @@
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 21
+      "count": 16
     }
   },
   "src/auth/session.ts": {
@@ -1997,7 +1997,7 @@
       "count": 19
     },
     "od/no-swallowed-catch": {
-      "count": 3
+      "count": 2
     }
   },
   "src/db/migrate.ts": {
@@ -2009,9 +2009,6 @@
     }
   },
   "src/entrypoints/api.ts": {
-    "no-unused-vars": {
-      "count": 1
-    },
     "od/no-api-path-literal": {
       "count": 5
     },
@@ -2039,9 +2036,6 @@
     }
   },
   "src/infra/logger.ts": {
-    "od/no-api-path-literal": {
-      "count": 4
-    },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 1
     }
@@ -2194,11 +2188,6 @@
       "count": 9
     }
   },
-  "src/services/export-service.ts": {
-    "od/no-swallowed-catch": {
-      "count": 1
-    }
-  },
   "src/services/game-asset-search-service.ts": {
     "od/no-product-token": {
       "count": 2
@@ -2209,10 +2198,10 @@
   },
   "src/services/game-catalog-service.ts": {
     "od/no-api-path-literal": {
-      "count": 2
+      "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 8
+      "count": 1
     }
   },
   "src/services/motion-component-registry.ts": {
@@ -2500,10 +2489,10 @@
       "count": 1
     },
     "od/no-process-env": {
-      "count": 2
+      "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 14
+      "count": 12
     },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 1
@@ -3347,7 +3336,7 @@
   },
   "studio/src/game/GameAgentLaunchModal.tsx": {
     "od/no-product-token": {
-      "count": 11
+      "count": 10
     }
   },
   "studio/src/game/GameAgentSetup.tsx": {
@@ -4036,7 +4025,7 @@
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 16
+      "count": 15
     }
   },
   "studio/src/legacy-shell/session/authRecovery.tsx": {
@@ -4049,13 +4038,13 @@
       "count": 1
     },
     "od/no-raw-fetch": {
-      "count": 2
+      "count": 1
     },
     "od/no-raw-storage": {
-      "count": 8
+      "count": 4
     },
     "od/no-swallowed-catch": {
-      "count": 14
+      "count": 8
     },
     "od/no-window-bus": {
       "count": 3
@@ -4152,10 +4141,10 @@
   },
   "studio/src/legacy-shell/tracking/tracertClient.ts": {
     "od/no-product-token": {
-      "count": 2
+      "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 13
+      "count": 12
     }
   },
   "studio/src/legacy-shell/tracking/tracking.ts": {
@@ -4473,7 +4462,7 @@
       "count": 6
     },
     "od/no-locale-branch": {
-      "count": 18
+      "count": 14
     },
     "od/no-raw-fetch": {
       "count": 1
@@ -5152,7 +5141,7 @@
   },
   "studio/src/motion/mcpClients.ts": {
     "od/no-product-token": {
-      "count": 9
+      "count": 6
     },
     "od/no-swallowed-catch": {
       "count": 2
@@ -5387,7 +5376,7 @@
       "count": 2
     },
     "od/no-swallowed-catch": {
-      "count": 5
+      "count": 4
     },
     "unicorn/no-useless-spread": {
       "count": 1
@@ -5536,7 +5525,7 @@
       "count": 4
     },
     "od/no-product-token": {
-      "count": 2
+      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -7348,17 +7337,11 @@
     "no-unused-vars": {
       "count": 1
     },
-    "od/no-api-path-literal": {
-      "count": 203
-    },
     "od/no-process-env": {
       "count": 2
     },
     "typescript/no-non-null-asserted-optional-chain": {
       "count": 1
-    },
-    "unicorn/no-useless-fallback-in-spread": {
-      "count": 2
     },
     "unicorn/no-useless-spread": {
       "count": 1
@@ -7367,9 +7350,6 @@
   "tests/cloud/assets-cas.test.ts": {
     "unicorn/no-thenable": {
       "count": 4
-    },
-    "unicorn/no-useless-spread": {
-      "count": 1
     }
   },
   "tests/cloud/auth-amr-grants.test.ts": {
@@ -7407,9 +7387,6 @@
     }
   },
   "tests/cloud/cloud-tracking.test.ts": {
-    "od/no-api-path-literal": {
-      "count": 7
-    },
     "od/no-process-env": {
       "count": 20
     }
@@ -7489,9 +7466,6 @@
   "tests/cloud/studio-diskless.test.ts": {
     "no-unsafe-optional-chaining": {
       "count": 1
-    },
-    "od/no-api-path-literal": {
-      "count": 133
     },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 2
