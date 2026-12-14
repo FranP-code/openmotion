@@ -21,10 +21,31 @@ export function subscribeProjectActivity(listener: ProjectActivity) {
   };
 }
 
+export type WorkspaceRead = { attempt: number; error: string; outage?: boolean };
+export const idleWorkspaceRead: WorkspaceRead = { attempt: 0, error: "" };
+
+// Only a gateway without a healthy backend (502, 503) or a failed fetch means the service is down.
+function isServiceOutage(error: unknown): boolean {
+  const { status, name, message } = (error ?? {}) as Partial<Error & { status: number }>;
+  if (typeof status === "number") return status === 502 || status === 503;
+  return (
+    name === "TypeError" &&
+    /failed to fetch|load failed|networkerror|network error|fetch failed/i.test(message ?? "")
+  );
+}
+
+export function workspaceConnection(reads: readonly WorkspaceRead[], check: number) {
+  return {
+    connectionError: reads.find((read) => read.error)?.error ?? "",
+    checkingConnection: reads.some((read) => read.attempt < check),
+    serviceUnavailable: reads.some((read) => Boolean(read.error && read.outage)),
+  };
+}
+
 export function watchWorkspaceRead(
   signal: AbortSignal,
   read: () => Promise<number>,
-  settled: (error: string) => void,
+  settled: (result: { error: string; outage: boolean }) => void,
 ) {
   let timer: ReturnType<typeof setTimeout>;
   let due = Infinity;
@@ -48,10 +69,12 @@ export function watchWorkspaceRead(
     let delay: number;
     try {
       delay = await read();
-      if (!signal.aborted) settled("");
+      if (!signal.aborted) settled({ error: "", outage: false });
       retry = activeWorkspaceInterval;
     } catch (error) {
-      if (!signal.aborted) settled((error as Error).message);
+      if (!signal.aborted) {
+        settled({ error: (error as Error).message, outage: isServiceOutage(error) });
+      }
       delay = retry;
       retry = Math.min(30_000, retry * 2);
     } finally {
