@@ -40,7 +40,7 @@ import { navigateWorkspace, useWorkspace } from "../useWorkspace";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { Dialog } from "../../components/ui/Dialog";
 import { ErrorNotice } from "../../components/ui/ErrorNotice";
-import { isConnectionFailure } from "../../components/ui/errorNoticeMessage";
+import { WorkspaceConnectionNotice, workspaceReconnecting } from "./WorkspaceConnectionNotice";
 import { preservePresentation, workspacePresentation } from "../../../../shared/workspace-url";
 import type { DesktopMenuAction } from "../../../../shared/platform-host";
 import { HOST_CAPABILITIES } from "../../../../shared/desktop-contract";
@@ -782,9 +782,7 @@ function WorkspaceFrameInner({
   const archives = useProjectArchives(workspace, flushEdits, archivesDisabled, () => {
     if (narrow) setSidebarOpen(false);
   });
-  const reconnecting = Boolean(
-    workspace.connectionError && isConnectionFailure(workspace.connectionError),
-  );
+  const reconnecting = workspaceReconnecting(workspace);
   const workspaceNotice =
     workspace.errorSource === "connection" && reconnecting ? "" : workspace.error;
   const notice = workspaceNotice || message || editorState?.message || "";
@@ -1206,7 +1204,7 @@ function WorkspaceFrameInner({
         />
       )}
       <StudioToastViewport {...navigationToast} />
-      {FrameOverlays && <FrameOverlays reconnecting={reconnecting} />}
+      <WorkspaceConnectionNotice workspace={workspace} overlays={FrameOverlays} />
       {archives.manager}
       <Dialog.Root
         open={sidebarOpen && narrow && editorActive && !mobileEditorGate}
