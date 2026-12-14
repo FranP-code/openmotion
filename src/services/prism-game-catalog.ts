@@ -237,6 +237,7 @@ function parseReadyMarker(raw: string): ReadyMarker | null {
         };
       }
     } catch {
+      // fail-open: a malformed ready marker means the entry is not materialized.
       return null;
     }
   }
@@ -245,12 +246,14 @@ function parseReadyMarker(raw: string): ReadyMarker | null {
 
 async function computeDirectoryBytes(dir: string): Promise<number> {
   let total = 0;
+  // fail-open: a missing cache directory has no entries.
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       total += await computeDirectoryBytes(full);
     } else if (entry.isFile()) {
+      // fail-open: a path that cannot be resolved is treated as absent.
       const info = await lstat(full).catch(() => null);
       if (info) total += info.size;
     }
@@ -293,6 +296,7 @@ function parseContentAddressedFileUrl(
   try {
     parsed = new URL(trimmed);
   } catch {
+    // fail-open: an unparsable URL is rejected as not allowed.
     return null;
   }
   if (
@@ -436,16 +440,20 @@ function isSafeRelativePlayPath(relative: string): boolean {
 
 async function resolveContainedFile(rootDir: string, relativePath: string): Promise<string | null> {
   if (!isSafeRelativePlayPath(relativePath)) return null;
+  // fail-open: a path that cannot be resolved is treated as absent.
   const resolvedRoot = await realpath(rootDir).catch(() => null);
   if (!resolvedRoot) return null;
   let current = resolvedRoot;
   for (const segment of relativePath.split("/")) {
     current = path.join(current, segment);
+    // fail-open: a path that cannot be resolved is treated as absent.
     const info = await lstat(current).catch(() => null);
     if (!info || info.isSymbolicLink()) return null;
   }
+  // fail-open: a path that cannot be resolved is treated as absent.
   const resolvedTarget = await realpath(current).catch(() => null);
   if (!resolvedTarget || !resolvedTarget.startsWith(resolvedRoot + path.sep)) return null;
+  // fail-open: a path that cannot be resolved is treated as absent.
   const info = await lstat(resolvedTarget).catch(() => null);
   if (!info || !info.isFile()) return null;
   return resolvedTarget;
@@ -1014,12 +1022,15 @@ export class PrismGameCatalog {
     if (!release) return null;
     try {
       if (!(await pathExists(readyPath)) || !(await pathExists(bundleZipPath))) return null;
+      // fail-open: a missing ready marker means the entry is not materialized.
       const marker = parseReadyMarker(await readFile(readyPath, "utf8").catch(() => ""));
       if (!marker || marker.artifactSha256 !== pinnedArtifactSha) return null;
       if (!(await pathExists(path.join(unpackedDir, "index.html")))) return null;
 
       const nowDate = new Date(this.now());
+      // fail-open: the access-time touch only orders cache eviction.
       void utimes(unpackedDir, nowDate, nowDate).catch(() => undefined);
+      // fail-open: the access-time touch only orders cache eviction.
       void utimes(bundleZipPath, nowDate, nowDate).catch(() => undefined);
       this.bundleMetaCache.set(`${id}:${pinnedArtifactSha}`, {
         bundleSha256: marker.bundleSha256,
@@ -1213,7 +1224,9 @@ export class PrismGameCatalog {
         await rm(unpackedDir, { recursive: true, force: true });
         await rename(tmpDir, unpackedDir);
         const nowDate = new Date(this.now());
+        // fail-open: the access-time touch only orders cache eviction.
         await utimes(unpackedDir, nowDate, nowDate).catch(() => undefined);
+        // fail-open: the access-time touch only orders cache eviction.
         await utimes(bundleZipPath, nowDate, nowDate).catch(() => undefined);
       } finally {
         await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
@@ -1323,6 +1336,7 @@ export class PrismGameCatalog {
         }
         const bytes = await readFile(resolved);
         const nowDate = new Date(this.now());
+        // fail-open: the access-time touch only orders cache eviction.
         void utimes(materialized.unpackedDir, nowDate, nowDate).catch(() => undefined);
         const etag = `"sha256:${createHash("sha256").update(bytes).digest("hex")}"`;
         return {
@@ -1364,6 +1378,7 @@ export class PrismGameCatalog {
       try {
         if (expectedBundleSha && materialized.bundleSha256 !== expectedBundleSha) {
           const unpackedRoot = path.join(this.cacheDir, "unpacked");
+          // fail-open: a missing cache directory has no entries.
           const entries = await readdir(unpackedRoot, { withFileTypes: true }).catch(() => []);
           const prefix = `${id}-`;
           for (const item of entries) {
@@ -1372,6 +1387,7 @@ export class PrismGameCatalog {
             if (!releaseFallbackDir) continue;
             try {
               const marker = parseReadyMarker(
+                // fail-open: a missing ready marker means the entry is not materialized.
                 await readFile(path.join(unpackedRoot, item.name, ".ready"), "utf8").catch(
                   () => "",
                 ),
@@ -1419,6 +1435,7 @@ export class PrismGameCatalog {
         }
         const bytes = await readFile(materialized.bundleZipPath);
         const nowDate = new Date(this.now());
+        // fail-open: the access-time touch only orders cache eviction.
         void utimes(materialized.bundleZipPath, nowDate, nowDate).catch(() => undefined);
         const sha256 = mediaDigest(bytes);
         if (expectedBundleSha && sha256 !== expectedBundleSha) {
@@ -1522,10 +1539,12 @@ export class PrismGameCatalog {
     };
 
     const units: CacheUnit[] = [];
+    // fail-open: a missing cache directory has no entries.
     const unpackedEntries = await readdir(unpackedRoot, { withFileTypes: true }).catch(() => []);
     for (const entry of unpackedEntries) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const targetPath = path.join(unpackedRoot, entry.name);
+      // fail-open: a path that cannot be resolved is treated as absent.
       const info = await stat(targetPath).catch(() => null);
       if (!info) continue;
       const superseded = Boolean(current) && !retainedDirs.has(entry.name);
@@ -1543,12 +1562,14 @@ export class PrismGameCatalog {
       });
     }
 
+    // fail-open: a missing cache directory has no entries.
     const objectEntries = await readdir(objectsDir, { withFileTypes: true }).catch(() => []);
     for (const entry of objectEntries) {
       if (!entry.isFile()) continue;
       const digest = /^([a-f0-9]{64})\.zip$/.exec(entry.name)?.[1];
       if (!digest) continue;
       const targetPath = path.join(objectsDir, entry.name);
+      // fail-open: a path that cannot be resolved is treated as absent.
       const info = await stat(targetPath).catch(() => null);
       if (!info) continue;
       const superseded = Boolean(current) && !retainedHashes.has(digest);

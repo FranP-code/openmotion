@@ -286,6 +286,7 @@ export async function serveGuest(options: GuestOptions): Promise<void> {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     // The Job controller supplies the independent hard deadline, even if a child stops responding.
+    // fail-open: shutdown only waits for the task to settle.
     await runTask?.catch(() => {});
     await rm(root, { recursive: true, force: true }).catch(() => {});
   }

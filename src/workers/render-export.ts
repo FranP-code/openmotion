@@ -1043,6 +1043,7 @@ export async function processExportRenderJob(
           runtimeRoot,
           projectDir,
           compositionPath,
+          // fail-open: a template without a readable default keeps the requested settings.
         ).catch(() => undefined);
         if (templateDefaultFps) {
           renderSettings = { ...(payload.settings ?? {}), fps: templateDefaultFps };
@@ -1337,6 +1338,7 @@ export async function processExportRenderJob(
       await deps.storage.deleteObject(outputKey).catch(() => {});
       uploadedOutputKey = null;
       if (isolated && uploadedLogKey) {
+        // fail-open: removing the uploaded log is best-effort cleanup.
         await deps.storage.deleteObject(uploadedLogKey).catch(() => {});
         uploadedLogKey = null;
       }
@@ -1411,6 +1413,7 @@ export async function processExportRenderJob(
         await deps.storage.deleteObject(uploadedOutputKey).catch(() => {});
       }
       if (isolated && uploadedLogKey)
+        // fail-open: removing the uploaded log is best-effort cleanup.
         await deps.storage.deleteObject(uploadedLogKey).catch(() => {});
 
       const failNow = new Date();
@@ -1449,6 +1452,7 @@ export async function processExportRenderJob(
               ),
             )
             .returning({ id: jobs.id })
+            // fail-open: a failed terminal update is handled as no rows updated.
             .catch(() => []);
         let cancelled = isCancelled;
         let rows = await terminalUpdate(cancelled);

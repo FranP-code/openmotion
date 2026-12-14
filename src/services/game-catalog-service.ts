@@ -486,7 +486,7 @@ export class GameCatalogService {
             };
           }
         } catch {
-          // Leave bundleUrl/bundleSha256 null when upstream artifact fetch fails.
+          // fail-open: leave bundleUrl/bundleSha256 null when upstream artifact fetch fails.
         } finally {
           if (timer) clearTimeout(timer);
         }

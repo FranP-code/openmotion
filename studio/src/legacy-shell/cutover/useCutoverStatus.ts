@@ -59,6 +59,7 @@ function readDismissedKey(): string | null {
   try {
     return window.sessionStorage.getItem(DISMISS_STORAGE_KEY);
   } catch {
+    // fail-open: blocked storage means the notice was not dismissed.
     return null;
   }
 }
@@ -67,7 +68,7 @@ function writeDismissedKey(signature: string): void {
   try {
     window.sessionStorage.setItem(DISMISS_STORAGE_KEY, signature);
   } catch {
-    // Ignore storage quota or privacy-mode errors.
+    // fail-open: ignore storage quota or privacy-mode errors.
   }
 }
 
@@ -81,6 +82,7 @@ export function canPerformCutoverReload(
           try {
             return window.sessionStorage;
           } catch {
+            // fail-open: storage access can throw in restricted browsing contexts.
             return null;
           }
         })()
@@ -100,6 +102,7 @@ export function canPerformCutoverReload(
     targetStorage.setItem(RELOAD_GUARD_KEY, String(now));
     return true;
   } catch {
+    // fail-open: blocked storage cannot record the guard, so no reload is attempted.
     return false;
   }
 }
@@ -225,7 +228,7 @@ export function useCutoverStatus(options: UseCutoverStatusOptions = {}): Cutover
         phase: resolvedPhase,
       });
     } catch {
-      // Transient network errors during cutover are expected; keep current UI state and retry next tick.
+      // fail-open: transient network errors during cutover are expected; keep current UI state and retry next tick.
     } finally {
       inFlightRef.current = false;
       setChecking(false);

@@ -102,6 +102,7 @@ export function sanitizeReferringDomain(
     try {
       host = new URL(trimmed).hostname.toLowerCase();
     } catch {
+      // fail-open: an unparsable referrer has no host to classify.
       return undefined;
     }
   } else {
@@ -180,6 +181,7 @@ export function parseOdAttrCookieValue(
     try {
       parsed = JSON.parse(raw);
     } catch {
+      // fail-open: an unparsable attribution cookie is treated as empty.
       return {};
     }
   }

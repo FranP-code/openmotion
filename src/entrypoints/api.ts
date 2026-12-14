@@ -3301,7 +3301,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     try {
       c.res.headers.set(CUTOVER_GENERATION_HEADER, "openmotion");
     } catch {
-      // Ignore immutable upstream responses.
+      // fail-open: ignore immutable upstream responses.
     }
   });
 

@@ -95,7 +95,7 @@ function writeFirstTouchOdAttrCookie(
   try {
     document.cookie = `${OD_ATTR_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${clampedMaxAge}; SameSite=Lax${domainPart}${securePart}`;
   } catch {
-    // Ignore cookie write failures in restricted frames.
+    // fail-open: ignore cookie write failures in restricted frames.
   }
 }
 
@@ -132,6 +132,7 @@ function readSessionAttribution(ownHost?: string): BrowserAttribution {
     if (!raw) return {};
     return sanitizeBrowserAttribution(JSON.parse(raw), ownHost) ?? {};
   } catch {
+    // fail-open: blocked storage or a corrupt entry means no stored attribution.
     return {};
   }
 }
@@ -198,7 +199,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
     try {
       window.sessionStorage?.setItem(WEB_ATTRIBUTION_SESSION_KEY, JSON.stringify(merged));
     } catch {
-      // Ignore storage quota or private-browsing failures.
+      // fail-open: ignore storage quota or private-browsing failures.
     }
     const now = Date.now();
     if (hasNewSignal) {
@@ -209,7 +210,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
           JSON.stringify({ expiresAt: nextExpiresAt, data: merged }),
         );
       } catch {
-        // Ignore storage failures.
+        // fail-open: ignore storage failures.
       }
       writeFirstTouchOdAttrCookie(merged, ATTRIBUTION_TTL_SEC);
     } else if (durableRecord.expiresAt === null && hasExternalAttribution(merged)) {
@@ -221,7 +222,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
           JSON.stringify({ expiresAt: nextExpiresAt, data: merged }),
         );
       } catch {
-        // Ignore storage failures.
+        // fail-open: ignore storage failures.
       }
       writeFirstTouchOdAttrCookie(merged, ATTRIBUTION_TTL_SEC);
     }

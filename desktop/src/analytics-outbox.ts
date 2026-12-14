@@ -75,7 +75,7 @@ export class DesktopAnalyticsOutbox {
           );
         }
       } catch {
-        // Missing/corrupt/unreadable analytics state cannot prevent startup.
+        // fail-open: missing/corrupt/unreadable analytics state cannot prevent startup.
       }
     }
     this.persist();
@@ -89,7 +89,7 @@ export class DesktopAnalyticsOutbox {
       }
       writeTelemetryStateFile(this.file, { items: this.items, session: this.session });
     } catch {
-      // Telemetry must never interrupt the desktop workflow.
+      // fail-open: telemetry must never interrupt the desktop workflow.
     }
   }
 

@@ -44,6 +44,7 @@ function readOptionalProcFile(filePath: string): string | null {
   try {
     return readFileSync(filePath, "utf8");
   } catch {
+    // fail-open: the proc file is optional.
     return null;
   }
 }

@@ -19,7 +19,7 @@ export const allocationSchema = z.strictObject({
   clientCertPem: z.string().max(4096),
 });
 export type AllocationRequest = z.infer<typeof allocationSchema>;
-const imageSchema = z.string().regex(/^[a-z0-9.\/-]+@sha256:[a-f0-9]{64}$/);
+const imageSchema = z.string().regex(/^[a-z0-9./-]+@sha256:[a-f0-9]{64}$/);
 // A node-installed JSON profile relative to the kubelet seccomp root, never an
 // absolute path, traversal, arbitrary profile type, or guest-supplied input.
 const localhostProfileSchema = z
@@ -565,6 +565,7 @@ export class RenderJobScheduler {
           if (pod.status?.podIP && pod.status.containerStatuses?.[0]?.imageID) {
             const raw = await this.kube
               .log(`${this.podsRoute}/${pod.metadata.name}/log?container=guest&limitBytes=8192`)
+              // fail-open: the guest log may not exist yet; an empty log keeps the allocation poll going.
               .catch(() => "");
             if (raw.includes("\n")) {
               const record = z
@@ -603,6 +604,7 @@ export class RenderJobScheduler {
       }
       throw new Error("Render guest allocation timed out");
     } catch (error) {
+      // fail-open: job deletion is best effort and the allocation error is rethrown below.
       await this.deleteJob(request.attempt, job.metadata.uid).catch(() => {});
       throw error;
     }
@@ -675,6 +677,7 @@ export class RenderJobScheduler {
       }
       return false;
     } finally {
+      // fail-open: job deletion is best-effort cleanup.
       await this.deleteJob(attempt, job.metadata.uid).catch(() => {});
     }
   }

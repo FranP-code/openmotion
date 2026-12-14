@@ -227,6 +227,7 @@ export async function executeRunnerOperation(
     }
     let settings = { ...op.settings };
     if (op.compositionPath !== "index.html" && !extractValidFpsSetting(settings)) {
+      // fail-open: a template without a readable default keeps the requested settings.
       const fps = await resolveTemplateDefaultFps(pluginRoot, projectDir, op.compositionPath).catch(
         () => undefined,
       );

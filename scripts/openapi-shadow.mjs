@@ -32,6 +32,7 @@ function parseFindings(result, validItem) {
     if (!Array.isArray(findings) || !findings.every(validItem)) return null;
     return findings;
   } catch {
+    // fail-open: unparsable tool output is the null result the caller handles.
     return null;
   }
 }

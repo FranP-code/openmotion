@@ -19,7 +19,7 @@ function readBundledPackageChannel(distDir: string): string | undefined {
         return parsed.openmotionChannel.trim();
       }
     } catch {
-      // Ignore unreadable package metadata and continue fallback chain.
+      // fail-open: ignore unreadable package metadata and continue fallback chain.
     }
   }
   return undefined;
@@ -32,6 +32,7 @@ function readBundledAppUpdateYml(): string | undefined {
     if (!existsSync(candidate)) return undefined;
     return readFileSync(candidate, "utf8");
   } catch {
+    // fail-open: an unreadable candidate falls through to the next channel source.
     return undefined;
   }
 }

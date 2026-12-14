@@ -148,7 +148,7 @@ async function drainDesktopAnalytics() {
       }
     }
   } catch {
-    // The main process retains unacknowledged events for a later delivery.
+    // fail-open: the main process retains unacknowledged events for a later delivery.
   } finally {
     desktopDeliveryInFlight = false;
   }
@@ -188,6 +188,7 @@ function startDesktopDelivery() {
       desktopDelivery = setInterval(() => void drainDesktopAnalytics(), 5000);
       void drainDesktopAnalytics();
     })
+    // fail-open: without host capabilities there is no desktop delivery to start.
     .catch(() => {});
 }
 

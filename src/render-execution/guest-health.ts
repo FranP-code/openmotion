@@ -80,6 +80,6 @@ export async function reportGuestHealthFailure(
   try {
     await writeTermination(record + "\n");
   } catch {
-    /* the safe log record remains */
+    // fail-open: the safe log record remains.
   }
 }

@@ -40,6 +40,7 @@ export function initializeDesktopTrackingConsent(): Promise<boolean> {
         if (started === generation) enabled = result.enabled;
         return enabled === true;
       })
+      // fail-open: an unreachable desktop host means consent is not granted.
       .catch(() => false)
       .finally(() => {
         initialization = undefined;

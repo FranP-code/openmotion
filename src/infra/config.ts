@@ -62,6 +62,7 @@ const oidcTrustedHostsEnv = z.preprocess((value) => {
   try {
     return JSON.parse(value);
   } catch {
+    // fail-open: malformed JSON is reported to the caller as null.
     return null;
   }
 }, z.array(oidcTrustedHostSchema).min(1).optional());

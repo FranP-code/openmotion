@@ -27,6 +27,7 @@ const standaloneCache = createMemoryCache(true);
 let cache = standaloneCache;
 
 export function connectSwrCache(standalone: boolean): () => void {
+  ensureCrossTabAccountSync();
   const current = standalone ? standaloneCache : createMemoryCache(false);
   cache = current;
   return () => {
@@ -48,6 +49,7 @@ export function getPrivateCacheSignal(): AbortSignal {
 }
 
 export function subscribePrivateCacheInvalidation(listener: () => void): () => void {
+  ensureCrossTabAccountSync();
   privateCacheListeners.add(listener);
   return () => {
     privateCacheListeners.delete(listener);
@@ -56,6 +58,7 @@ export function subscribePrivateCacheInvalidation(listener: () => void): () => v
 
 /** Remote transitions and local session loss require account-summary reconciliation. */
 export function subscribeAccountBoundaryChange(listener: (signedOut: boolean) => void): () => void {
+  ensureCrossTabAccountSync();
   accountBoundaryListeners.add(listener);
   return () => {
     accountBoundaryListeners.delete(listener);
@@ -63,11 +66,11 @@ export function subscribeAccountBoundaryChange(listener: (signedOut: boolean) =>
 }
 
 function notifyAccountBoundary(signedOut: boolean): void {
-  for (const listener of [...accountBoundaryListeners]) {
+  for (const listener of accountBoundaryListeners) {
     try {
       listener(signedOut);
     } catch {
-      /* Continue notifying other account stores. */
+      // fail-open: continue notifying other account stores.
     }
   }
 }
@@ -79,11 +82,11 @@ function invalidatePrivateCaches(remote = false): void {
   privateCacheController = new AbortController();
   privateCacheEpoch++;
   previous.abort();
-  for (const listener of [...privateCacheListeners]) {
+  for (const listener of privateCacheListeners) {
     try {
       listener();
     } catch {
-      /* One subscriber must not prevent other stores from retiring. */
+      // fail-open: one subscriber must not prevent other stores from retiring.
     }
   }
 }
@@ -114,6 +117,7 @@ function persistedScope(): string | null {
   try {
     return getStorage()?.getItem(PRIVATE_SCOPE_STORAGE_KEY)?.trim() || null;
   } catch {
+    // fail-open: blocked storage means no persisted private scope.
     return null;
   }
 }
@@ -122,6 +126,7 @@ function readAccountChange(): string | null {
   try {
     return getStorage()?.getItem(ACCOUNT_CHANGE_STORAGE_KEY) ?? null;
   } catch {
+    // fail-open: blocked storage means no account change was published.
     return null;
   }
 }
@@ -142,7 +147,7 @@ function parseAccountChange(raw: string | null): AccountChange | null {
       return change as AccountChange;
     }
   } catch {
-    /* Ignore malformed markers. */
+    // fail-open: ignore malformed markers.
   }
   return null;
 }
@@ -160,17 +165,18 @@ function persistAccountChange(scope: string | null, signedOut: boolean): void {
     });
     storage.setItem(ACCOUNT_CHANGE_STORAGE_KEY, lastAccountChange);
   } catch {
-    /* Local invalidation still holds when storage is unavailable. */
+    // fail-open: local invalidation still holds when storage is unavailable.
   }
   try {
     if (scope) storage.setItem(PRIVATE_SCOPE_STORAGE_KEY, scope);
     else storage.removeItem(PRIVATE_SCOPE_STORAGE_KEY);
   } catch {
-    /* Ignore storage write failures. */
+    // fail-open: ignore storage write failures.
   }
 }
 
 export function getPrivateSwrIdentity(): string | null {
+  ensureCrossTabAccountSync();
   if (cache.privateScope !== undefined) {
     return cache.privateScope;
   }
@@ -352,9 +358,13 @@ export function clearAllSwrCache(): void {
   clearSwrScope("private");
 }
 
+let crossTabSyncInstalled = false;
+
 // The originating tab owns the shared-storage purge. Receiving tabs only clear
 // resident state, so they cannot delete the new account's freshly written snapshots.
-if (typeof window !== "undefined") {
+function ensureCrossTabAccountSync(): void {
+  if (crossTabSyncInstalled || typeof window === "undefined") return;
+  crossTabSyncInstalled = true;
   window.addEventListener("storage", (event) => {
     if (event.storageArea && event.storageArea !== getStorage()) return;
     if (

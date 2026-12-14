@@ -326,6 +326,7 @@ function retryAccountAfterSilentSignIn(): void {
     for (const delayMs of [250, 750, 2000, 5000]) {
       await new Promise((resolve) => window.setTimeout(resolve, delayMs));
       if (cachedAccountSummary?.state === "signed-in" || isOdSilentSignInOptedOut()) return;
+      // fail-open: a failed refresh is retried by the next delay in the loop.
       await refreshAccountSummary(false).catch(() => undefined);
     }
   })().finally(() => {
@@ -368,6 +369,7 @@ export async function refreshAccountSummary(
     // A signed-out first load may still hold an OpenDesign session: keep the account loading (syncing avatar,
     // One Tap on hold) while the background sync runs, then read the account again and publish that result.
     const silentSync = startOdSilentSignInIfEligible(() => {
+      // fail-open: a failed background recheck keeps the current account state.
       void recheckAfterSilentSignIn(false, undefined, true).catch(() => undefined);
     });
     if (silentSync) {

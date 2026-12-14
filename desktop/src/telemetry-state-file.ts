@@ -43,7 +43,7 @@ export function writeTelemetryStateFile(file: string, state: unknown): void {
       try {
         fchmodSync(fd, 0o600);
       } catch {
-        /* Non-POSIX filesystems. */
+        // fail-open: non-POSIX filesystems.
       }
     } finally {
       closeSync(fd);

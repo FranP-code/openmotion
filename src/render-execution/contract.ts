@@ -29,6 +29,7 @@ function isCanonicalInputPath(value: string): boolean {
       projectPath(value, true) === value
     );
   } catch {
+    // fail-open: a path the validator rejects is simply not a safe project path.
     return false;
   }
 }

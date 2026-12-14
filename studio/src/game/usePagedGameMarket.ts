@@ -80,6 +80,7 @@ export function usePagedGameMarket({
             : null;
         if (list) setLeaderboardGames({ locale, games: list });
       })
+      // fail-open: a failed or aborted leaderboard request keeps the current list.
       .catch(() => {});
     return () => controller.abort();
   }, [enabled, gallery.isLegacyCatalog, category, locale, leaderboardGames?.locale]);
@@ -116,6 +117,7 @@ export function usePagedGameMarket({
       .then((card) => {
         if (!controller.signal.aborted && card) setLookedUpGame(card);
       })
+      // fail-open: a failed or aborted lookup leaves the card to the paged gallery.
       .catch(() => {});
     return () => controller.abort();
   }, [openId, needsDetailLookup]);

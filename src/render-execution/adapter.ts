@@ -276,6 +276,7 @@ export class KubernetesRenderExecutionAdapter implements RenderExecutionAdapter 
           (await input.shouldYield?.())
         ) {
           // Guest may finish naturally between status and yield; poll again on the next iteration.
+          // fail-open: the next status poll settles the outcome when the yield is rejected.
           await jsonRequest(client, "POST", "/yield", undefined, signal).catch(() => {});
           yieldRequested = true;
         }
@@ -293,6 +294,7 @@ export class KubernetesRenderExecutionAdapter implements RenderExecutionAdapter 
           jobUid: allocation.jobUid,
         },
         AbortSignal.timeout(5000),
+        // fail-open: releasing the allocation is best-effort cleanup.
       ).catch(() => {});
     }
   }

@@ -123,7 +123,7 @@ export const odSilentSignInFrame = {
             return;
           }
         } catch {
-          // A cross-origin final page has no usable result.
+          // fail-open: a cross-origin final page has no usable result.
         }
         finish("unknown");
       });

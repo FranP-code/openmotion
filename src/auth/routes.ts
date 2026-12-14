@@ -265,7 +265,7 @@ function extractLoginAttributionForOidc(
       if (val) out[key] = val;
     }
   } catch {
-    // Ignore unparseable request URL.
+    // fail-open: ignore unparseable request URL.
   }
   const cookies = parseCookies(cookieHeader);
   const cookieAttr = parseOdAttrCookieValue(cookies.od_attr, ownHost);

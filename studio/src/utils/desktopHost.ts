@@ -98,7 +98,7 @@ export function getDesktopHostBridge(): UniversalHostBridge | undefined {
     const candidate = window.__OPENMOTION_HOST__;
     return isUniversalHostBridge(candidate) ? candidate : undefined;
   } catch {
-    // Restricted global access is not evidence of a desktop host.
+    // fail-open: restricted global access is not evidence of a desktop host.
     return undefined;
   }
 }

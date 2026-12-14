@@ -1,5 +1,5 @@
 import { buildCompThumbCacheKey } from "../../contracts/render-cache.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
