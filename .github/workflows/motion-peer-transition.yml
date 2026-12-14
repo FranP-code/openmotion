@@ -136,9 +136,9 @@ jobs:
           assert.equal(release.source, process.env.MOTION_SOURCE);
           checkMotionHost(release, host, service);
           for (const name of ["@opendesignai/contracts", "@opendesignai/shell-sdk", "@opendesignai/shell-sdk/react"]) {
-            assert.equal(release.shared[name], "0.1.0-alpha.1 || 0.1.0-alpha.2");
+            assert.equal(release.shared[name], "0.1.0-alpha.1 || 0.1.0-alpha.2 || 0.1.0-alpha.3");
             assert.equal(host.imports[name].version, process.env.HOST_VERSION);
-            for (const version of ["0.1.0-alpha.0", "0.1.0-alpha.3", "0.1.0"]) {
+            for (const version of ["0.1.0-alpha.0", "0.1.0-alpha.4", "0.1.0"]) {
               const incompatible = structuredClone(host);
               incompatible.imports[name].version = version;
               assert.throws(() => checkMotionHost(release, incompatible, service), /Motion requires/);
