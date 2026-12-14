@@ -18,8 +18,10 @@ import { preservePresentation } from "../../../shared/workspace-url";
 import { isNotFoundSpaPath, isStandaloneSpaPath } from "../../../shared/spa-routes";
 import {
   activeWorkspaceInterval,
+  idleWorkspaceRead,
   subscribeProjectActivity,
   watchWorkspaceRead,
+  workspaceConnection,
 } from "./workspaceRefresh";
 import { getStudioSaveSnapshot, subscribeStudioSaves } from "../utils/studioSaveState";
 import { diagnosticFetch } from "./runtime/diagnosticRequests";
@@ -196,11 +198,9 @@ export function useWorkspace(
   const [error, setError] = useState("");
   const [navigationError, setNavigationError] = useState<{ message: string } | null>(null);
   const [connectionCheck, setConnectionCheck] = useState(0);
-  const [statusRead, setStatusRead] = useState({ attempt: 0, error: "" });
-  const [catalogRead, setCatalogRead] = useState({ attempt: 0, error: "" });
-  const connectionError = statusRead.error || catalogRead.error;
-  const checkingConnection =
-    statusRead.attempt < connectionCheck || catalogRead.attempt < connectionCheck;
+  const [statusRead, setStatusRead] = useState(idleWorkspaceRead);
+  const [catalogRead, setCatalogRead] = useState(idleWorkspaceRead);
+  const connection = workspaceConnection([statusRead, catalogRead], connectionCheck);
   const retryConnection = useCallback(() => setConnectionCheck((value) => value + 1), []);
   const refreshWorkspaceCatalog = useRef<((delay: number) => void) | null>(null);
   const knownCatalog = useRef<readonly SavedProject[] | null>(null);
@@ -380,7 +380,7 @@ export function useWorkspace(
         }
         return 60_000;
       },
-      (error) => setCatalogRead({ attempt: connectionCheck, error }),
+      (read) => setCatalogRead({ attempt: connectionCheck, ...read }),
     );
 
     refreshWorkspaceCatalog.current = refreshCatalog;
@@ -439,7 +439,7 @@ export function useWorkspace(
         // Keep a bounded reconciliation for missed events and non-editor views.
         return exporting ? activeWorkspaceInterval : 120_000;
       },
-      (error) => setStatusRead({ attempt: connectionCheck, error }),
+      (read) => setStatusRead({ attempt: connectionCheck, ...read }),
     );
 
     // Local writes and server-backed history both update the project save store.
@@ -779,10 +779,9 @@ export function useWorkspace(
     busy,
     actingRef: acting,
     navigationError,
-    connectionError,
-    error: error || connectionError,
+    ...connection,
+    error: error || connection.connectionError,
     errorSource: error ? ("operation" as const) : ("connection" as const),
-    checkingConnection,
     retryConnection,
     open,
     followActiveProject,

@@ -29,7 +29,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1100, height: 800 });
   await page.setRequestInterception(true);
-  let available = false;
+  let outage = "network";
   let apiRequests = 0;
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -39,7 +39,8 @@ try {
     }
     if (/^\/(?:api|auth|motion-api)(?:\/|$)/.test(url.pathname)) {
       apiRequests++;
-      return available
+      if (outage === "network") return request.abort("connectionrefused");
+      return outage === "none"
         ? request.respond({ contentType: "application/json", status: 401, body: "{}" })
         : request.respond({
             contentType: "text/html",
@@ -71,6 +72,7 @@ try {
   assert.ok(blocked.alertArea < blocked.workspaceArea / 4, "the notice does not cover the page");
   assert.equal(blocked.dialogs, 0, "the notice is not modal");
 
+  outage = "gateway";
   const failedReads = apiRequests;
   await page.evaluate((text) => {
     const alert = [...document.querySelectorAll('[role="alert"]')].find((node) =>
@@ -84,7 +86,7 @@ try {
   assert.ok(apiRequests > failedReads, "Retry reads the workspace again");
   await page.waitForFunction(noticeVisible, {}, NOTICE);
 
-  available = true;
+  outage = "none";
   await page.waitForFunction(
     (text) => {
       return ![...document.querySelectorAll('[role="alert"]')].some((node) =>

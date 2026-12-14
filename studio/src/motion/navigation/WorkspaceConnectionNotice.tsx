@@ -4,9 +4,11 @@ import { StudioToastViewport } from "../../components/StudioToastViewport";
 import { isConnectionFailure } from "../../components/ui/errorNoticeMessage";
 import { useMountEffect } from "../../hooks/useMountEffect";
 import { useToast } from "../../hooks/useToast";
+import { useHostedMotion } from "../../utils/motionDom";
 
 type WorkspaceConnection = {
   connectionError: string;
+  serviceUnavailable: boolean;
   checkingConnection: boolean;
   retryConnection: () => void;
 };
@@ -22,12 +24,14 @@ export function WorkspaceConnectionNotice({
   workspace: WorkspaceConnection;
   overlays?: ComponentType<{ reconnecting: boolean }>;
 }) {
-  const reconnecting = workspaceReconnecting(workspace);
-  if (Overlays) return <Overlays reconnecting={reconnecting} />;
-  return reconnecting && !workspace.checkingConnection ? (
+  const hosted = useHostedMotion();
+  if (Overlays) return <Overlays reconnecting={workspaceReconnecting(workspace)} />;
+  return hosted && workspace.serviceUnavailable && !workspace.checkingConnection ? (
     <ServiceUnavailableToast onRetry={workspace.retryConnection} />
   ) : null;
 }
+
+const RETRY = "Retry";
 
 function ServiceUnavailableToast({ onRetry }: { onRetry: () => void }) {
   const { t } = useI18n();
@@ -37,8 +41,11 @@ function ServiceUnavailableToast({ onRetry }: { onRetry: () => void }) {
       "The service is temporarily unavailable. We will keep trying to reconnect.",
       "error",
       "feedback",
-      { key: "retry-connection", label: t("Retry"), onClick: onRetry },
+      { key: "retry-connection", label: RETRY, onClick: onRetry },
     );
   });
-  return <StudioToastViewport {...toast} />;
+  const toasts = toast.toasts.map((item) =>
+    item.action ? { ...item, action: { ...item.action, label: t(RETRY) } } : item,
+  );
+  return <StudioToastViewport toasts={toasts} dismissToast={toast.dismissToast} />;
 }
