@@ -110,9 +110,9 @@ test("the entry imports only eager CSS and the package styles honor Motion scope
   t.diagnostic(`${cssFiles.length} CSS files, 0 scope violations`);
 });
 
-test("the transition peers accept both hosts while Motion builds against alpha.1", () => {
+test("the transition peers accept alpha.1 through alpha.3 while Motion builds against alpha.1", () => {
   for (const name of ["@opendesignai/contracts", "@opendesignai/shell-sdk"]) {
-    assert.equal(pkg.peerDependencies[name], "0.1.0-alpha.1 || 0.1.0-alpha.2");
+    assert.equal(pkg.peerDependencies[name], "0.1.0-alpha.1 || 0.1.0-alpha.2 || 0.1.0-alpha.3");
     const installed = JSON.parse(
       readFileSync(new URL(import.meta.resolve(name + "/package.json")), "utf8"),
     );
