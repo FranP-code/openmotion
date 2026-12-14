@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AssetPreview } from "./AssetBrowser";
+import { AssetPreview } from "./AssetPreview";
 import { acquireAudioPreviewAnalyser } from "../components/nle/audioPreviewAnalyser";
 import { usePlayerStore } from "../player/store/playerStore";
 import type { LibraryAsset } from "../../../shared/asset-library";

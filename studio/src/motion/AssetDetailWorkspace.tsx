@@ -15,7 +15,7 @@ import {
 } from "../../../shared/asset-library";
 import { useI18n } from "@/shell/i18n";
 import { RemixIcon } from "../icons/RemixIcons";
-import { AssetPreview } from "./AssetBrowser";
+import { AssetPreview } from "./AssetPreview";
 import { ResizablePane } from "./ResizablePane";
 import { Tooltip } from "../components/ui/Tooltip";
 

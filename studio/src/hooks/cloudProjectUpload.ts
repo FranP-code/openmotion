@@ -1,3 +1,4 @@
+import { type PresignedTicketPayload, type MultipartPartsPayload, type ConfirmUploadPayload, type SavedMultipartSession } from "./cloudProjectUploadTypes";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import { MAX_ASSET_BYTES } from "../../../shared/asset-limits";
 import { motionLocalStorage } from "../motion/storage";
@@ -93,57 +94,6 @@ export interface CloudFileUploadResult {
   reason?: string;
   diagnostic?: string;
   category?: "too_large" | "unreadable" | "other";
-}
-
-interface PresignedTicketPayload {
-  uploadId?: string;
-  ticketId?: string;
-  uploadUrl?: string;
-  method?: string;
-  headers?: Record<string, string>;
-  expiresAt?: string;
-  mode?: "single" | "multipart";
-  partSize?: number;
-  totalParts?: number;
-  instantCommitted?: boolean;
-  projectPath?: string;
-  sha256?: string;
-  error?: string;
-  code?: string;
-  applied?: boolean;
-}
-
-interface MultipartPartsPayload {
-  uploadId?: string;
-  partSize?: number;
-  totalParts?: number;
-  expiresAt?: string;
-  uploadedParts?: Array<{ partNumber: number; etag: string; size?: number }>;
-  urls?: Array<{ partNumber: number; uploadUrl: string; sizeBytes: number }>;
-  error?: string;
-}
-
-interface ConfirmUploadPayload {
-  uploadId?: string;
-  jobId?: string | null;
-  state?: string;
-  replayed?: boolean;
-  error?: string;
-  code?: string;
-  applied?: boolean;
-  result?: {
-    projectPath?: string;
-    sha256?: string;
-    error?: string;
-  } | null;
-}
-
-interface SavedMultipartSession {
-  uploadId: string;
-  targetPath: string;
-  partSize: number;
-  totalParts: number;
-  expiresAt: string;
 }
 
 export function multipartStorageKey(projectId: string, file: File): string {

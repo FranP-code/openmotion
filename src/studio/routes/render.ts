@@ -1,3 +1,4 @@
+import { mapJobStateToStudioStatus } from "./render-status.ts";
 import { motionHttpPaths as httpPaths } from "../../openapi/paths.ts";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -32,22 +33,6 @@ const ACTIVE_JOB_STATES: readonly JobState[] = ["queued", "running", "cancelling
 const RENDER_WORKER_HEALTH_WINDOW_MS = 60_000;
 const STALE_ORPHAN_RENDER_MS = 60_000;
 const DEFAULT_RENDER_PROGRESS_KEEPALIVE_MS = 20_000;
-
-function mapJobStateToStudioStatus(state: JobState): string {
-  switch (state) {
-    case "queued":
-    case "running":
-      return "rendering";
-    case "cancelling":
-      return "cancelling";
-    case "completed":
-      return "complete";
-    case "failed":
-      return "failed";
-    case "cancelled":
-      return "cancelled";
-  }
-}
 
 function isTerminalState(state: string): boolean {
   return state === "completed" || state === "failed" || state === "cancelled";

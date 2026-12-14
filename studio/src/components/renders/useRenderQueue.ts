@@ -1,3 +1,4 @@
+import { sanitizeExportFilename } from "./exportFilename";
 import { motionLocalStorage } from "../../motion/storage";
 import { hiddenRendersKey } from "../../motion/storageKeys";
 import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
@@ -91,15 +92,6 @@ function readHiddenIds(projectId: string): Set<string> {
   } catch {
     return new Set();
   }
-}
-
-function sanitizeExportFilename(title: string | null | undefined): string {
-  if (!title) return "";
-  return title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
-    .replace(/\s+/g, " ")
-    .replace(/^[\s.-]+|[\s.-]+$/g, "")
-    .slice(0, 80);
 }
 
 export function useRenderQueue(
