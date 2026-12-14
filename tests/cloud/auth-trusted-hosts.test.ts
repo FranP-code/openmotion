@@ -102,10 +102,12 @@ test("rejects invalid, ambiguous, or non-host-only trusted host configurations a
           { ...additionalHost, cookieDomain: additionalHost.clientSecret },
         ]),
       }),
-    (error: unknown) =>
-      error instanceof Error &&
-      error.message.includes("OIDC_TRUSTED_HOSTS") &&
-      !error.message.includes(additionalHost.clientSecret),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /OIDC_TRUSTED_HOSTS/);
+      assert.ok(!error.message.includes(additionalHost.clientSecret));
+      return true;
+    },
   );
 });
 

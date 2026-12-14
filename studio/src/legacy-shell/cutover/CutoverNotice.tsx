@@ -330,10 +330,10 @@ export function CutoverBlockingModal({
 }
 
 const DEV_PREVIEW_OPTIONS: Array<{ phase: CutoverPhase; label: string }> = [
-  { phase: "normal", label: "正常" },
-  { phase: "announced", label: "早间预告" },
-  { phase: "migrating", label: "升级弹窗" },
-  { phase: "completed", label: "升级完成" },
+  { phase: "normal", label: "Normal" },
+  { phase: "announced", label: "Announced" },
+  { phase: "migrating", label: "Migrating" },
+  { phase: "completed", label: "Completed" },
 ];
 
 /**
@@ -351,7 +351,7 @@ export function CutoverDevPreviewBar({
   const active: CutoverPhase = previewPhase ?? "normal";
   return (
     <div className={styles.devSwitcher} data-cutover-dev-preview="true">
-      <span className={styles.devSwitcherLabel}>切服视觉预览</span>
+      <span className={styles.devSwitcherLabel}>Cutover preview</span>
       {DEV_PREVIEW_OPTIONS.map((item) => {
         const isSelected = active === item.phase;
         return (

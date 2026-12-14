@@ -1,38 +1,29 @@
-// Run against a disposable dev-auth stack containing Welcome and an isolated preview origin.
+// Run through run-preview-retry-hit-target.sh, which creates the project on a disposable dev-auth stack.
 import assert from "node:assert/strict";
+import { parseArgs } from "node:util";
 import { launchStudioChrome } from "./chrome-executable.mjs";
 import { inputPoint } from "./preview-receipt-harness.mjs";
 
-const origin = new URL(process.env.STUDIO_URL).origin;
-const projects = `${origin}/motion-api/projects`;
+const { values } = parseArgs({
+  options: { "studio-url": { type: "string" }, "project-id": { type: "string" } },
+});
+const origin = new URL(values["studio-url"]).origin;
+const id = values["project-id"];
+assert.ok(id, "Pass the disposable project with --project-id");
 const live = 'iframe[title="Composition preview"]:not([tabindex="-1"])';
 const overlays = "[data-preview-edit-overlays]";
 const canvas = `${overlays} [aria-label="Composition canvas"]`;
 const { browser } = await launchStudioChrome();
-let id;
 try {
-  const created = await fetch(projects, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      projectType: "template",
-      templateId: "openmotion-welcome",
-      title: "E2E preview retry",
-      requestId: crypto.randomUUID(),
-      selectActive: false,
-    }),
-  });
-  assert.ok(created.ok, `Create disposable project: HTTP ${created.status}`);
-  id = (await created.json()).projectId;
-  assert.ok(id);
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport({ width: 1650, height: 950 });
-  await page.evaluateOnNewDocument(() => {
-    if (window === top) localStorage.setItem("motion.studio.locale", "en");
+  const devtools = await page.createCDPSession();
+  await devtools.send("Emulation.setUserAgentOverride", {
+    userAgent: await browser.userAgent(),
+    acceptLanguage: "en-US",
   });
 
-  const docPath = `/api/projects/${id}/preview`;
   let failedDocument = false;
   await page.setRequestInterception(true);
   page.on("request", (request) => {
@@ -41,7 +32,7 @@ try {
       !failedDocument &&
       request.isNavigationRequest() &&
       url.origin !== origin &&
-      url.pathname === docPath
+      url.pathname.endsWith(`/${id}/preview`)
     ) {
       failedDocument = true;
       return request.respond({
@@ -113,8 +104,4 @@ try {
   );
 } finally {
   await browser.close();
-  if (id) {
-    const trash = await fetch(`${projects}/${id}/trash`, { method: "POST" });
-    if (trash.ok) await fetch(`${projects}/${id}`, { method: "DELETE" });
-  }
 }

@@ -46,4 +46,8 @@ node --env-file=deploy/.env.example --experimental-strip-types scripts/sync-cata
 node --env-file=deploy/.env.example --experimental-strip-types src/entrypoints/api.ts > "$scratch/api.log" 2>&1 &
 api_pid=$!
 curl --fail --silent --show-error --retry 60 --retry-connrefused --retry-delay 1 --max-time 2 "$STUDIO_URL/api/health/live" > /dev/null
-node studio/tests/e2e/preview-retry-hit-target.mjs
+project_id=$(curl --fail --silent --show-error --max-time 30 \
+  -H 'content-type: application/json' \
+  -d '{"projectType":"template","templateId":"openmotion-welcome","title":"E2E preview retry","requestId":"'"$(node -p 'crypto.randomUUID()')"'","selectActive":false}' \
+  "$STUDIO_URL/motion-api/projects" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).projectId')
+node studio/tests/e2e/preview-retry-hit-target.mjs --studio-url "$STUDIO_URL" --project-id "$project_id"

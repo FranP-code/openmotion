@@ -1,6 +1,6 @@
 import { GameComposer } from "./GameComposer";
 import { Button } from "open-design-ui/button";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createMotionPortal } from "../utils/motionDom";
 import { writeWorkspaceHistory } from "../motion/runtime/workspaceHistory";
 import {
@@ -226,10 +226,13 @@ export function GameStudio({
     void load();
   }, [cloudHostedGames, playOriginAttempt]);
 
-  const acceptCatalogPlayOrigin = (origin: string | null | undefined) => {
-    if (requireIsolatedPlay) setCatalogPlayOrigin(isolatedGamePlayOrigin(origin));
-    else if (origin !== undefined) setCatalogPlayOrigin(origin);
-  };
+  const acceptCatalogPlayOrigin = useCallback(
+    (origin: string | null | undefined) => {
+      if (requireIsolatedPlay) setCatalogPlayOrigin(isolatedGamePlayOrigin(origin));
+      else if (origin !== undefined) setCatalogPlayOrigin(origin);
+    },
+    [requireIsolatedPlay],
+  );
   const marketCategory = category === "mine" && !cloudHostedGames ? "all" : category;
   const market = usePagedGameMarket({
     enabled: !cloudHostedGames,
@@ -255,6 +258,8 @@ export function GameStudio({
     gallery.initialFailed,
     gallery.playOrigin,
     playOriginAttempt,
+    requireIsolatedPlay,
+    acceptCatalogPlayOrigin,
   ]);
 
   useEffect(() => {

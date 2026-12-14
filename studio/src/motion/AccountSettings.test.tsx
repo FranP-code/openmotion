@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { safeLocalStorage } from "../utils/safeStorage";
 import { subscribeLegacyAccountChanges } from "../legacy-host/accountChanges";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -18,6 +19,8 @@ import {
   resetBrowserTrackingDeviceIdForTests,
 } from "../legacy-shell/tracking/trackingDeviceId";
 import { clearPrivateSwrCache, getPrivateSwrIdentity, setPrivateSwrIdentity } from "./swrCache";
+
+const dispatchWindow = window.dispatchEvent.bind(window);
 
 const hooks = vi.hoisted(() => ({
   summary: undefined as unknown,
@@ -1000,8 +1003,8 @@ it("does not publish a pending account summary after a remote identity transitio
     .mockReturnValueOnce(summary.promise);
   const pending = refreshAccountSummary(false);
   try {
-    localStorage.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
-    localStorage.setItem(
+    safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+    safeLocalStorage()?.setItem(
       "om:account-change",
       JSON.stringify({
         revision: "fixture-remote-change",
@@ -1010,8 +1013,8 @@ it("does not publish a pending account summary after a remote identity transitio
       }),
     );
     await act(async () => {
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:account-change", storageArea: localStorage }),
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
       );
       summary.resolve({
         authenticated: true,

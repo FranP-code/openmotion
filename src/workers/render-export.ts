@@ -33,6 +33,7 @@ import { buildCompThumbCacheKey } from "../contracts/render-cache.ts";
 import type { CloudTrackingHandle } from "../cloud-tracking.ts";
 import { classifyRenderFailure } from "../../shared/render-failure.ts";
 import { CloudError } from "../contracts/errors.ts";
+import { RenderLeaseLostError } from "./render-lease.ts";
 import type { JobProgressEvent, ProjectEvent, RenderWorkerHealth } from "../contracts/events.ts";
 import type { RenderExportJobName, RenderExportPayloadMap } from "../contracts/jobs.ts";
 import type { StoragePort } from "../contracts/storage.ts";
@@ -836,8 +837,7 @@ export async function processExportRenderJob(
       abortController.abort(new Error("COMMAND_CANCELLED"));
       throw new Error("COMMAND_CANCELLED");
     }
-    if (row?.claimToken !== claimToken || row.state !== "running")
-      throw new Error("RENDER_LEASE_LOST");
+    if (row?.claimToken !== claimToken || row.state !== "running") throw new RenderLeaseLostError();
   };
 
   const checkpointStage = async (stage: string, progress: number) => {
@@ -860,7 +860,7 @@ export async function processExportRenderJob(
     if (updated.length === 0) {
       if (isolated) {
         await assertClaim();
-        throw new Error("RENDER_LEASE_LOST");
+        throw new RenderLeaseLostError();
       }
       throw new Error("COMMAND_CANCELLED");
     }
@@ -909,7 +909,7 @@ export async function processExportRenderJob(
         checking = true;
         void assertClaim()
           .catch(() => {
-            if (!explicitCancel) abortController.abort(new Error("RENDER_LEASE_LOST"));
+            if (!explicitCancel) abortController.abort(new RenderLeaseLostError());
           })
           .finally(() => {
             checking = false;
@@ -1344,7 +1344,7 @@ export async function processExportRenderJob(
       }
       if (isolated) {
         await assertClaim();
-        throw new Error("RENDER_LEASE_LOST");
+        throw new RenderLeaseLostError();
       }
       await deps.db
         .update(jobs)
@@ -1394,9 +1394,8 @@ export async function processExportRenderJob(
         isolated &&
         !isCancelled &&
         (deps.executionSignal?.aborted ||
-          (abortController.signal.reason instanceof Error &&
-            abortController.signal.reason.message === "RENDER_LEASE_LOST") ||
-          (error instanceof Error && error.message === "RENDER_LEASE_LOST"));
+          abortController.signal.reason instanceof RenderLeaseLostError ||
+          error instanceof RenderLeaseLostError);
       const errCode = (error as NodeJS.ErrnoException | undefined)?.code;
       if (interrupted) {
         failureCode = "EXPORT_WORKER_INTERRUPTED";

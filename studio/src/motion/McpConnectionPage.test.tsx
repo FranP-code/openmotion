@@ -1241,34 +1241,42 @@ it.each(["en", "zh-CN"] as const)(
     );
     await mount(locale);
 
+    const copy = {
+      en: {
+        heroHint: "keep using local OpenMotion",
+        manualSetup: "Manual setup",
+        consent: "explicit consent",
+        backUp: "Back up",
+        faq: "switch from local OpenMotion to Cloud",
+        configureClaude: "Configure Claude Desktop",
+      },
+      "zh-CN": {
+        heroHint: "继续使用本地版 OpenMotion",
+        manualSetup: "手动配置",
+        consent: "明确同意",
+        backUp: "备份",
+        faq: "本地版 OpenMotion",
+        configureClaude: "配置 Claude Desktop",
+      },
+    }[locale];
     // Codex (default tab) shows hero upgrade hint + manual migration note + cloud FAQ entry.
     const heroHint = document.querySelector("[data-mcp-local-migration-hint]");
-    expect(heroHint?.textContent).toContain(
-      locale === "en" ? "keep using local OpenMotion" : "继续使用本地版 OpenMotion",
-    );
-    await act(async () => button(locale === "en" ? "Manual setup" : "手动配置").click());
+    expect(heroHint?.textContent).toContain(copy.heroHint);
+    await act(async () => button(copy.manualSetup).click());
     const manualNote = document.querySelector("[data-mcp-manual-migration-note]");
-    expect(manualNote?.textContent).toContain(locale === "en" ? "explicit consent" : "明确同意");
-    expect(manualNote?.textContent).toContain(locale === "en" ? "Back up" : "备份");
+    expect(manualNote?.textContent).toContain(copy.consent);
+    expect(manualNote?.textContent).toContain(copy.backUp);
     expect(manualNote?.textContent).not.toContain("mcp remove");
 
     const faqItem = [
       ...document.querySelectorAll<HTMLDetailsElement>("#mcp-faq .om-mcp-faq-acc"),
-    ].find((item) =>
-      item
-        .querySelector("summary")
-        ?.textContent?.includes(
-          locale === "en" ? "switch from local OpenMotion to Cloud" : "本地版 OpenMotion",
-        ),
-    );
+    ].find((item) => item.querySelector("summary")?.textContent?.includes(copy.faq));
     expect(faqItem).toBeDefined();
 
     // Claude Desktop omits the "paste instruction" hero hint (its primary button opens manual setup) but keeps the manual migration note.
     await act(async () => tab("Claude Desktop").click());
     expect(document.querySelector("[data-mcp-local-migration-hint]")).toBeNull();
-    await act(async () =>
-      button(locale === "en" ? "Configure Claude Desktop" : "配置 Claude Desktop").click(),
-    );
+    await act(async () => button(copy.configureClaude).click());
     expect(document.querySelector("[data-mcp-manual-migration-note]")).not.toBeNull();
 
     // ChatGPT never had a local stdio install, so both hints stay hidden.

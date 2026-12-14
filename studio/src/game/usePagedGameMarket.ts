@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
 import { gameCatalogGenre, gameCatalogGenres } from "../../../shared/game-contract";
 import type { GameGalleryPage } from "../../../shared/game-gallery";
 import type { MarketCategory, MarketSort } from "./GameMarketBar";
@@ -45,6 +45,7 @@ export function usePagedGameMarket({
     games: GameCardWithMeta[];
   } | null>(null);
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
+  const reportPlayOrigin = useEffectEvent(onPlayOrigin);
   const gallery = useGameGallery(enabled && category !== "leaderboard", {
     category,
     tag,
@@ -72,7 +73,7 @@ export function usePagedGameMarket({
       .gallery<Partial<GameGalleryPage> & { items?: GameCardWithMeta[] }>(qs, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
-        if (page.playOrigin) onPlayOrigin(page.playOrigin);
+        if (page.playOrigin) reportPlayOrigin(page.playOrigin);
         const list = Array.isArray(page.games)
           ? page.games
           : Array.isArray(page.items)
@@ -213,6 +214,7 @@ export function usePagedGameMarket({
   const hasMorePages =
     pagedMode && category !== "leaderboard" && (gallery.page.nextOffset !== null || gallery.error);
 
+  const { fetchPage } = gallery;
   useEffect(() => {
     const node = loadMoreSentinel.current;
     if (
@@ -227,13 +229,20 @@ export function usePagedGameMarket({
     const ahead = scroller?.clientHeight || window.innerHeight;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void gallery.fetchPage();
+        if (entries.some((entry) => entry.isIntersecting)) void fetchPage();
       },
       { root: scroller, rootMargin: `0px 0px ${Math.max(280, ahead)}px 0px` },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMorePages, gallery.error, gallery.pending, gallery.page.nextOffset, gallery.fetchPage]);
+  }, [
+    hasMorePages,
+    gallery.error,
+    gallery.pending,
+    gallery.page.nextOffset,
+    fetchPage,
+    scrollRoot,
+  ]);
 
   return {
     gallery,

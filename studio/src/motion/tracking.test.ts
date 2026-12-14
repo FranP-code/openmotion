@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { safeLocalStorage, safeSessionStorage } from "../utils/safeStorage";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const click = { page_name: "home", area: "workspace", element: "new_creation" } as const;
@@ -10,8 +11,8 @@ afterEach(() => {
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, "doNotTrack");
   Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
-  window.sessionStorage.clear();
-  window.localStorage.clear();
+  safeSessionStorage()?.clear();
+  safeLocalStorage()?.clear();
   window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -118,8 +119,8 @@ it.each([false, true])(
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetcher).not.toHaveBeenCalled();
     expect(sdkLoader).not.toHaveBeenCalled();
-    expect(window.sessionStorage.getItem("om_web_attribution_v1")).toBeNull();
-    expect(window.localStorage.getItem("om_web_attribution_persist_v1")).toBeNull();
+    expect(safeSessionStorage()?.getItem("om_web_attribution_v1")).toBeNull();
+    expect(safeLocalStorage()?.getItem("om_web_attribution_persist_v1")).toBeNull();
     tag.remove();
   },
 );

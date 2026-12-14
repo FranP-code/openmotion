@@ -1,3 +1,4 @@
+import { diagnosticFetch } from "./runtime/diagnosticRequests";
 import { useEffect, useRef, useState } from "react";
 import type { HubVideo } from "./gemini4Videos";
 
@@ -41,7 +42,7 @@ export function HubVideoPreview({ video }: { video: HubVideo }) {
     // localhost referrers; fetch explicitly without one, then play the same bytes.
     void (async () => {
       try {
-        const response = await fetch(video.video, {
+        const response = await diagnosticFetch(video.video, {
           referrerPolicy: "no-referrer",
           signal: controller.signal,
         });

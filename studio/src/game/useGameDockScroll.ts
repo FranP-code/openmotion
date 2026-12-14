@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
 export function useGameDockScroll(
   root: RefObject<HTMLDivElement | null>,
@@ -7,6 +7,7 @@ export function useGameDockScroll(
 ) {
   const [heroVisible, setHeroVisible] = useState(true);
   const [toggled, setToggled] = useState<boolean | null>(null);
+  const reportHeroVisible = useEffectEvent(onHeroVisible);
   useEffect(() => {
     const scroller = root.current;
     if (!scroller) return;
@@ -29,7 +30,7 @@ export function useGameDockScroll(
       ([entry]) => {
         setHeroVisible(entry.isIntersecting);
         if (entry.isIntersecting) {
-          onHeroVisible();
+          reportHeroVisible();
           setToggled(null);
         }
       },
@@ -40,7 +41,7 @@ export function useGameDockScroll(
       scroller.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
-  }, []);
+  }, [root, hero]);
 
   return { heroVisible, toggled, setToggled };
 }

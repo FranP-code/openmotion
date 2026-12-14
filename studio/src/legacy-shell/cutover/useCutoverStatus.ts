@@ -1,3 +1,4 @@
+import { safeSessionStorage } from "../../utils/safeStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CUTOVER_GENERATION_HEADER,
@@ -57,7 +58,7 @@ function buildDevPreviewStatus(phase: CutoverPhase): CutoverStatusPayload {
 
 function readDismissedKey(): string | null {
   try {
-    return window.sessionStorage.getItem(DISMISS_STORAGE_KEY);
+    return safeSessionStorage()?.getItem(DISMISS_STORAGE_KEY) ?? null;
   } catch {
     // fail-open: blocked storage means the notice was not dismissed.
     return null;
@@ -66,7 +67,7 @@ function readDismissedKey(): string | null {
 
 function writeDismissedKey(signature: string): void {
   try {
-    window.sessionStorage.setItem(DISMISS_STORAGE_KEY, signature);
+    safeSessionStorage()?.setItem(DISMISS_STORAGE_KEY, signature);
   } catch {
     // fail-open: ignore storage quota or privacy-mode errors.
   }
@@ -76,17 +77,7 @@ export function canPerformCutoverReload(
   now = Date.now(),
   storage?: Pick<Storage, "getItem" | "setItem"> | null,
 ): boolean {
-  const targetStorage =
-    storage === undefined
-      ? (() => {
-          try {
-            return window.sessionStorage;
-          } catch {
-            // fail-open: storage access can throw in restricted browsing contexts.
-            return null;
-          }
-        })()
-      : storage;
+  const targetStorage = storage === undefined ? safeSessionStorage() : storage;
 
   // Fail closed when sessionStorage is unavailable so sandboxed/blocked-storage tabs
   // never enter an unguarded infinite reload loop (users can still click the CTA manually).

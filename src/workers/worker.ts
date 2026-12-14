@@ -1,3 +1,4 @@
+import { RenderLeaseLostError } from "./render-lease.ts";
 import { randomUUID } from "node:crypto";
 import { KubernetesRenderExecutionAdapter } from "../render-execution/adapter.ts";
 import {
@@ -411,12 +412,12 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
       const assertLease = isolated
         ? async () => {
             if (!token || (await job.extendLock(token, 120_000)) !== 1)
-              throw new Error("RENDER_LEASE_LOST");
+              throw new RenderLeaseLostError();
           }
         : undefined;
       const leaseTimer = isolated
         ? setInterval(() => {
-            void assertLease?.().catch(() => controller.abort(new Error("RENDER_LEASE_LOST")));
+            void assertLease?.().catch(() => controller.abort(new RenderLeaseLostError()));
           }, 5000)
         : undefined;
       leaseTimer?.unref();

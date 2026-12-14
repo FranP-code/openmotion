@@ -1,3 +1,4 @@
+import { RenderLeaseLostError } from "../../src/workers/render-lease.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -2242,8 +2243,8 @@ it("isolated lease loss finalizes a persisted cancellation that wins the termina
               },
               async execute() {
                 if (persistCancel) state = "cancelling";
-                lease.abort(new Error("RENDER_LEASE_LOST"));
-                throw new Error("RENDER_LEASE_LOST");
+                lease.abort(new RenderLeaseLostError());
+                throw new RenderLeaseLostError();
               },
             },
           },

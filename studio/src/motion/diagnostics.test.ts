@@ -230,9 +230,9 @@ it.each([false, true])(
     await diagnostics.flushBrowserDiagnostics();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetch).not.toHaveBeenCalled();
-    expect(
-      diagnostics.browserDiagnostics().some((event) => event.message === "local-test-observation"),
-    ).toBe(true);
+    expect(diagnostics.browserDiagnostics().map((event) => event.message)).toContain(
+      "local-test-observation",
+    );
   },
 );
 
@@ -274,7 +274,7 @@ it("aborts desktop diagnostic delivery on opt-out and never replays the queue af
   consent.setDesktopTrackingConsent(true);
   await diagnostics.flushBrowserDiagnostics();
   expect(fetch).not.toHaveBeenCalled();
-  expect(diagnostics.browserDiagnostics().some((event) => event.message === "local-disabled")).toBe(
-    true,
+  expect(diagnostics.browserDiagnostics().map((event) => event.message)).toContain(
+    "local-disabled",
   );
 });

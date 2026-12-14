@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { safeLocalStorage } from "../utils/safeStorage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearAllSwrCache,
@@ -12,6 +13,8 @@ import {
   setSwrCacheEnabledForTests,
   writeSwrCache,
 } from "./swrCache";
+
+const dispatchWindow = window.dispatchEvent.bind(window);
 
 describe("swrCache", () => {
   beforeEach(() => {
@@ -103,10 +106,10 @@ describe("swrCache", () => {
     const remote = vi.fn();
     const unsubscribe = subscribeAccountBoundaryChange(remote);
     try {
-      localStorage.removeItem("om:swr:v1:private:fixture-a:workspace:catalog");
-      localStorage.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+      safeLocalStorage()?.removeItem("om:swr:v1:private:fixture-a:workspace:catalog");
+      safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
       const newKey = "om:swr:v1:private:fixture-b:workspace:catalog";
-      localStorage.setItem(
+      safeLocalStorage()?.setItem(
         newKey,
         JSON.stringify({
           v: 1,
@@ -115,7 +118,7 @@ describe("swrCache", () => {
           data: { items: ["new"] },
         }),
       );
-      localStorage.setItem(
+      safeLocalStorage()?.setItem(
         "om:account-change",
         JSON.stringify({
           revision: "fixture-change",
@@ -123,18 +126,21 @@ describe("swrCache", () => {
           signedOut: false,
         }),
       );
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:swr:v1:private-scope", storageArea: localStorage }),
+      dispatchWindow(
+        new StorageEvent("storage", {
+          key: "om:swr:v1:private-scope",
+          storageArea: safeLocalStorage(),
+        }),
       );
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:account-change", storageArea: localStorage }),
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
       );
       expect(getPrivateCacheEpoch()).toBe(epoch + 1);
       expect(signal.aborted).toBe(true);
       expect(remote).toHaveBeenCalledTimes(1);
       expect(getPrivateSwrIdentity()).toBe("fixture-b:workspace");
       expect(readSwrCache("private", "catalog")).toEqual({ items: ["new"] });
-      expect(localStorage.getItem(newKey)).not.toBeNull();
+      expect(safeLocalStorage()?.getItem(newKey)).not.toBeNull();
       expect(readSwrCache("public", "catalog")).toEqual({ items: ["public"] });
     } finally {
       unsubscribe();
@@ -147,13 +153,13 @@ describe("swrCache", () => {
     const remote = vi.fn();
     const unsubscribe = subscribeAccountBoundaryChange(remote);
     try {
-      localStorage.removeItem("om:swr:v1:private-scope");
-      localStorage.setItem(
+      safeLocalStorage()?.removeItem("om:swr:v1:private-scope");
+      safeLocalStorage()?.setItem(
         "om:account-change",
         JSON.stringify({ revision: "fixture-logout", scope: null, signedOut: true }),
       );
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:account-change", storageArea: localStorage }),
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
       );
       expect(remote).toHaveBeenCalledWith(true);
       expect(getPrivateSwrIdentity()).toBeNull();
@@ -168,18 +174,21 @@ describe("swrCache", () => {
     const onBoundary = vi.fn();
     const unsubscribe = subscribeAccountBoundaryChange(onBoundary);
     try {
-      localStorage.setItem(
+      safeLocalStorage()?.setItem(
         "om:account-change",
         JSON.stringify({ revision: "fixture-logout-first", scope: null, signedOut: true }),
       );
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:account-change", storageArea: localStorage }),
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
       );
       expect(getPrivateSwrIdentity()).toBeNull();
       expect(onBoundary).toHaveBeenCalledWith(true);
-      localStorage.removeItem("om:swr:v1:private-scope");
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "om:swr:v1:private-scope", storageArea: localStorage }),
+      safeLocalStorage()?.removeItem("om:swr:v1:private-scope");
+      dispatchWindow(
+        new StorageEvent("storage", {
+          key: "om:swr:v1:private-scope",
+          storageArea: safeLocalStorage(),
+        }),
       );
       expect(onBoundary).toHaveBeenCalledTimes(1);
     } finally {
@@ -194,15 +203,15 @@ describe("swrCache", () => {
       scope: "fixture-b:workspace",
       signedOut: false,
     });
-    localStorage.setItem("om:account-change", marker);
-    localStorage.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+    safeLocalStorage()?.setItem("om:account-change", marker);
+    safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
     const key = "om:swr:v1:private:fixture-b:workspace:catalog";
-    localStorage.setItem(
+    safeLocalStorage()?.setItem(
       key,
       JSON.stringify({ v: 1, savedAt: Date.now(), expiresAt: Date.now() + 5000, data: "new" }),
     );
     expect(setPrivateSwrIdentity({ userId: "fixture-b", workspaceId: "workspace" })).toBe(true);
-    expect(localStorage.getItem("om:account-change")).toBe(marker);
+    expect(safeLocalStorage()?.getItem("om:account-change")).toBe(marker);
     expect(readSwrCache("private", "catalog")).toBe("new");
   });
 

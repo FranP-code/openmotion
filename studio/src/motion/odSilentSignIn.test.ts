@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { safeLocalStorage } from "../utils/safeStorage";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({ cloud: true, desktop: false }));
@@ -75,7 +76,7 @@ it("targets prompt=none and forwards the stable device ID from enabled hosted HT
 it("does not create or forward a device ID when configuration has not confirmed tracking is enabled", () => {
   const target = new URL(silentSignInFrameUrl(), "https://apps.example.test");
   expect(target.searchParams.has("device_id")).toBe(false);
-  expect(window.localStorage.getItem("openmotion:tracking:device_id")).toBeNull();
+  expect(safeLocalStorage()?.getItem("openmotion:tracking:device_id")).toBeNull();
 });
 
 it("respects an explicit runtime opt-out even when hosted HTML originally enabled tracking", () => {
@@ -83,7 +84,7 @@ it("respects an explicit runtime opt-out even when hosted HTML originally enable
   setMotionTrackingEnabled(false);
   const target = new URL(silentSignInFrameUrl(), "https://apps.example.test");
   expect(target.searchParams.has("device_id")).toBe(false);
-  expect(window.localStorage.getItem("openmotion:tracking:device_id")).toBeNull();
+  expect(safeLocalStorage()?.getItem("openmotion:tracking:device_id")).toBeNull();
 });
 
 it("forwards the device ID after runtime tracking is enabled", () => {
@@ -99,7 +100,7 @@ it("does not attach or create a browser device_id when Do Not Track is enabled",
   const target = new URL(silentSignInFrameUrl(), "https://apps.example.test");
   expect(target.searchParams.get("hook_id")).toBe("silent_sync");
   expect(target.searchParams.has("device_id")).toBe(false);
-  expect(window.localStorage.getItem("openmotion:tracking:device_id")).toBeNull();
+  expect(safeLocalStorage()?.getItem("openmotion:tracking:device_id")).toBeNull();
 });
 
 it("runs one background sync on the first signed-out resolution and shares it with concurrent reads", async () => {

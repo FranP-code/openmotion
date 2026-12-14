@@ -7,6 +7,8 @@ import { gemini4Videos } from "./gemini4Videos";
 import { HubVideoWall } from "./HubVideoWall";
 import { I18nProvider } from "@/shell/i18n";
 
+const dispatchDocument = document.dispatchEvent.bind(document);
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {
   vi.restoreAllMocks();
@@ -156,12 +158,12 @@ it("limits X preview requests to visible cards and keeps the web and detail play
     expect(xCard.querySelector("video")).not.toBeNull();
     await act(async () => {
       hidden.mockReturnValue(true);
-      document.dispatchEvent(new Event("visibilitychange"));
+      dispatchDocument(new Event("visibilitychange"));
     });
     expect(container.querySelector("video")).toBeNull();
     await act(async () => {
       hidden.mockReturnValue(false);
-      document.dispatchEvent(new Event("visibilitychange"));
+      dispatchDocument(new Event("visibilitychange"));
     });
     await act(async () => notify([intersection(xCard, true)]));
     expect(xCard.querySelector("video")).not.toBeNull();

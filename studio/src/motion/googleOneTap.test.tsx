@@ -35,6 +35,8 @@ import {
   resetOdSilentSignInForTest,
 } from "../legacy-shell/session/odSilentSignIn";
 
+const dispatchDocument = document.dispatchEvent.bind(document);
+
 const tracked: Array<{ event: string; properties: Record<string, unknown> }> = [];
 const syncedIdentities = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("../legacy-shell/tracking/trackingIdentity", async (importOriginal) => {
@@ -1502,7 +1504,7 @@ it("defers expiry renewal while hidden and resumes only if still eligible", asyn
   expect(fetchSpy).toHaveBeenCalledTimes(1);
   visibility.mockReturnValue("visible");
   await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
+    dispatchDocument(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -1522,7 +1524,7 @@ it("defers expiry renewal while hidden and resumes only if still eligible", asyn
   suppressOneTapAfterConfirmedLogout();
   visibility.mockReturnValue("visible");
   await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
+    dispatchDocument(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(fetchSpy).toHaveBeenCalledTimes(3);

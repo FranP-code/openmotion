@@ -1,3 +1,4 @@
+import { safeLocalStorage, safeSessionStorage } from "../utils/safeStorage";
 import {
   ATTRIBUTION_KEYS,
   extractAttributionFromSearchParams,
@@ -103,9 +104,9 @@ function readLocalDurableRecord(ownHost?: string): {
   data: BrowserAttribution;
   expiresAt: number | null;
 } {
-  if (typeof window === "undefined" || !window.localStorage) return { data: {}, expiresAt: null };
+  if (typeof window === "undefined" || !safeLocalStorage()) return { data: {}, expiresAt: null };
   try {
-    const raw = window.localStorage.getItem(WEB_ATTRIBUTION_PERSIST_KEY);
+    const raw = safeLocalStorage()?.getItem(WEB_ATTRIBUTION_PERSIST_KEY);
     if (!raw) return { data: {}, expiresAt: null };
     const parsed = JSON.parse(raw) as { expiresAt?: unknown; data?: unknown };
     const expiresAt =
@@ -113,7 +114,7 @@ function readLocalDurableRecord(ownHost?: string): {
         ? parsed.expiresAt
         : null;
     if (expiresAt !== null && expiresAt <= Date.now()) {
-      window.localStorage.removeItem(WEB_ATTRIBUTION_PERSIST_KEY);
+      safeLocalStorage()?.removeItem(WEB_ATTRIBUTION_PERSIST_KEY);
       return { data: {}, expiresAt: null };
     }
     return {
@@ -126,9 +127,9 @@ function readLocalDurableRecord(ownHost?: string): {
 }
 
 function readSessionAttribution(ownHost?: string): BrowserAttribution {
-  if (typeof window === "undefined" || !window.sessionStorage) return {};
+  if (typeof window === "undefined" || !safeSessionStorage()) return {};
   try {
-    const raw = window.sessionStorage.getItem(WEB_ATTRIBUTION_SESSION_KEY);
+    const raw = safeSessionStorage()?.getItem(WEB_ATTRIBUTION_SESSION_KEY);
     if (!raw) return {};
     return sanitizeBrowserAttribution(JSON.parse(raw), ownHost) ?? {};
   } catch {
@@ -197,7 +198,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
 
   if (hasNewSignal || Object.keys(merged).length > 0) {
     try {
-      window.sessionStorage?.setItem(WEB_ATTRIBUTION_SESSION_KEY, JSON.stringify(merged));
+      safeSessionStorage()?.setItem(WEB_ATTRIBUTION_SESSION_KEY, JSON.stringify(merged));
     } catch {
       // fail-open: ignore storage quota or private-browsing failures.
     }
@@ -205,7 +206,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
     if (hasNewSignal) {
       const nextExpiresAt = now + ATTRIBUTION_TTL_MS;
       try {
-        window.localStorage?.setItem(
+        safeLocalStorage()?.setItem(
           WEB_ATTRIBUTION_PERSIST_KEY,
           JSON.stringify({ expiresAt: nextExpiresAt, data: merged }),
         );
@@ -217,7 +218,7 @@ export function captureWebAttributionFromWindow(searchOverride?: string): Browse
       // Seed durable storage once (e.g. inherited from od_attr cookie) without rolling forward on subsequent reads.
       const nextExpiresAt = now + ATTRIBUTION_TTL_MS;
       try {
-        window.localStorage?.setItem(
+        safeLocalStorage()?.setItem(
           WEB_ATTRIBUTION_PERSIST_KEY,
           JSON.stringify({ expiresAt: nextExpiresAt, data: merged }),
         );
@@ -280,8 +281,8 @@ export function resetWebAttributionForTests(): void {
   if (typeof window === "undefined") return;
   delete window.__OM_INITIAL_LANDING__;
   try {
-    window.sessionStorage?.removeItem(WEB_ATTRIBUTION_SESSION_KEY);
-    window.localStorage?.removeItem(WEB_ATTRIBUTION_PERSIST_KEY);
+    safeSessionStorage()?.removeItem(WEB_ATTRIBUTION_SESSION_KEY);
+    safeLocalStorage()?.removeItem(WEB_ATTRIBUTION_PERSIST_KEY);
   } catch {
     // ignore
   }

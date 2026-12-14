@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { safeLocalStorage, safeSessionStorage } from "../utils/safeStorage";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   OD_ATTR_COOKIE_NAME,
@@ -40,8 +41,8 @@ describe("webAttribution (apps.open-design.ai 21-param first-touch capture)", ()
     expect(captured.gclid).toBe(longGclid);
     expect(captured.twclid).toBe(longTwclid);
     expect(captured.landing_path).toBe("/explore");
-    expect(window.sessionStorage.getItem(WEB_ATTRIBUTION_SESSION_KEY)).toContain(longGclid);
-    expect(window.localStorage.getItem(WEB_ATTRIBUTION_PERSIST_KEY)).toContain(longTwclid);
+    expect(safeSessionStorage()?.getItem(WEB_ATTRIBUTION_SESSION_KEY)).toContain(longGclid);
+    expect(safeLocalStorage()?.getItem(WEB_ATTRIBUTION_PERSIST_KEY)).toContain(longTwclid);
     expect(document.cookie).toContain(`${OD_ATTR_COOKIE_NAME}=`);
 
     // Simulate SPA navigation to a clean URL with no query params: persisted attribution must survive.
@@ -123,7 +124,7 @@ describe("webAttribution (apps.open-design.ai 21-param first-touch capture)", ()
 
   it("preserves the original 30-day expiresAt without extending it on repeated reads", () => {
     const originalExpiresAt = Date.now() + 5 * 24 * 60 * 60 * 1000;
-    window.localStorage.setItem(
+    safeLocalStorage()?.setItem(
       WEB_ATTRIBUTION_PERSIST_KEY,
       JSON.stringify({
         expiresAt: originalExpiresAt,
@@ -136,7 +137,7 @@ describe("webAttribution (apps.open-design.ai 21-param first-touch capture)", ()
     const secondRead = getWebAttribution();
     expect(secondRead?.gclid).toBe("g_first_touch");
 
-    const stored = JSON.parse(window.localStorage.getItem(WEB_ATTRIBUTION_PERSIST_KEY) || "{}") as {
+    const stored = JSON.parse(safeLocalStorage()?.getItem(WEB_ATTRIBUTION_PERSIST_KEY) || "{}") as {
       expiresAt?: number;
     };
     expect(stored.expiresAt).toBe(originalExpiresAt);
@@ -149,8 +150,8 @@ describe("webAttribution (apps.open-design.ai 21-param first-touch capture)", ()
       window.history.replaceState({}, "", "/explore?utm_source=x_kol&gclid=should_not_persist");
       expect(captureWebAttributionFromWindow()).toEqual({});
       expect(getWebAttribution()).toBeUndefined();
-      expect(window.sessionStorage.getItem(WEB_ATTRIBUTION_SESSION_KEY)).toBeNull();
-      expect(window.localStorage.getItem(WEB_ATTRIBUTION_PERSIST_KEY)).toBeNull();
+      expect(safeSessionStorage()?.getItem(WEB_ATTRIBUTION_SESSION_KEY)).toBeNull();
+      expect(safeLocalStorage()?.getItem(WEB_ATTRIBUTION_PERSIST_KEY)).toBeNull();
       expect(document.cookie).not.toContain(`${OD_ATTR_COOKIE_NAME}=`);
 
       const loginUrl = new URL(buildLoginUrl("/explore"), "https://apps.open-design.ai");
