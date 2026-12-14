@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { ONE_TAP_CHALLENGE_TTL_SEC } from "../../shared/one-tap-diagnostics.ts";
 import type { AuthContext, AuthMode } from "../contracts/auth.ts";
 import { CloudError } from "../contracts/errors.ts";
 import { isUuid } from "../../shared/project-validation.ts";
@@ -14,7 +15,8 @@ export const SESSION_COOKIE_NAME = "om_session";
 export const OIDC_TX_COOKIE_NAME = "om_oidc_tx";
 export const ONETAP_CTX_COOKIE_NAME = "om_onetap_ctx";
 export const ONETAP_CTX_COOKIE_PREFIX = "om_onetap_ctx_";
-export const ONETAP_CTX_TTL_SEC = 300;
+// Match the AMR internal One Tap challenge lifetime (AMR #1447).
+export const ONETAP_CTX_TTL_SEC = ONE_TAP_CHALLENGE_TTL_SEC;
 export const DESKTOP_OIDC_CTX_COOKIE_NAME = "om_desktop_oidc_ctx";
 export const DEFAULT_SESSION_TTL_SEC = 7 * 24 * 60 * 60; // 7 days
 const SESSION_CACHE_TTL_SEC = 60;
@@ -336,7 +338,7 @@ export function isMutatingMethod(method: string): boolean {
 
 /**
  * CSRF defense for cookie-authenticated mutations.
- * Requires `Origin` to match `APP_PUBLIC_ORIGIN` exactly (never `'null'` or foreign origin).
+ * Requires `Origin` to match the configured browser origin exactly (never `'null'` or foreign origin).
  * If `Origin` is omitted by a browser, falls back to `Sec-Fetch-Site: same-origin` or matching `Referer`.
  */
 export function verifyCsrfOrigin(request: Request, publicOrigin: string): boolean {

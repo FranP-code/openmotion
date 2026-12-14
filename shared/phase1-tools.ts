@@ -1,3 +1,4 @@
+import { cloudMcpConflictPolicy } from "./cloud-mcp-connection-policy.ts";
 import { projectEditExample } from "./clip-move-guide.ts";
 import { preparedTextEditsSchema } from "./prepared-text-edits-schema.ts";
 import { editRequestSchema, editSchemaDefinitions } from "../packages/edit-core/schema.ts";
@@ -19,7 +20,8 @@ import {
 import { providerSetupEntries } from "./workspace-url.ts";
 import { canvasPresets } from "./composition-canvas.ts";
 import { CLOUD_RESUME_LIMITATION } from "./gateway.ts";
-import { MAX_ASSET_BYTES } from "./asset-limits.ts";
+import { MAX_ASSET_BYTES, MAX_FONT_LICENSE_BYTES } from "./asset-limits.ts";
+export { MAX_FONT_LICENSE_BYTES } from "./asset-limits.ts";
 
 // ---------------------------------------------------------------------------
 // Cloud 3-Way `openmotion_import_assets` Contract Types
@@ -94,8 +96,6 @@ export interface ImportAssetsCloudInput {
   requestId: string;
   items: CloudImportAssetItem[];
 }
-
-export const MAX_FONT_LICENSE_BYTES = 131_072;
 
 // ---------------------------------------------------------------------------
 // Phase-1 Tool Schema Definitions (22 Registered `openmotion_*` Domain Tools)
@@ -785,7 +785,7 @@ export function cloudPhase1Tools(publicOrigin?: string) {
   const origin = publicOrigin?.trim().replace(/\/+$/, "") ?? "";
   const mcpEndpoint = origin ? `${origin}/mcp` : "/mcp";
   const installGuide = origin ? `${origin}/install.md` : "/install.md";
-  const cloudGetProjectNote = ` Cloud Streamable HTTP workspace tool (${mcpEndpoint}). If a legacy local stdio OpenMotion MCP server or local plugin is also configured and conflicts with this cloud server, do not route cloud tasks to the local stdio server—advise removing the legacy local MCP/plugin registration (keeping local project files intact) per ${installGuide}.`;
+  const cloudGetProjectNote = ` Cloud Streamable HTTP workspace tool (${mcpEndpoint}). If a legacy local stdio OpenMotion MCP server or local plugin is also configured and conflicts with this cloud server, do not route cloud tasks to the local stdio server—follow ${installGuide}. ${cloudMcpConflictPolicy}`;
   return phase1Tools.map((tool) => {
     if (tool.name === projectArchiveTool.name) return cloudProjectArchiveTool(origin);
     if (tool.name === "openmotion_get_project") {

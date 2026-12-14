@@ -1,4 +1,6 @@
+import { findPureCanvasTarget } from "./captureCanvasTarget";
 import { motionPortalContainer } from "../../utils/motionDomTarget";
+import { getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { usePlayerStore } from "../store/playerStore";
 import {
   clearRemoteCompositionFilmstripStateForTest,
@@ -192,6 +194,15 @@ function resetCaptureIframe(iframe: HTMLIFrameElement): void {
     // ignore reset errors
   }
 }
+
+// Retire warm isolated documents (and the lease retained alongside them),
+// including idle pool slots that outlive their original React consumer.
+subscribePrivateCacheInvalidation(() => {
+  for (const slot of captureIframePool) {
+    slot.loaded = null;
+    resetCaptureIframe(slot.iframe);
+  }
+});
 
 function evictStaleCapturePoolSlots(projectId: string): void {
   for (const slot of captureIframePool) {
@@ -605,33 +616,6 @@ async function loadLocalSnapdom(): Promise<SnapdomModuleFn | null> {
       .catch(() => null);
   }
   return snapdomLoader;
-}
-
-function hasVisibleText(node: Node): boolean {
-  if (node.nodeType === 3) return Boolean((node.nodeValue ?? "").replace(/\s+/g, "").trim());
-  if (node.nodeType !== 1) return false;
-  const tag = (node as Element).tagName.toUpperCase();
-  if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "CANVAS") {
-    return false;
-  }
-  if (!node.childNodes || node.childNodes.length === 0) {
-    return Boolean((node.textContent ?? "").replace(/\s+/g, "").trim());
-  }
-  for (const child of Array.from(node.childNodes)) {
-    if (hasVisibleText(child)) return true;
-  }
-  return false;
-}
-
-function findPureCanvasTarget(root: Element, stageW: number, stageH: number): HTMLCanvasElement | null {
-  if (root instanceof HTMLCanvasElement) return root;
-  const canvases = root.querySelectorAll("canvas");
-  if (canvases.length !== 1) return null;
-  if (hasVisibleText(root)) return null;
-  if (root.querySelector("img,svg,video")) return null;
-  const canvas = canvases[0]!;
-  const rect = canvas.getBoundingClientRect();
-  return rect.width >= stageW * 0.9 && rect.height >= stageH * 0.9 ? canvas : null;
 }
 
 function isOrContainsDynamicVisual(el: Element): boolean {
@@ -1082,6 +1066,7 @@ async function captureIsolatedOrigin(
     if (canReuseWarm) {
       duration = slot.loaded!.duration;
     } else {
+      if (signal.aborted) throw abortError();
       duration = await new Promise<number>((resolve, reject) => {
         const timeout = setTimeout(() => {
           cleanup();
@@ -1121,6 +1106,7 @@ async function captureIsolatedOrigin(
         signal.addEventListener("abort", onAbort, { once: true });
         iframe.src = isolatedUrl.href;
       });
+      if (signal.aborted) throw abortError();
       slot.loaded = {
         docKey,
         projectId: input.projectId,
@@ -1141,6 +1127,7 @@ async function captureIsolatedOrigin(
     const streamedBlobs: Array<Blob | undefined> = new Array(times.length);
     let streamedCount = 0;
 
+    if (signal.aborted) throw abortError();
     const payload = await new Promise<{
       frames?: ArrayBuffer[];
       streamed?: boolean;
@@ -1452,6 +1439,7 @@ if (import.meta.hot) {
 
 /** Build a scheduler-managed request that captures real composition frames in the browser. */
 export function createClientCompositionCaptureRequest(input: ClientCaptureInput): ThumbnailRequest {
+  const privateSignal = getPrivateCacheSignal();
   const { rev: compRev, hasFileVersion } = resolveCompositionRevision(input.projectId, input.previewUrl);
   return {
     key: createThumbnailKey({
@@ -1474,7 +1462,10 @@ export function createClientCompositionCaptureRequest(input: ClientCaptureInput)
     compositionPath: normalizeCompositionPathForGate(input.previewUrl),
     contentRevision: hasFileVersion ? 0 : input.contentRevision,
     compositionRevision: compRev,
-    load: (signal, finishInBackground) =>
-      runClientCompositionCapture(input, signal, compRev ? finishInBackground : undefined),
+    load: (signal, finishInBackground) => {
+      const combined = AbortSignal.any([signal, privateSignal]);
+      if (combined.aborted) return Promise.reject(abortError());
+      return runClientCompositionCapture(input, combined, compRev ? finishInBackground : undefined);
+    },
   };
 }

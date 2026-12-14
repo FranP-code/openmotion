@@ -1,3 +1,4 @@
+import { RenderLeaseLostError } from "../../src/workers/render-lease.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -37,14 +38,9 @@ import {
 import {
   applyRenderSettingsToExpectation,
   buildRenderExportArgs,
-  buildThumbnailSnapshotArgs,
   hydrateSnapshotFilesToDir,
-  parseCgroupCpuLimit,
-  parseCgroupMemoryLimitMb,
-  parseRenderProgressLine,
   processExportRenderJob,
   processRenderThumbnailJob,
-  resolveRenderCaptureTuning,
   selectReferencedMediaCandidates,
   startRenderHealthHeartbeat,
   sweepStaleRenderTempDirs,
@@ -190,6 +186,7 @@ function createFakeRenderDb(
       const chain: Record<string, unknown> = {
         from: () => chain,
         where: () => chain,
+        limit: () => chain,
         then: (ok: (v: unknown) => unknown, err?: (e: unknown) => unknown) =>
           Promise.resolve(snapshotFiles).then(ok, err),
       };
@@ -638,240 +635,6 @@ describe("Studio Manual Edits & Studio Motion Render Parity Injection (#9 §6.3 
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
-  });
-});
-
-describe("worker-render: CLI Argument Builders (hyperframes@0.9.7 snapshot & render settings)", () => {
-  it("builds valid hyperframes@0.9.7 snapshot args for composition thumbnails (never --format png or --start/--end)", () => {
-    const rootArgs = buildThumbnailSnapshotArgs({ framesDir: "/tmp/frames", timeSec: 2.5 });
-    assert.deepEqual(rootArgs, [
-      "snapshot",
-      ".",
-      "--output",
-      "/tmp/frames",
-      "--at",
-      "2.5",
-      "--no-end",
-      "--json",
-    ]);
-    assert.equal(rootArgs.includes("--format"), false);
-    assert.equal(rootArgs.includes("--start"), false);
-    assert.equal(rootArgs.includes("--end"), false);
-
-    const subCompArgs = buildThumbnailSnapshotArgs({
-      framesDir: "/tmp/frames",
-      timeSec: 0,
-      compositionId: "intro-scene",
-    });
-    assert.deepEqual(subCompArgs, [
-      "snapshot",
-      ".",
-      "--output",
-      "/tmp/frames",
-      "--composition",
-      "intro-scene",
-      "--frames",
-      "1",
-      "--no-end",
-      "--json",
-    ]);
-  });
-
-  it("forwards allowlisted payload.settings and capture tuning flags onto hyperframes render CLI args without --json", () => {
-    const mp4Args = buildRenderExportArgs({
-      compositionPath: "compositions/hero.html",
-      outputFilePath: "/tmp/out/final.mp4",
-      format: "mp4",
-      settings: {
-        fps: 60,
-        quality: "delivery",
-        resolution: "1080p",
-        crf: 18,
-        variables: { title: "Hello" },
-        ignoredUnsafeFlag: "--evil",
-      },
-      workers: 2,
-      disableLowMemoryMode: true,
-      disableBrowserGpu: true,
-    });
-    assert.deepEqual(mp4Args, [
-      "render",
-      ".",
-      "--composition",
-      "compositions/hero.html",
-      "--output",
-      "/tmp/out/final.mp4",
-      "--format",
-      "mp4",
-      "--fps",
-      "60",
-      "--quality",
-      "delivery",
-      "--resolution",
-      "1080p",
-      "--crf",
-      "18",
-      "--variables",
-      '{"title":"Hello"}',
-      "--workers",
-      "2",
-      "--no-low-memory-mode",
-      "--no-browser-gpu",
-    ]);
-    assert.equal(mp4Args.includes("--json"), false);
-
-    const gifArgs = buildRenderExportArgs({
-      compositionPath: "index.html",
-      outputFilePath: "/tmp/out/loop.gif",
-      format: "gif",
-      settings: { fps: "24000/1001", gifLoop: 0, videoBitrate: "8M" },
-    });
-    assert.deepEqual(gifArgs, [
-      "render",
-      ".",
-      "--output",
-      "/tmp/out/loop.gif",
-      "--format",
-      "gif",
-      "--fps",
-      "24000/1001",
-      "--video-bitrate",
-      "8M",
-      "--gif-loop",
-      "0",
-    ]);
-    assert.equal(gifArgs.includes("--json"), false);
-  });
-
-  it("parses hyperframes @hf-progress lines, ANSI progress bars, and legacy JSON progress lines cleanly", () => {
-    assert.deepEqual(
-      parseRenderProgressLine('@hf-progress {"code":"start_browsers","done":1,"total":3,"pct":1}'),
-      { progress: 1, stage: "Starting browsers (1/3 ready)" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine(
-        '@hf-progress {"code":"extract_video","done":20,"total":100,"pct":12}',
-      ),
-      { progress: 12, stage: "Extracting video frames" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine('@hf-progress {"code":"capture","done":126,"total":300,"pct":42}'),
-      { progress: 42, stage: "Capturing frame 126/300" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine('@hf-progress {"code":"encode","done":210,"total":300,"pct":78}'),
-      { progress: 78, stage: "Encoding frame 210/300" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine('@hf-progress {"code":"assemble","done":5,"total":10,"pct":95}'),
-      { progress: 95, stage: "Assembling final video" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine(
-        "\x1b[36m█████░░░░░░░░░░░░░░░░░░░░\x1b[0m  \x1b[1m20%\x1b[0m  \x1b[2mCompiling composition\x1b[0m",
-      ),
-      { progress: 20, stage: "Compiling composition" },
-    );
-    assert.deepEqual(
-      parseRenderProgressLine(
-        "  ████████████░░░░░░░░░░░░░  50%  Capturing frame 150/300 (2 workers)",
-      ),
-      { progress: 50, stage: "Capturing frame 150/300 (2 workers)" },
-    );
-    assert.deepEqual(parseRenderProgressLine('{"progress":0.5,"stage":"capturing"}'), {
-      progress: 50,
-      stage: "capturing",
-    });
-    assert.deepEqual(parseRenderProgressLine('{"percent":65}'), { progress: 65, stage: undefined });
-    assert.equal(parseRenderProgressLine("Render complete in 12.3s"), null);
-    assert.equal(parseRenderProgressLine("@hf-progress not-json"), null);
-  });
-
-  it("sizes parallel capture workers safely from cgroup CPU/memory budgets and respects explicit overrides", () => {
-    assert.equal(parseCgroupCpuLimit("400000 100000\n", null, null), 4);
-    assert.equal(parseCgroupCpuLimit("50000 100000\n", null, null), 0.5);
-    assert.equal(parseCgroupCpuLimit("max 100000\n", null, null), null);
-    assert.equal(parseCgroupCpuLimit(null, "200000\n", "100000\n"), 2);
-    assert.equal(parseCgroupMemoryLimitMb("4294967296\n", null), 4096);
-    assert.equal(parseCgroupMemoryLimitMb("max\n", null), null);
-    assert.equal(parseCgroupMemoryLimitMb(null, "9223372036854771712\n"), null);
-
-    // Sub-1-core cgroup quota keeps accurate cpuLimit while clamping workers to 1.
-    const fractionalCpu = resolveRenderCaptureTuning({
-      cpuLimit: 0.5,
-      memoryLimitMb: 4096,
-      sourceEnv: {},
-    });
-    assert.equal(fractionalCpu.cpuLimit, 0.5);
-    assert.equal(fractionalCpu.workers, 1);
-    assert.equal(fractionalCpu.disableLowMemoryMode, false);
-
-    // Default 2 GiB local Compose container stays at 1 worker with low-memory mode intact.
-    assert.deepEqual(
-      resolveRenderCaptureTuning({ cpuLimit: 4, memoryLimitMb: 2048, sourceEnv: {} }),
-      {
-        workers: 1,
-        disableLowMemoryMode: false,
-        disableBrowserGpu: true,
-        cpuLimit: 4,
-        memoryLimitMb: 2048,
-        source: "auto",
-      },
-    );
-
-    // 4 CPU / 4 GiB pod runs 2 parallel capture workers and disables low-memory 1-worker pin.
-    assert.deepEqual(
-      resolveRenderCaptureTuning({ cpuLimit: 4, memoryLimitMb: 4096, sourceEnv: {} }),
-      {
-        workers: 2,
-        disableLowMemoryMode: true,
-        disableBrowserGpu: true,
-        cpuLimit: 4,
-        memoryLimitMb: 4096,
-        source: "auto",
-      },
-    );
-
-    // 4 CPU / 8 GiB K8s manifest runs 3 parallel capture workers.
-    assert.deepEqual(
-      resolveRenderCaptureTuning({ cpuLimit: 4, memoryLimitMb: 8192, sourceEnv: {} }),
-      {
-        workers: 3,
-        disableLowMemoryMode: true,
-        disableBrowserGpu: true,
-        cpuLimit: 4,
-        memoryLimitMb: 8192,
-        source: "auto",
-      },
-    );
-
-    // Concurrent render jobs divide effective memory/CPU budget per job.
-    assert.equal(
-      resolveRenderCaptureTuning({
-        cpuLimit: 4,
-        memoryLimitMb: 4096,
-        concurrency: 2,
-        sourceEnv: {},
-      }).workers,
-      1,
-    );
-
-    // Explicit env/config override wins over auto sizing.
-    assert.deepEqual(
-      resolveRenderCaptureTuning({
-        cpuLimit: 2,
-        memoryLimitMb: 2048,
-        sourceEnv: { RENDER_CAPTURE_WORKERS: "3", PRODUCER_BROWSER_GPU_MODE: "hardware" },
-      }),
-      {
-        workers: 3,
-        disableLowMemoryMode: true,
-        disableBrowserGpu: false,
-        cpuLimit: 2,
-        memoryLimitMb: 2048,
-        source: "env",
-      },
-    );
   });
 });
 
@@ -2060,4 +1823,216 @@ describe("Sub-scene (<template>) Export Expectation, Parity Injection & Settings
       await rm(tmpBase, { recursive: true, force: true });
     }
   });
+});
+
+it("isolated export and thumbnail invoke separate runner/verifier operations, not local execution", async () => {
+  const { computeProjectRevision } = await import("../../shared/project-validation.ts");
+  const { buildCompThumbCacheKey } = await import("../../src/contracts/render-cache.ts");
+  const { executionManifestDigest } = await import("../../src/render-execution/contract.ts");
+  const { artifactFilename } = await import("../../src/render-execution/adapter.ts");
+  const { verificationCheckNames } = await import("../../tracking/tool-fields.ts");
+  const tmpBase = await mkdtemp(path.join(os.tmpdir(), "om-test-isolated-render-"));
+  try {
+    const storage = new MemoryStorage();
+    const eventBus = new MemoryEventBus();
+    const html = '<html><body><div data-composition-id="main">Fixture</div></body></html>';
+    const htmlSha = sha256(html);
+    const revision = computeProjectRevision([
+      { path: "index.html", size: html.length, hash: htmlSha },
+    ]);
+    await storage.putObject(workspaceBlobKey(WID_A, htmlSha), html, "text/html");
+    const snapshot = [
+      {
+        path: "index.html",
+        blobScope: "workspace",
+        sha256: htmlSha,
+        sizeBytes: html.length,
+        mimeType: "text/html",
+      },
+    ];
+    const updates: Array<Record<string, unknown>> = [];
+    const db = createFakeRenderDb(snapshot, (values) => {
+      updates.push(values);
+      return [{ id: JID_OK, deadlineAt: new Date(Date.now() + 120_000) }];
+    });
+    const calls: string[] = [];
+    const expected = { width: 320, height: 180, fps: 24, duration: 1, audio: "silent" as const };
+    const fixtureArtifact = Buffer.from("fixed output fixture");
+    const adapter: import("../../src/render-execution/adapter.ts").RenderExecutionAdapter = {
+      async readiness() {
+        return { ffmpeg: true, ffprobe: true, chromium: true };
+      },
+      async execute(input) {
+        const op = input.manifest.operation;
+        calls.push(op.kind);
+        const base = {
+          manifestDigest: executionManifestDigest(input.manifest),
+          artifacts: [],
+          log: "",
+          yielded: false,
+        };
+        if (op.kind === "verify") {
+          return {
+            ...base,
+            verifications: op.slots.map((slot) => ({
+              slot: slot.slot,
+              bytes: slot.bytes,
+              sha256: slot.sha256,
+              passed: true,
+              ...(slot.format === "mp4"
+                ? {
+                    report: {
+                      scope: "technical" as const,
+                      status: "passed" as const,
+                      file: "artifact-0.mp4",
+                      sha256: slot.sha256,
+                      expected,
+                      checks: verificationCheckNames
+                        .filter((name) => name !== "decode-and-seek")
+                        .map((name) => ({ name, status: "passed" as const, details: "fixture" })),
+                      remainingChecks: [],
+                    },
+                  }
+                : {}),
+            })),
+          };
+        }
+        assert.ok(op.kind === "export" || op.kind === "thumbnail");
+        await mkdir(input.outputRoot, { recursive: true });
+        await writeFile(path.join(input.outputRoot, artifactFilename(0, op)), fixtureArtifact);
+        return {
+          ...base,
+          artifacts: [{ slot: 0, bytes: fixtureArtifact.length, sha256: sha256(fixtureArtifact) }],
+        };
+      },
+    };
+    const deps = {
+      db,
+      storage,
+      eventBus,
+      logger: SILENT_LOGGER,
+      workerId: "isolated-fixture-worker",
+      tmpBaseDir: tmpBase,
+      executionAdapter: adapter,
+      runRenderCommand: async () => assert.fail("legacy renderer must not run"),
+      verifyExportFn: async () => assert.fail("legacy verifier must not run"),
+      renderThumbnailFn: async () => assert.fail("legacy thumbnail must not run"),
+    };
+    const exported = await processExportRenderJob(deps, {
+      jobId: JID_OK,
+      workspaceId: WID_A,
+      projectId: PID_A,
+      versionId: VID_A,
+      revision,
+      outputName: "fixture.mp4",
+      format: "mp4",
+      phase1: true,
+      expected,
+    });
+    assert.equal(exported.state, "completed");
+    assert.equal(exported.outputName, "fixture.mp4");
+    assert.notEqual(exported.s3Key, exportKey(WID_A, JID_OK, "fixture.mp4"));
+    assert.deepEqual(storage.objects.get(String(exported.s3Key))?.bytes, fixtureArtifact);
+    assert.deepEqual(calls, ["export", "verify"]);
+    const cacheKey = buildCompThumbCacheKey(revision, "index.html", 0, 320, 180);
+    const thumbnail = await processRenderThumbnailJob(deps, {
+      workspaceId: WID_A,
+      projectId: PID_A,
+      versionId: VID_A,
+      revision,
+      compositionPath: "index.html",
+      cacheKey,
+      width: 320,
+      height: 180,
+      timeSec: 0,
+    });
+    assert.equal(thumbnail.key, compThumbnailKey(WID_A, PID_A, cacheKey));
+    assert.deepEqual(calls, ["export", "verify", "thumbnail", "verify"]);
+    assert.ok(updates.some((update) => update.state === "completed"));
+  } finally {
+    await rm(tmpBase, { recursive: true, force: true });
+  }
+});
+
+it("isolated lease loss finalizes a persisted cancellation that wins the terminal update race", async () => {
+  const { computeProjectRevision } = await import("../../shared/project-validation.ts");
+  const root = await mkdtemp(path.join(os.tmpdir(), "om-isolated-lease-cancel-"));
+  try {
+    const html = '<html><body><div data-composition-id="main">Fixture</div></body></html>';
+    const digest = sha256(html);
+    const revision = computeProjectRevision([
+      { path: "index.html", size: html.length, hash: digest },
+    ]);
+    const snapshot = [
+      {
+        path: "index.html",
+        blobScope: "workspace",
+        sha256: digest,
+        sizeBytes: html.length,
+        mimeType: "text/html",
+      },
+    ];
+    for (const persistCancel of [true, false]) {
+      const storage = new MemoryStorage();
+      const eventBus = new MemoryEventBus();
+      const lease = new AbortController();
+      const terminalAttempts: string[] = [];
+      let state = "queued";
+      await storage.putObject(workspaceBlobKey(WID_A, digest), html, "text/html");
+      const db = createFakeRenderDb(snapshot, (values) => {
+        if (values.state === "failed" || values.state === "cancelled") {
+          terminalAttempts.push(String(values.state));
+          // Simulate the guarded SQL update observing the concurrent persisted state.
+          if (values.state === "failed" && state !== "running") return [];
+          state = String(values.state);
+        } else if (values.state === "running") state = "running";
+        return [{ id: JID_OK, deadlineAt: new Date(Date.now() + 120_000) }];
+      });
+      await assert.rejects(
+        processExportRenderJob(
+          {
+            db,
+            storage,
+            eventBus,
+            logger: SILENT_LOGGER,
+            workerId: "fixture-lease-test",
+            tmpBaseDir: root,
+            executionSignal: lease.signal,
+            executionAdapter: {
+              async readiness() {
+                return { ffmpeg: true, ffprobe: true, chromium: true };
+              },
+              async execute() {
+                if (persistCancel) state = "cancelling";
+                lease.abort(new RenderLeaseLostError());
+                throw new RenderLeaseLostError();
+              },
+            },
+          },
+          {
+            jobId: JID_OK,
+            workspaceId: WID_A,
+            projectId: PID_A,
+            versionId: VID_A,
+            revision,
+            outputName: "fixture.mp4",
+            format: "mp4",
+            phase1: true,
+          },
+        ),
+        /RENDER_LEASE_LOST/,
+      );
+      assert.equal(state, persistCancel ? "cancelled" : "failed");
+      assert.deepEqual(terminalAttempts, persistCancel ? ["failed", "cancelled"] : ["failed"]);
+      const terminal = eventBus.published
+        .filter((e) => e.channel === jobChannel(JID_OK))
+        .map((e) => e.payload as { state?: string; errorCode?: string })
+        .filter((e) => e.state === "cancelled" || e.state === "failed");
+      assert.equal(terminal.length, 1);
+      assert.equal(terminal[0]?.state, state);
+      assert.equal(terminal[0]?.errorCode, persistCancel ? undefined : "EXPORT_WORKER_INTERRUPTED");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

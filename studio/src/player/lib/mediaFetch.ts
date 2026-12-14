@@ -1,3 +1,5 @@
+import { captureBrowserException } from "@openmotion/observability/browser";
+
 export type MediaReader = "probe" | "thumbnail";
 
 const describe = (
@@ -219,7 +221,18 @@ export function mediaUrlSourceOptions(reader: MediaReader, requireBoundedRanges 
   return { fetchFn, getRetryDelay, cancelReads, etagOf, maxCacheSize: POOLED_READER_CACHE_BYTES };
 }
 
+const reportedMediaFailures = new WeakSet<MediaFetchError>();
+
 export function reportMediaFetchFailure(error: unknown): void {
-  if (!(error instanceof MediaFetchError)) return;
+  if (!(error instanceof MediaFetchError) || reportedMediaFailures.has(error)) return;
+  reportedMediaFailures.add(error);
   console.warn(`[Studio] ${error.message}`);
+  // A failed awaited read is still a real media failure even though Mediabunny
+  // no longer emits a detached rejection when its read-ahead is disposed.
+  // Do not turn known optional thumbnail limits (where a fallback is normal)
+  // into new Sentry errors.
+  if ((error.status === null || error.status >= 400) &&
+      error.code !== "timeout" && error.code !== "range-unavailable") {
+    captureBrowserException(error, { area: "media_read", tags: { media_reader: error.reader } });
+  }
 }

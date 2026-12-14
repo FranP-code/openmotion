@@ -18,6 +18,11 @@ import {
   type RenderExportPayloadMap,
 } from "../contracts/jobs.ts";
 import { createRedisClient } from "./redis.ts";
+import {
+  FIXTURE_RENDER_QUEUE,
+  isApprovedRenderFixture,
+  type RenderFixture,
+} from "../render-execution/fixtures.ts";
 
 export const QUEUE_DEFAULT_JOB_OPTIONS: Readonly<Record<QueueName, JobsOptions>> = {
   [QUEUE_NAMES.mediaIngest]: {
@@ -180,11 +185,14 @@ export class QueueService {
   readonly mediaIngest: Queue;
   readonly mediaGenerate: Queue;
   readonly renderExport: Queue;
+  readonly renderFixtureExport?: Queue;
+  private readonly renderFixtures: readonly RenderFixture[];
   readonly blobGc: Queue;
   private readonly redisUrl: string;
   private readonly connection: Redis;
 
-  constructor(redisUrl: string) {
+  constructor(redisUrl: string, renderFixtures: readonly RenderFixture[] = []) {
+    this.renderFixtures = renderFixtures;
     this.redisUrl = redisUrl;
     this.connection = createRedisClient(redisUrl, "bullmq");
 
@@ -200,6 +208,12 @@ export class QueueService {
       connection: this.connection,
       defaultJobOptions: QUEUE_DEFAULT_JOB_OPTIONS[QUEUE_NAMES.renderExport],
     });
+    if (renderFixtures.length) {
+      this.renderFixtureExport = new Queue(FIXTURE_RENDER_QUEUE, {
+        connection: this.connection,
+        defaultJobOptions: QUEUE_DEFAULT_JOB_OPTIONS[QUEUE_NAMES.renderExport],
+      });
+    }
     this.blobGc = new Queue(QUEUE_NAMES.blobGc, {
       connection: this.connection,
       defaultJobOptions: QUEUE_DEFAULT_JOB_OPTIONS[QUEUE_NAMES.blobGc],
@@ -294,6 +308,10 @@ export class QueueService {
     options?: JobsOptions,
   ) {
     const validated = validateRenderExportPayload(name, payload);
+    const queue =
+      this.renderFixtureExport && isApprovedRenderFixture(this.renderFixtures, name, validated)
+        ? this.renderFixtureExport
+        : this.renderExport;
     const defaultJobId =
       name === "export_render"
         ? (validated as RenderExportPayloadMap["export_render"]).jobId
@@ -315,7 +333,7 @@ export class QueueService {
     // Allow explicit re-enqueue after a completed/failed catalog filmstrip job expires cooldown,
     // while preserving active/waiting deduplication.
     if (name === "bake_catalog_filmstrips") {
-      const existing = await this.renderExport.getJob(jobId).catch(() => undefined);
+      const existing = await queue.getJob(jobId).catch(() => undefined);
       if (existing) {
         const state = await existing.getState().catch(() => null);
         if (state === "completed" || state === "failed") {
@@ -323,7 +341,7 @@ export class QueueService {
         }
       }
     }
-    return this.renderExport.add(name, validated, {
+    return queue.add(name, validated, {
       priority: defaultPriority,
       ...options,
       jobId,
@@ -394,6 +412,7 @@ export class QueueService {
       this.mediaIngest.close(),
       this.mediaGenerate.close(),
       this.renderExport.close(),
+      ...(this.renderFixtureExport ? [this.renderFixtureExport.close()] : []),
       this.blobGc.close(),
     ]);
     await this.connection.quit();

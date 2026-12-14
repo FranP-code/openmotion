@@ -1,23 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream, readFileSync } from "node:fs";
-import { access, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { access, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { and, eq } from "drizzle-orm";
-import sharp from "sharp";
+import { and, eq, gt, or } from "drizzle-orm";
+import type { RenderExecutionAdapter } from "../render-execution/adapter.ts";
+import type { ExecutionCompletion } from "../render-execution/results.ts";
+import { MAX_RENDER_INPUT_BYTES } from "../render-execution/contract.ts";
 import {
-  CANVAS_DIMENSIONS,
-  checkOutputResolutionCompatibility,
-  fpsToNumber,
-  isAspectAgnosticResolutionAlias,
-  normalizeResolutionFlag,
-  parseFps,
-  suggestMatchingPreset,
-} from "@hyperframes/core";
-import { extractStandaloneEntryFromIndex } from "@hyperframes/core/compiler";
-import { validateExportExpectation } from "../../shared/export-spec.ts";
+  runIsolatedExport,
+  runIsolatedThumbnail,
+  verifyIsolatedExport,
+} from "../render-execution/broker-operations.ts";
 import {
   pluginRoot,
   resolveTemplateDefaultFps,
@@ -32,10 +28,12 @@ import {
   type ExportExpectation,
   type VerificationReport,
 } from "../../scripts/verify-export.ts";
-import { projectPath } from "../../shared/project-validation.ts";
+import { computeProjectRevision, projectPath } from "../../shared/project-validation.ts";
+import { buildCompThumbCacheKey } from "../contracts/render-cache.ts";
 import type { CloudTrackingHandle } from "../cloud-tracking.ts";
 import { classifyRenderFailure } from "../../shared/render-failure.ts";
 import { CloudError } from "../contracts/errors.ts";
+import { RenderLeaseLostError } from "./render-lease.ts";
 import type { JobProgressEvent, ProjectEvent, RenderWorkerHealth } from "../contracts/events.ts";
 import type { RenderExportJobName, RenderExportPayloadMap } from "../contracts/jobs.ts";
 import type { StoragePort } from "../contracts/storage.ts";
@@ -46,7 +44,7 @@ import { projectFiles, projectVersionFiles } from "../db/schema/project-files.ts
 import { workRounds } from "../db/schema/projects.ts";
 import type { Logger } from "../infra/logger.ts";
 import { cancelChannel, jobChannel, projectChannel, type RedisEventBus } from "../infra/redis.ts";
-import { compThumbnailKey, exportKey } from "../infra/storage.ts";
+import { compThumbnailKey, exportKey, isolatedRenderExportKey } from "../infra/storage.ts";
 import { resolveBlobStorageKey } from "../services/project-files-service.ts";
 import type { BlobScope } from "../contracts/storage.ts";
 import { mimeTypeForExportFormat } from "../services/export-service.ts";
@@ -60,25 +58,32 @@ import {
   type BakeCatalogFilmstripsDeps,
 } from "./catalog-filmstrip-bake.ts";
 
+import {
+  applyRenderSettingsToExpectation,
+  buildRenderExportArgs,
+  computeFileSha256,
+  defaultRenderCompositionThumbnail,
+  extractValidFpsSetting,
+  resolveRenderCaptureTuning,
+  verifyContainerHeader,
+} from "./render-operations.ts";
+export {
+  applyRenderSettingsToExpectation,
+  buildRenderExportArgs,
+  buildThumbnailSnapshotArgs,
+  parseCgroupCpuLimit,
+  parseCgroupMemoryLimitMb,
+  resolveRenderCaptureTuning,
+  type RenderCaptureTuning,
+} from "./render-operations.ts";
+
 const HYDRATION_CONCURRENCY = 8;
 const HYDRATION_LARGE_FILE_BYTES = 10 * 1024 * 1024;
 const HYDRATION_LARGE_FILE_CONCURRENCY = 2;
 const RENDER_TIMEOUT_MS = 25 * 60_000;
-const THUMBNAIL_TIMEOUT_MS = 90_000;
 const PROGRESS_PUBLISH_MIN_INTERVAL_MS = 500;
 const PROGRESS_DB_PERSIST_MIN_INTERVAL_MS = 2_000;
 const DEFAULT_HEALTH_INTERVAL_MS = 15_000;
-const MAX_CAPTURE_WORKERS = 8;
-const AUTO_CAPTURE_WORKERS_CAP = 6;
-const CAPTURE_WORKER_BASE_OVERHEAD_MB = 1024;
-const CAPTURE_WORKER_PER_BROWSER_MB = 1280;
-const CGROUP_V2_CPU_MAX_PATH = "/sys/fs/cgroup/cpu.max";
-const CGROUP_V1_CPU_QUOTA_PATH = "/sys/fs/cgroup/cpu/cpu.cfs_quota_us";
-const CGROUP_V1_CPU_PERIOD_PATH = "/sys/fs/cgroup/cpu/cpu.cfs_period_us";
-const CGROUP_V2_MEMORY_MAX_PATH = "/sys/fs/cgroup/memory.max";
-const CGROUP_V1_MEMORY_LIMIT_PATH = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
-const UNLIMITED_CGROUP_MEMORY_BYTES = 1_000_000_000_000_000; // ~1 PB sentinel used by cgroup v1
-
 export interface HydratedSnapshotFile {
   path: string;
   blobScope: BlobScope;
@@ -196,6 +201,9 @@ export function selectReferencedMediaCandidates(
 }
 
 export interface RenderExportDeps {
+  readonly executionAdapter?: RenderExecutionAdapter;
+  readonly executionSignal?: AbortSignal;
+  readonly assertLease?: () => Promise<void>;
   readonly db: Database;
   readonly storage: StoragePort;
   readonly eventBus: Pick<RedisEventBus, "publish" | "subscribe" | "publishRenderWorkerHealth">;
@@ -270,6 +278,7 @@ export function startRenderHealthHeartbeat(options: {
   concurrency: number;
   intervalMs?: number;
   sourceEnv?: NodeJS.ProcessEnv;
+  executionAdapter?: RenderExecutionAdapter;
 }): RenderHealthHeartbeatHandle {
   const intervalMs = options.intervalMs ?? DEFAULT_HEALTH_INTERVAL_MS;
   const sourceEnv = options.sourceEnv ?? process.env;
@@ -279,20 +288,25 @@ export function startRenderHealthHeartbeat(options: {
 
   const pulse = async () => {
     if (stopped) return;
-    const bins = verificationBinaries();
-    const [ffmpeg, ffprobe, chromium] = await Promise.all([
-      checkBinaryExecutable(sourceEnv.HYPERFRAMES_FFMPEG_PATH ?? bins.ffmpeg),
-      checkBinaryExecutable(sourceEnv.HYPERFRAMES_FFPROBE_PATH ?? bins.ffprobe),
-      checkBinaryExecutable(
-        sourceEnv.HYPERFRAMES_BROWSER_PATH ?? sourceEnv.PRODUCER_HEADLESS_SHELL_PATH,
-      ),
-    ]);
+    const binaryHealth = options.executionAdapter
+      ? await options.executionAdapter
+          .readiness()
+          .catch(() => ({ ffmpeg: false, ffprobe: false, chromium: false }))
+      : await (async () => {
+          const bins = verificationBinaries();
+          const [ffmpeg, ffprobe, chromium] = await Promise.all([
+            checkBinaryExecutable(sourceEnv.HYPERFRAMES_FFMPEG_PATH ?? bins.ffmpeg),
+            checkBinaryExecutable(sourceEnv.HYPERFRAMES_FFPROBE_PATH ?? bins.ffprobe),
+            checkBinaryExecutable(
+              sourceEnv.HYPERFRAMES_BROWSER_PATH ?? sourceEnv.PRODUCER_HEADLESS_SHELL_PATH,
+            ),
+          ]);
+          return { ffmpeg, ffprobe, chromium };
+        })();
     if (stopped) return;
     const health: RenderWorkerHealth = {
       workerId: options.workerId,
-      ffmpeg,
-      ffprobe,
-      chromium,
+      ...binaryHealth,
       concurrency: options.concurrency,
       activeJobs,
       ...(draining ? { draining: true } : {}),
@@ -371,7 +385,16 @@ export async function hydrateSnapshotFilesToDir(params: {
   compositionPath: string;
   files: readonly HydratedSnapshotFile[];
   onlyReferencedMedia?: boolean;
+  isolated?: boolean;
+  signal?: AbortSignal;
 }): Promise<HydratedWorkspaceResult> {
+  if (
+    params.isolated &&
+    (params.files.length > 4096 ||
+      params.files.reduce((total, file) => total + file.sizeBytes, 0) > MAX_RENDER_INPUT_BYTES)
+  ) {
+    throw new Error("Render fixture exceeds hydration budget");
+  }
   const resolvedRoot = path.resolve(params.projectDir);
   await mkdir(resolvedRoot, { recursive: true, mode: 0o700 });
 
@@ -400,6 +423,7 @@ export async function hydrateSnapshotFilesToDir(params: {
         cursor += 1;
         if (idx >= batch.length) return;
         const file = batch[idx];
+        params.signal?.throwIfAborted();
 
         // Strict path normalization & directory containment check (zero path traversal).
         const safeRelPath = projectPath(file.path, true);
@@ -432,11 +456,17 @@ export async function hydrateSnapshotFilesToDir(params: {
             transform(chunk: Buffer, _encoding, callback) {
               const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               transferred += buf.length;
+              if (params.isolated && transferred > file.sizeBytes) {
+                callback(new Error("Hydrated blob exceeds declared size"));
+                return;
+              }
               hash?.update(buf);
               callback(null, buf);
             },
           });
-          await pipeline(stream, hasher, createWriteStream(destPath, { mode: 0o600 }));
+          await pipeline(stream, hasher, createWriteStream(destPath, { mode: 0o600 }), {
+            signal: params.signal,
+          });
           const actualSha = hash?.digest("hex");
           if (transferred !== file.sizeBytes || (actualSha && actualSha !== file.sha256)) {
             const detail =
@@ -500,10 +530,9 @@ export async function hydrateSnapshotFilesToDir(params: {
   }
 
   // Inject studio manual edits & studio motion render parity scripts into the ephemeral HTML copy (#9 §6.3).
-  const parity = await injectStudioRenderParityIntoHydratedDir(
-    resolvedRoot,
-    params.compositionPath,
-  );
+  const parity = params.isolated
+    ? { injectedManualEdits: false, injectedStudioMotion: false }
+    : await injectStudioRenderParityIntoHydratedDir(resolvedRoot, params.compositionPath);
 
   return {
     projectDir: resolvedRoot,
@@ -630,434 +659,6 @@ function renderStagePhaseKey(stage: string): string {
   return trimmed.toLowerCase();
 }
 
-export interface RenderCaptureTuning {
-  workers: number;
-  disableLowMemoryMode: boolean;
-  disableBrowserGpu: boolean;
-  cpuLimit: number;
-  memoryLimitMb: number;
-  source: "env" | "auto";
-}
-
-function readOptionalProcFile(filePath: string): string | null {
-  try {
-    return readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
-
-export function parseCgroupCpuLimit(
-  v2CpuMax: string | null,
-  v1Quota: string | null,
-  v1Period: string | null,
-): number | null {
-  if (v2CpuMax) {
-    const parts = v2CpuMax.trim().split(/\s+/);
-    if (parts.length >= 2 && parts[0] !== "max") {
-      const quota = Number.parseFloat(parts[0]);
-      const period = Number.parseFloat(parts[1]);
-      if (Number.isFinite(quota) && Number.isFinite(period) && quota > 0 && period > 0) {
-        return quota / period;
-      }
-    }
-  }
-  if (v1Quota && v1Period) {
-    const quota = Number.parseFloat(v1Quota.trim());
-    const period = Number.parseFloat(v1Period.trim());
-    if (Number.isFinite(quota) && Number.isFinite(period) && quota > 0 && period > 0) {
-      return quota / period;
-    }
-  }
-  return null;
-}
-
-export function parseCgroupMemoryLimitMb(
-  v2MemoryMax: string | null,
-  v1MemoryLimit: string | null,
-): number | null {
-  const parseRawBytes = (raw: string | null): number | null => {
-    if (!raw) return null;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === "max") return null;
-    const bytes = Number.parseInt(trimmed, 10);
-    if (!Number.isFinite(bytes) || bytes <= 0 || bytes >= UNLIMITED_CGROUP_MEMORY_BYTES)
-      return null;
-    return Math.floor(bytes / (1024 * 1024));
-  };
-  return parseRawBytes(v2MemoryMax) ?? parseRawBytes(v1MemoryLimit);
-}
-
-function detectContainerCpuLimit(): number {
-  const hostCpus = Math.max(1, os.cpus().length || 1);
-  if (process.platform !== "linux") return hostCpus;
-  const v2 = readOptionalProcFile(CGROUP_V2_CPU_MAX_PATH);
-  const cgroupCpus =
-    v2 !== null
-      ? parseCgroupCpuLimit(v2, null, null)
-      : parseCgroupCpuLimit(
-          null,
-          readOptionalProcFile(CGROUP_V1_CPU_QUOTA_PATH),
-          readOptionalProcFile(CGROUP_V1_CPU_PERIOD_PATH),
-        );
-  return cgroupCpus !== null ? Math.max(0.1, Math.min(hostCpus, cgroupCpus)) : hostCpus;
-}
-
-function detectContainerMemoryLimitMb(): number {
-  const hostMemMb = Math.max(512, Math.floor(os.totalmem() / (1024 * 1024)));
-  if (process.platform !== "linux") return hostMemMb;
-  const v2 = readOptionalProcFile(CGROUP_V2_MEMORY_MAX_PATH);
-  const cgroupMemMb = parseCgroupMemoryLimitMb(
-    v2,
-    v2 === null ? readOptionalProcFile(CGROUP_V1_MEMORY_LIMIT_PATH) : null,
-  );
-  return cgroupMemMb !== null ? Math.max(256, Math.min(hostMemMb, cgroupMemMb)) : hostMemMb;
-}
-
-function parseExplicitCaptureWorkers(value: "auto" | number | string | undefined): number | null {
-  if (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= MAX_CAPTURE_WORKERS
-  ) {
-    return value;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim().toLowerCase();
-    if (!trimmed || trimmed === "auto") return null;
-    if (/^\d+$/.test(trimmed)) {
-      const parsed = Number.parseInt(trimmed, 10);
-      if (parsed >= 1 && parsed <= MAX_CAPTURE_WORKERS) return parsed;
-    }
-  }
-  return null;
-}
-
-/**
- * Determine safe parallel capture worker count and headless container flags for `hyperframes render`.
- * Hyperframes pins containers with `<= 8 GiB` cgroup RAM to a single worker unless `--workers` is
- * explicitly passed, leaving multi-core pods mostly idle. Sizing from both cgroup CPU and memory
- * budgets keeps `<= 2 GiB` containers at 1 worker while unlocking 2–3 workers on 4–8 GiB pods.
- */
-export function resolveRenderCaptureTuning(
-  options: {
-    captureWorkers?: "auto" | number | string;
-    concurrency?: number;
-    sourceEnv?: NodeJS.ProcessEnv;
-    cpuLimit?: number;
-    memoryLimitMb?: number;
-  } = {},
-): RenderCaptureTuning {
-  const sourceEnv = options.sourceEnv ?? process.env;
-  const cpuLimit = Math.max(0.1, options.cpuLimit ?? detectContainerCpuLimit());
-  const memoryLimitMb = Math.max(256, options.memoryLimitMb ?? detectContainerMemoryLimitMb());
-  const jobConcurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
-
-  const explicit = parseExplicitCaptureWorkers(
-    options.captureWorkers ?? sourceEnv.RENDER_CAPTURE_WORKERS,
-  );
-  let workers: number;
-  let source: "env" | "auto";
-  if (explicit !== null) {
-    workers = explicit;
-    source = "env";
-  } else {
-    const effectiveCpu = cpuLimit / jobConcurrency;
-    const effectiveMemMb = memoryLimitMb / jobConcurrency;
-    const memWorkers = Math.max(
-      1,
-      Math.floor(
-        (effectiveMemMb - CAPTURE_WORKER_BASE_OVERHEAD_MB) / CAPTURE_WORKER_PER_BROWSER_MB,
-      ),
-    );
-    const cpuWorkers = Math.max(
-      1,
-      Math.min(
-        AUTO_CAPTURE_WORKERS_CAP,
-        effectiveCpu >= 4 ? Math.floor(effectiveCpu) - 1 : Math.floor(effectiveCpu),
-      ),
-    );
-    workers = Math.max(1, Math.min(MAX_CAPTURE_WORKERS, Math.min(cpuWorkers, memWorkers)));
-    source = "auto";
-  }
-
-  // Only operator-controlled container env may opt into hardware Chrome GPU probing.
-  const hardwareBrowserGpu =
-    sourceEnv.PRODUCER_BROWSER_GPU_MODE?.trim().toLowerCase() === "hardware";
-
-  return {
-    workers,
-    disableLowMemoryMode: workers > 1,
-    disableBrowserGpu: !hardwareBrowserGpu,
-    cpuLimit,
-    memoryLimitMb,
-    source,
-  };
-}
-
-async function computeFileSha256(filePath: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk);
-  }
-  return hash.digest("hex");
-}
-
-const ALLOWED_RENDER_QUALITIES: ReadonlySet<string> = new Set([
-  "draft",
-  "looks",
-  "delivery",
-  "standard",
-  "high",
-]);
-const SAFE_FPS_STRING = /^\d{1,6}(?:\/\d{1,6})?$/;
-const SAFE_RESOLUTION_PRESET = /^[a-z0-9-]{2,32}$/i;
-const SAFE_BITRATE_STRING = /^\d+(?:\.\d+)?[kKmM]?$/;
-
-function extractValidFpsSetting(settings?: Record<string, unknown>): string | undefined {
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return undefined;
-  if (
-    typeof settings.fps === "number" &&
-    Number.isFinite(settings.fps) &&
-    settings.fps >= 1 &&
-    settings.fps <= 240
-  ) {
-    return String(settings.fps);
-  }
-  if (typeof settings.fps === "string" && SAFE_FPS_STRING.test(settings.fps.trim())) {
-    return settings.fps.trim();
-  }
-  return undefined;
-}
-
-/**
- * Build validated CLI arguments for `hyperframes@0.9.7 render`, forwarding only safe
- * allowlisted `payload.settings` (`fps`, `quality`, `resolution`, `crf`, `videoBitrate`,
- * `gifLoop`, `variables`) plus optional worker/runtime capture tuning flags.
- *
- * Intentionally omits `--json`: in `hyperframes@0.9.7`, `--json` implies `quiet` and
- * suppresses all incremental `@hf-progress` and progress-bar stdout updates.
- */
-export function buildRenderExportArgs(params: {
-  compositionPath: string;
-  outputFilePath: string;
-  format: "mp4" | "mov" | "webm" | "gif";
-  settings?: Record<string, unknown>;
-  workers?: number;
-  disableLowMemoryMode?: boolean;
-  disableBrowserGpu?: boolean;
-}): string[] {
-  const args: string[] = [
-    "render",
-    ".",
-    ...(params.compositionPath !== "index.html" ? ["--composition", params.compositionPath] : []),
-    "--output",
-    params.outputFilePath,
-    "--format",
-    params.format,
-  ];
-
-  const settings = params.settings;
-  if (settings && typeof settings === "object" && !Array.isArray(settings)) {
-    const explicitFps = extractValidFpsSetting(settings);
-    if (explicitFps) {
-      args.push("--fps", explicitFps);
-    }
-
-    if (
-      typeof settings.quality === "string" &&
-      ALLOWED_RENDER_QUALITIES.has(settings.quality.trim())
-    ) {
-      args.push("--quality", settings.quality.trim());
-    }
-
-    if (
-      typeof settings.resolution === "string" &&
-      settings.resolution.trim().toLowerCase() !== "auto" &&
-      SAFE_RESOLUTION_PRESET.test(settings.resolution.trim())
-    ) {
-      args.push("--resolution", settings.resolution.trim());
-    }
-
-    const hasCrf =
-      params.format !== "mov" &&
-      typeof settings.crf === "number" &&
-      Number.isInteger(settings.crf) &&
-      settings.crf >= 0 &&
-      settings.crf <= 51;
-    const hasBitrate =
-      params.format !== "mov" &&
-      typeof settings.videoBitrate === "string" &&
-      SAFE_BITRATE_STRING.test(settings.videoBitrate.trim());
-
-    // --crf and --video-bitrate are mutually exclusive in hyperframes@0.9.7.
-    if (hasCrf && !hasBitrate) {
-      args.push("--crf", String(settings.crf));
-    } else if (hasBitrate && !hasCrf) {
-      args.push("--video-bitrate", (settings.videoBitrate as string).trim());
-    }
-
-    if (
-      params.format === "gif" &&
-      typeof settings.gifLoop === "number" &&
-      Number.isInteger(settings.gifLoop) &&
-      settings.gifLoop >= 0 &&
-      settings.gifLoop <= 65_535
-    ) {
-      args.push("--gif-loop", String(settings.gifLoop));
-    }
-
-    if (
-      settings.variables &&
-      typeof settings.variables === "object" &&
-      !Array.isArray(settings.variables)
-    ) {
-      args.push("--variables", JSON.stringify(settings.variables));
-    }
-  }
-
-  if (
-    typeof params.workers === "number" &&
-    Number.isInteger(params.workers) &&
-    params.workers >= 1 &&
-    params.workers <= MAX_CAPTURE_WORKERS
-  ) {
-    args.push("--workers", String(params.workers));
-  }
-  if (params.disableLowMemoryMode === true) {
-    args.push("--no-low-memory-mode");
-  }
-  if (params.disableBrowserGpu === true) {
-    args.push("--no-browser-gpu");
-  }
-
-  return args;
-}
-
-/**
- * Apply explicit CLI render overrides (`--fps`, `--resolution`) from `payload.settings` onto the
- * HTML-derived `ExportExpectation` so post-render verification matches the actual rendered output.
- */
-export function applyRenderSettingsToExpectation(
-  base: ExportExpectation,
-  settings?: Record<string, unknown>,
-): ExportExpectation {
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-    return base;
-  }
-
-  let { width, height, fps } = base;
-
-  const rawFps = extractValidFpsSetting(settings);
-  if (rawFps) {
-    const parsedFps = parseFps(rawFps);
-    if (parsedFps.ok) {
-      fps = fpsToNumber(parsedFps.value);
-    }
-  }
-
-  const rawResolution =
-    typeof settings.resolution === "string" &&
-    settings.resolution.trim().toLowerCase() !== "auto" &&
-    SAFE_RESOLUTION_PRESET.test(settings.resolution.trim())
-      ? settings.resolution.trim()
-      : undefined;
-  if (rawResolution) {
-    let preset = normalizeResolutionFlag(rawResolution);
-    if (preset && isAspectAgnosticResolutionAlias(rawResolution)) {
-      const adapted = suggestMatchingPreset(width, height, preset);
-      if (adapted) preset = adapted;
-    }
-    if (preset) {
-      const compat = checkOutputResolutionCompatibility({
-        compositionWidth: width,
-        compositionHeight: height,
-        outputResolution: preset,
-      });
-      if (compat.ok) {
-        const target = CANVAS_DIMENSIONS[preset];
-        const scale = Math.max(target.width / width, target.height / height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
-      }
-    }
-  }
-
-  return validateExportExpectation({
-    ...base,
-    width,
-    height,
-    fps,
-  });
-}
-
-/**
- * Build valid `hyperframes@0.9.7 snapshot` CLI arguments for capturing a single composition
- * thumbnail PNG at `timeSec` (never passing unsupported `--format png` or `--start/--end`).
- */
-export function buildThumbnailSnapshotArgs(params: {
-  framesDir: string;
-  timeSec: number;
-  compositionId?: string | null;
-}): string[] {
-  const safeTime = Number.isFinite(params.timeSec) && params.timeSec >= 0 ? params.timeSec : 0;
-  const sample = params.compositionId
-    ? ["--composition", params.compositionId, "--frames", "1"]
-    : ["--at", String(safeTime)];
-  return ["snapshot", ".", "--output", params.framesDir, ...sample, "--no-end", "--json"];
-}
-
-/** Render a subscene on its own clock inside the disposable snapshot directory. */
-async function prepareThumbnailEntry(
-  projectDir: string,
-  compositionPath: string,
-): Promise<string | null> {
-  const normalized = projectPath(compositionPath);
-  if (normalized === "index.html") return null;
-  const indexPath = path.join(projectDir, "index.html");
-  const [index, scene] = await Promise.all([
-    readFile(indexPath, "utf8"),
-    readFile(path.join(projectDir, normalized), "utf8"),
-  ]);
-  const shell = extractStandaloneEntryFromIndex(index, normalized, scene);
-  if (shell) {
-    await writeFile(indexPath, shell);
-    return null;
-  }
-  // Nested scenes may only have a mount inside another composition.
-  const id = /\bdata-composition-id\s*=\s*["']([^"']+)["']/i.exec(scene)?.[1]?.trim();
-  if (!id) throw new Error(`No composition found for thumbnail: ${normalized}`);
-  return id;
-}
-
-async function verifyContainerHeader(filePath: string, format: string): Promise<void> {
-  const info = await stat(filePath);
-  if (!info.isFile() || info.size <= 16) {
-    throw new CloudError("STORAGE_ERROR", "Render output file is missing or empty", {
-      status: 500,
-    });
-  }
-  if (format === "mp4" || format === "mov") {
-    const fh = await open(filePath, "r");
-    try {
-      const header = Buffer.alloc(12);
-      await fh.read(header, 0, 12, 0);
-      if (header.subarray(4, 8).toString("ascii") !== "ftyp") {
-        throw new CloudError(
-          "STORAGE_ERROR",
-          "Render subprocess did not produce a valid MP4/MOV container",
-          {
-            status: 500,
-          },
-        );
-      }
-    } finally {
-      await fh.close();
-    }
-  }
-}
-
 /**
  * Execute an `export_render` job on `worker-render` (`attempts: 1`):
  * 1. Acquire fencing `claim_token` on `jobs` (`state = 'queued' -> 'running'`).
@@ -1076,7 +677,12 @@ export async function processExportRenderJob(
   const { jobId, workspaceId, projectId, versionId, format } = payload;
   const compositionPath = payload.compositionPath ?? "index.html";
   const runtimeRoot = deps.runtimeRoot ?? pluginRoot;
-  const renderRootDir = path.join(deps.tmpBaseDir ?? os.tmpdir(), `om-render-${jobId}`);
+  const claimToken = randomUUID();
+  const isolated = deps.executionAdapter;
+  const renderRootDir = path.join(
+    deps.tmpBaseDir ?? os.tmpdir(),
+    `om-render-${jobId}${isolated ? "-" + claimToken : ""}`,
+  );
   const projectDir = path.join(renderRootDir, "project");
   const ephemeralHomeDir = path.join(renderRootDir, "home");
   const ephemeralTmpDir = path.join(renderRootDir, "tmp");
@@ -1087,9 +693,7 @@ export async function processExportRenderJob(
       .replace(/[^a-zA-Z0-9._-]/g, "_")
       .replace(/\.{2,}/g, ".")
       .replace(/^\.+|\.+$/g, "") || `export.${format}`;
-  const outputFilePath = path.join(outputDir, safeOutputName);
-
-  const claimToken = randomUUID();
+  const outputFilePath = path.join(outputDir, isolated ? `artifact-0.${format}` : safeOutputName);
   const abortController = new AbortController();
   const startedMs = Date.now();
   let unsubscribeCancel: (() => Promise<void>) | null = null;
@@ -1099,6 +703,12 @@ export async function processExportRenderJob(
   let failureStage = "hydrating";
   let failureCode = "EXPORT_HYDRATION_FAILED";
   let uploadedOutputKey: string | null = null;
+  let uploadedLogKey: string | null = null;
+  let isolatedCommitted = false;
+  let explicitCancel = false;
+  let executionDeadline = startedMs + RENDER_TIMEOUT_MS;
+  let isolatedSignal: AbortSignal | undefined;
+  let fenceCheck: NodeJS.Timeout | undefined;
   let telemetryOptOut = payload.telemetryOptOut === true;
   let actorUserId: string | undefined = telemetryOptOut ? undefined : payload.userId;
   let effectiveWorkId: string | undefined = telemetryOptOut ? undefined : payload.workId;
@@ -1215,7 +825,26 @@ export async function processExportRenderJob(
     ]);
   };
 
+  const assertClaim = async () => {
+    await deps.assertLease?.();
+    const [row] = await deps.db
+      .select({ id: jobs.id, state: jobs.state, claimToken: jobs.claimToken })
+      .from(jobs)
+      .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId)))
+      .limit(1);
+    if (row?.claimToken === claimToken && row.state === "cancelling") {
+      explicitCancel = true;
+      abortController.abort(new Error("COMMAND_CANCELLED"));
+      throw new Error("COMMAND_CANCELLED");
+    }
+    if (row?.claimToken !== claimToken || row.state !== "running") throw new RenderLeaseLostError();
+  };
+
   const checkpointStage = async (stage: string, progress: number) => {
+    if (isolated) {
+      isolatedSignal?.throwIfAborted();
+      await deps.assertLease?.();
+    }
     const updated = await deps.db
       .update(jobs)
       .set(asUpdate(jobs, { stage, progress, updatedAt: new Date() }))
@@ -1229,6 +858,10 @@ export async function processExportRenderJob(
       )
       .returning({ id: jobs.id });
     if (updated.length === 0) {
+      if (isolated) {
+        await assertClaim();
+        throw new RenderLeaseLostError();
+      }
       throw new Error("COMMAND_CANCELLED");
     }
     await publishProgress("running", stage, progress);
@@ -1259,6 +892,31 @@ export async function processExportRenderJob(
     }
     claimed = true;
     const claimedRow = claimedRows[0];
+    if (isolated) {
+      executionDeadline = Math.min(
+        claimedRow.deadlineAt?.getTime() ?? 0,
+        startedMs + RENDER_TIMEOUT_MS,
+      );
+      if (executionDeadline <= Date.now()) throw new Error("Render fixture deadline expired");
+      isolatedSignal = AbortSignal.any([
+        abortController.signal,
+        AbortSignal.timeout(executionDeadline - Date.now()),
+        ...(deps.executionSignal ? [deps.executionSignal] : []),
+      ]);
+      let checking = false;
+      fenceCheck = setInterval(() => {
+        if (checking) return;
+        checking = true;
+        void assertClaim()
+          .catch(() => {
+            if (!explicitCancel) abortController.abort(new RenderLeaseLostError());
+          })
+          .finally(() => {
+            checking = false;
+          });
+      }, 1000);
+      fenceCheck.unref();
+    }
     const claimedInput = (claimedRow.inputPayload ?? {}) as Record<string, unknown>;
     if (claimedInput.telemetryOptOut === true) {
       telemetryOptOut = true;
@@ -1278,6 +936,7 @@ export async function processExportRenderJob(
 
     // 2. Listen for Redis cancellation signals immediately after claiming.
     unsubscribeCancel = await deps.eventBus.subscribe(cancelChannel(jobId), () => {
+      explicitCancel = true;
       abortController.abort(new Error("COMMAND_CANCELLED"));
     });
 
@@ -1314,6 +973,17 @@ export async function processExportRenderJob(
       });
     }
 
+    if (
+      isolated &&
+      computeProjectRevision(
+        snapshotRows.map((row) => ({
+          path: row.path,
+          size: Number(row.sizeBytes),
+          hash: row.sha256,
+        })),
+      ) !== payload.revision
+    )
+      throw new Error("Frozen fixture revision does not match input identity");
     await hydrateSnapshotFilesToDir({
       storage: deps.storage,
       workspaceId,
@@ -1327,6 +997,8 @@ export async function processExportRenderJob(
         mimeType: row.mimeType,
       })),
       onlyReferencedMedia: true,
+      isolated: Boolean(isolated),
+      signal: isolatedSignal,
     });
 
     abortController.signal.throwIfAborted();
@@ -1336,53 +1008,58 @@ export async function processExportRenderJob(
     failureCode = "EXPORT_RENDER_FAILED";
     await checkpointStage("rendering", 15);
 
-    const renderEnv = buildRenderSubprocessEnv({
-      ephemeralHomeDir,
-      ephemeralTmpDir,
-      sourceEnv: deps.sourceEnv,
-    });
-    assertRenderSubprocessEnvClean(renderEnv);
+    let renderEnv: Record<string, string> = {};
+    let renderArgs: string[] = [];
+    if (!isolated) {
+      renderEnv = buildRenderSubprocessEnv({
+        ephemeralHomeDir,
+        ephemeralTmpDir,
+        sourceEnv: deps.sourceEnv,
+      });
+      assertRenderSubprocessEnvClean(renderEnv);
 
-    const captureTuning = resolveRenderCaptureTuning({
-      captureWorkers: deps.captureWorkers,
-      concurrency: deps.concurrency,
-      sourceEnv: deps.sourceEnv,
-    });
-    deps.logger.info("Resolved export render capture tuning", {
-      jobId,
-      workers: captureTuning.workers,
-      disableLowMemoryMode: captureTuning.disableLowMemoryMode,
-      disableBrowserGpu: captureTuning.disableBrowserGpu,
-      cpuLimit: captureTuning.cpuLimit,
-      memoryLimitMb: captureTuning.memoryLimitMb,
-      source: captureTuning.source,
-    });
+      const captureTuning = resolveRenderCaptureTuning({
+        captureWorkers: deps.captureWorkers,
+        concurrency: deps.concurrency,
+        sourceEnv: deps.sourceEnv,
+      });
+      deps.logger.info("Resolved export render capture tuning", {
+        jobId,
+        workers: captureTuning.workers,
+        disableLowMemoryMode: captureTuning.disableLowMemoryMode,
+        disableBrowserGpu: captureTuning.disableBrowserGpu,
+        cpuLimit: captureTuning.cpuLimit,
+        memoryLimitMb: captureTuning.memoryLimitMb,
+        source: captureTuning.source,
+      });
 
-    // hyperframes@0.9.7 CLI's readCompositionFps does not descend into <template> content, so
-    // without an explicit --fps it silently defaults to 30 fps even when the template scene or
-    // its index.html host shell declares another data-fps. Forward the authored default so CLI
-    // rendering and post-render expectation verification always agree.
-    let renderSettings = payload.settings;
-    if (compositionPath !== "index.html" && !extractValidFpsSetting(payload.settings)) {
-      const templateDefaultFps = await resolveTemplateDefaultFps(
-        runtimeRoot,
-        projectDir,
-        compositionPath,
-      ).catch(() => undefined);
-      if (templateDefaultFps) {
-        renderSettings = { ...(payload.settings ?? {}), fps: templateDefaultFps };
+      // hyperframes@0.9.7 CLI's readCompositionFps does not descend into <template> content, so
+      // without an explicit --fps it silently defaults to 30 fps even when the template scene or
+      // its index.html host shell declares another data-fps. Forward the authored default so CLI
+      // rendering and post-render expectation verification always agree.
+      let renderSettings = payload.settings;
+      if (compositionPath !== "index.html" && !extractValidFpsSetting(payload.settings)) {
+        const templateDefaultFps = await resolveTemplateDefaultFps(
+          runtimeRoot,
+          projectDir,
+          compositionPath,
+          // fail-open: a template without a readable default keeps the requested settings.
+        ).catch(() => undefined);
+        if (templateDefaultFps) {
+          renderSettings = { ...(payload.settings ?? {}), fps: templateDefaultFps };
+        }
       }
-    }
 
-    const renderArgs = buildRenderExportArgs({
-      compositionPath,
-      outputFilePath,
-      format,
-      settings: renderSettings,
-      workers: captureTuning.workers,
-      disableLowMemoryMode: captureTuning.disableLowMemoryMode,
-      disableBrowserGpu: captureTuning.disableBrowserGpu,
-    });
+      renderArgs = buildRenderExportArgs({
+        compositionPath,
+        outputFilePath,
+        format,
+        settings: renderSettings,
+        workers: captureTuning.workers,
+        disableLowMemoryMode: captureTuning.disableLowMemoryMode,
+        disableBrowserGpu: captureTuning.disableBrowserGpu,
+      });
+    }
 
     let lastPublishAt = 0;
     let lastDbPersistAt = 0;
@@ -1398,7 +1075,7 @@ export async function processExportRenderJob(
     const enqueueRedisProgressPublish = (stage: string, progress: number) => {
       redisPublishChain = redisPublishChain
         .then(() => {
-          if (abortController.signal.aborted) return;
+          if (abortController.signal.aborted || isolatedSignal?.aborted) return;
           return publishProgress("running", stage, progress);
         })
         .catch(() => undefined);
@@ -1430,61 +1107,94 @@ export async function processExportRenderJob(
         });
     };
 
-    const runRender = deps.runRenderCommand ?? runHyperframesIsolated;
+    const onStdoutLine = (line: string) => {
+      if (!renderActive) return;
+      const parsed = parseRenderProgressLine(line);
+      if (!parsed) return;
+      const candidateProgress =
+        parsed.progress !== undefined
+          ? Math.max(15, Math.min(85, Math.round(15 + parsed.progress * 0.7)))
+          : lastScaledProgress;
+      const scaledProgress = Math.max(lastScaledProgress, candidateProgress);
+      const reportedStage = parsed.stage;
+      const safeStage =
+        !isolated ||
+        (reportedStage &&
+          /^(Starting browsers(?: \(\d+\/\d+ ready\))?|Extracting video frames|Capturing frame(?: \d+\/\d+)?|Encoding (?:video|frame \d+\/\d+)|Assembling final video|Compiling composition)$/.test(
+            reportedStage,
+          ))
+          ? reportedStage
+          : undefined;
+      const nextStage = safeStage ?? lastStage;
+      if (scaledProgress === lastScaledProgress && nextStage === lastStage) return;
+
+      const nextPhase = renderStagePhaseKey(nextStage);
+      const phaseChanged = nextPhase !== lastStagePhase;
+      const nowMs = Date.now();
+      if (
+        !phaseChanged &&
+        lastPublishAt !== 0 &&
+        nowMs - lastPublishAt < PROGRESS_PUBLISH_MIN_INTERVAL_MS
+      ) {
+        return;
+      }
+      lastPublishAt = nowMs;
+      lastScaledProgress = scaledProgress;
+      lastStage = nextStage;
+      lastStagePhase = nextPhase;
+      enqueueRedisProgressPublish(nextStage, scaledProgress);
+
+      if (
+        (phaseChanged ||
+          lastDbPersistAt === 0 ||
+          nowMs - lastDbPersistAt >= PROGRESS_DB_PERSIST_MIN_INTERVAL_MS) &&
+        (scaledProgress > lastPersistedProgress || nextStage !== lastPersistedStage)
+      ) {
+        persistRenderProgress(nextStage, scaledProgress);
+      }
+    };
     let renderResult: CommandResult;
+    let isolatedCompletion: ExecutionCompletion | undefined;
     try {
-      renderResult = await runRender(runtimeRoot, projectDir, renderArgs, {
-        env: renderEnv,
-        timeoutMs: RENDER_TIMEOUT_MS,
-        signal: abortController.signal,
-        onStdoutLine: (line) => {
-          if (!renderActive) return;
-          const parsed = parseRenderProgressLine(line);
-          if (!parsed) return;
-          const candidateProgress =
-            parsed.progress !== undefined
-              ? Math.max(15, Math.min(85, Math.round(15 + parsed.progress * 0.7)))
-              : lastScaledProgress;
-          const scaledProgress = Math.max(lastScaledProgress, candidateProgress);
-          const nextStage = parsed.stage ?? lastStage;
-          if (scaledProgress === lastScaledProgress && nextStage === lastStage) return;
-
-          const nextPhase = renderStagePhaseKey(nextStage);
-          const phaseChanged = nextPhase !== lastStagePhase;
-          const nowMs = Date.now();
-          if (
-            !phaseChanged &&
-            lastPublishAt !== 0 &&
-            nowMs - lastPublishAt < PROGRESS_PUBLISH_MIN_INTERVAL_MS
-          ) {
-            return;
-          }
-          lastPublishAt = nowMs;
-          lastScaledProgress = scaledProgress;
-          lastStage = nextStage;
-          lastStagePhase = nextPhase;
-          enqueueRedisProgressPublish(nextStage, scaledProgress);
-
-          if (
-            (phaseChanged ||
-              lastDbPersistAt === 0 ||
-              nowMs - lastDbPersistAt >= PROGRESS_DB_PERSIST_MIN_INTERVAL_MS) &&
-            (scaledProgress > lastPersistedProgress || nextStage !== lastPersistedStage)
-          ) {
-            persistRenderProgress(nextStage, scaledProgress);
-          }
-        },
-      });
+      if (isolated) {
+        isolatedCompletion = await runIsolatedExport({
+          adapter: isolated,
+          projectDir,
+          outputDir,
+          inputIdentity: payload.revision,
+          deadlineMs: executionDeadline,
+          signal: isolatedSignal,
+          compositionPath,
+          format,
+          settings: payload.settings,
+          onLine: onStdoutLine,
+        });
+        renderResult = { code: 0, stdout: isolatedCompletion.log, stderr: "" };
+      } else {
+        const runRender = deps.runRenderCommand ?? runHyperframesIsolated;
+        renderResult = await runRender(runtimeRoot, projectDir, renderArgs, {
+          env: renderEnv,
+          timeoutMs: RENDER_TIMEOUT_MS,
+          signal: abortController.signal,
+          onStdoutLine,
+        });
+      }
     } finally {
       renderActive = false;
       await Promise.allSettled([redisPublishChain, pendingDbPersist]);
     }
 
     const renderLogContent = `${renderResult.stdout}\n${renderResult.stderr}`.trim() + "\n";
-    const logKey = exportKey(workspaceId, jobId, "render.log");
+    const logKey = isolated
+      ? isolatedRenderExportKey(workspaceId, jobId, claimToken, "render.log")
+      : exportKey(workspaceId, jobId, "render.log");
     const logBytes = Buffer.from(renderLogContent, "utf8");
+    if (isolated) await checkpointStage("rendering", 85);
     await deps.storage
-      .putObject(logKey, logBytes, "text/plain; charset=utf-8", logBytes.byteLength)
+      .putObject(logKey, logBytes, "text/plain; charset=utf-8", logBytes.byteLength, isolatedSignal)
+      .then(() => {
+        if (isolated) uploadedLogKey = logKey;
+      })
       .catch(() => {});
 
     if (renderResult.code !== 0) {
@@ -1497,10 +1207,32 @@ export async function processExportRenderJob(
     // 5. Output sanity + technical verification via scripts/verify-export.ts.
     failureStage = "output";
     failureCode = "EXPORT_OUTPUT_INVALID";
-    await verifyContainerHeader(outputFilePath, format);
+    if (!isolated) await verifyContainerHeader(outputFilePath, format);
 
     let verificationReport: VerificationReport | undefined;
-    if (format === "mp4") {
+    if (isolated && isolatedCompletion) {
+      failureStage = "verification";
+      failureCode = "EXPORT_VERIFICATION_FAILED";
+      await checkpointStage("verifying", 88);
+      verificationReport = await verifyIsolatedExport({
+        adapter: isolated,
+        projectDir,
+        outputDir,
+        inputIdentity: payload.revision,
+        deadlineMs: executionDeadline,
+        signal: isolatedSignal,
+        compositionPath,
+        format,
+        settings: payload.settings,
+        expected: payload.expected,
+        completion: isolatedCompletion,
+      });
+      if (format === "mp4" && verificationReport?.status !== "passed") {
+        if (verificationReport?.status === "blocked") failureCode = "EXPORT_VERIFICATION_BLOCKED";
+        verificationFailure = verificationReport?.checks.find((check) => check.status !== "passed");
+        throw new Error("EXPORT_VERIFICATION_FAILED");
+      }
+    } else if (format === "mp4") {
       failureStage = "verification";
       failureCode = "EXPORT_VERIFICATION_FAILED";
       await checkpointStage("verifying", 88);
@@ -1543,16 +1275,26 @@ export async function processExportRenderJob(
 
     const outputStat = await stat(outputFilePath);
     const outputSha256 = verificationReport?.sha256 ?? (await computeFileSha256(outputFilePath));
-    const outputKey = exportKey(workspaceId, jobId, safeOutputName);
+    const outputKey = isolated
+      ? isolatedRenderExportKey(workspaceId, jobId, claimToken, `artifact.${format}`)
+      : exportKey(workspaceId, jobId, safeOutputName);
     const mimeType = mimeTypeForExportFormat(format);
 
+    if (isolated) {
+      const artifact = isolatedCompletion?.artifacts[0];
+      if (!artifact || artifact.sha256 !== outputSha256 || artifact.bytes !== outputStat.size) {
+        throw new Error("Verified artifact changed before upload");
+      }
+    }
     await deps.storage.putObject(
       outputKey,
       createReadStream(outputFilePath),
       mimeType,
       outputStat.size,
+      isolatedSignal,
     );
     uploadedOutputKey = outputKey;
+    if (isolated) await checkpointStage("uploading", 94);
 
     const durationMs = Date.now() - startedMs;
     const resultJson: Record<string, unknown> = {
@@ -1586,6 +1328,7 @@ export async function processExportRenderJob(
           eq(jobs.workspaceId, workspaceId),
           eq(jobs.claimToken, claimToken),
           eq(jobs.state, "running"),
+          ...(isolated ? [gt(jobs.deadlineAt, new Date())] : []),
         ),
       )
       .returning({ id: jobs.id });
@@ -1594,6 +1337,15 @@ export async function processExportRenderJob(
       // Job was cancelled while uploading; delete uploaded artifact and transition cleanly to cancelled.
       await deps.storage.deleteObject(outputKey).catch(() => {});
       uploadedOutputKey = null;
+      if (isolated && uploadedLogKey) {
+        // fail-open: removing the uploaded log is best-effort cleanup.
+        await deps.storage.deleteObject(uploadedLogKey).catch(() => {});
+        uploadedLogKey = null;
+      }
+      if (isolated) {
+        await assertClaim();
+        throw new RenderLeaseLostError();
+      }
       await deps.db
         .update(jobs)
         .set(
@@ -1622,6 +1374,7 @@ export async function processExportRenderJob(
       return { jobId, state: "cancelled" };
     }
 
+    if (isolated) isolatedCommitted = true;
     await publishProgress("completed", "completed", 100, { resultJson });
     await emitExportTerminalTelemetry({
       jobState: "completed",
@@ -1632,12 +1385,24 @@ export async function processExportRenderJob(
     });
     return { jobId, state: "completed", ...resultJson };
   } catch (error) {
-    if (claimed) {
-      const isCancelled =
-        abortController.signal.aborted ||
-        (error instanceof Error && error.message === "COMMAND_CANCELLED");
+    if (claimed && !isolatedCommitted) {
+      const isCancelled = isolated
+        ? explicitCancel
+        : abortController.signal.aborted ||
+          (error instanceof Error && error.message === "COMMAND_CANCELLED");
+      const interrupted =
+        isolated &&
+        !isCancelled &&
+        (deps.executionSignal?.aborted ||
+          abortController.signal.reason instanceof RenderLeaseLostError ||
+          error instanceof RenderLeaseLostError);
       const errCode = (error as NodeJS.ErrnoException | undefined)?.code;
-      if (failureStage === "render" && errCode === "COMMAND_TIMEOUT") {
+      if (interrupted) {
+        failureCode = "EXPORT_WORKER_INTERRUPTED";
+      } else if (
+        failureStage === "render" &&
+        (errCode === "COMMAND_TIMEOUT" || (isolated && Date.now() >= executionDeadline))
+      ) {
         failureCode = "EXPORT_RENDER_TIMEOUT";
       } else if (failureStage === "output" && errCode === "ENOENT") {
         failureCode = "EXPORT_OUTPUT_MISSING";
@@ -1646,8 +1411,67 @@ export async function processExportRenderJob(
       if (uploadedOutputKey) {
         await deps.storage.deleteObject(uploadedOutputKey).catch(() => {});
       }
+      if (isolated && uploadedLogKey)
+        // fail-open: removing the uploaded log is best-effort cleanup.
+        await deps.storage.deleteObject(uploadedLogKey).catch(() => {});
 
       const failNow = new Date();
+      if (isolated) {
+        // The cancellation transaction may win the race with lease loss before its
+        // Redis callback arrives. Keep both writes claim-fenced: a failure can win
+        // only while running, then finalize a persisted cancellation if it won first.
+        const terminalUpdate = (cancelled: boolean, onlyCancelling = false) =>
+          deps.db
+            .update(jobs)
+            .set(
+              asUpdate(jobs, {
+                state: cancelled ? "cancelled" : "failed",
+                stage: cancelled ? "cancelled" : "failed",
+                terminalAt: failNow,
+                updatedAt: failNow,
+                ...(!cancelled
+                  ? {
+                      failureStage,
+                      errorCode: failureCode,
+                      errorMessage: "Isolated fixture render failed",
+                    }
+                  : {}),
+              }),
+            )
+            .where(
+              and(
+                eq(jobs.id, jobId),
+                eq(jobs.workspaceId, workspaceId),
+                eq(jobs.claimToken, claimToken),
+                onlyCancelling
+                  ? eq(jobs.state, "cancelling")
+                  : cancelled
+                    ? or(eq(jobs.state, "running"), eq(jobs.state, "cancelling"))
+                    : eq(jobs.state, "running"),
+              ),
+            )
+            .returning({ id: jobs.id })
+            // fail-open: a failed terminal update is handled as no rows updated.
+            .catch(() => []);
+        let cancelled = isCancelled;
+        let rows = await terminalUpdate(cancelled);
+        if (!cancelled && rows.length === 0) {
+          cancelled = true;
+          rows = await terminalUpdate(true, true);
+        }
+        if (rows.length) {
+          const state = cancelled ? "cancelled" : "failed";
+          await publishProgress(state, state, 0, cancelled ? {} : { errorCode: failureCode });
+          await emitExportTerminalTelemetry({
+            jobState: state,
+            terminalAt: failNow,
+            durationMs: Math.max(0, Date.now() - startedMs),
+            technicalCheck: !cancelled && failureStage === "verification" ? "failed" : "unknown",
+            ...(!cancelled ? { failureStage, errorCode: failureCode } : {}),
+          });
+        }
+        throw error;
+      }
       if (isCancelled) {
         try {
           await deps.db
@@ -1719,66 +1543,13 @@ export async function processExportRenderJob(
     }
     throw error;
   } finally {
+    if (fenceCheck) clearInterval(fenceCheck);
     if (unsubscribeCancel) {
       await unsubscribeCancel().catch(() => {});
     }
     // CRITICAL INVARIANT: ALWAYS wipe ephemeral /tmp/om-render-<jobId> on success, failure, or cancellation!
     await rm(renderRootDir, { recursive: true, force: true }).catch(() => {});
   }
-}
-
-async function defaultRenderCompositionThumbnail(params: {
-  runtimeRoot: string;
-  projectDir: string;
-  compositionPath: string;
-  outputPngPath: string;
-  timeSec: number;
-  width: number;
-  height: number;
-  env: Record<string, string>;
-  signal?: AbortSignal;
-}): Promise<void> {
-  // Use hyperframes@0.9.7 built-in `snapshot` subcommand in stripped env so Chromium executes
-  // strictly inside the allowlisted env without leaking worker secrets.
-  const framesDir = path.join(path.dirname(params.outputPngPath), "frames");
-  await mkdir(framesDir, { recursive: true, mode: 0o700 });
-  const compositionId = await prepareThumbnailEntry(params.projectDir, params.compositionPath);
-  const args = buildThumbnailSnapshotArgs({
-    framesDir,
-    timeSec: params.timeSec,
-    compositionId,
-  });
-
-  const result = await runHyperframesIsolated(params.runtimeRoot, params.projectDir, args, {
-    env: params.env,
-    timeoutMs: THUMBNAIL_TIMEOUT_MS,
-    signal: params.signal,
-  });
-  if (result.code !== 0) {
-    throw new Error(
-      `Composition thumbnail snapshot failed: ${(result.stderr || result.stdout).slice(-1000)}`,
-    );
-  }
-
-  const allPngs = (await readdir(framesDir))
-    .filter((name) => name.toLowerCase().endsWith(".png") && !name.includes("contact"))
-    .sort();
-  const targetPng = allPngs.find((name) => name.startsWith("at-")) ?? allPngs[0];
-  if (!targetPng) {
-    throw new Error("Composition thumbnail snapshot produced no PNG frames");
-  }
-
-  const rawFrame = await readFile(path.join(framesDir, targetPng));
-  const resized = await sharp(rawFrame)
-    .resize({
-      width: params.width,
-      height: params.height,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .png()
-    .toBuffer();
-  await writeFile(params.outputPngPath, resized, { mode: 0o600 });
 }
 
 /**
@@ -1848,6 +1619,27 @@ export async function processRenderThumbnailJob(
       });
     }
 
+    if (
+      deps.executionAdapter &&
+      (computeProjectRevision(
+        snapshotFiles.map((file) => ({ path: file.path, size: file.sizeBytes, hash: file.sha256 })),
+      ) !== payload.revision ||
+        buildCompThumbCacheKey(
+          payload.revision,
+          payload.compositionPath,
+          payload.timeSec,
+          payload.width,
+          payload.height,
+        ) !== payload.cacheKey)
+    )
+      throw new Error("Frozen thumbnail fixture does not match cache identity");
+    const thumbnailDeadline = Date.now() + 180_000;
+    const thumbnailSignal = deps.executionAdapter
+      ? AbortSignal.any([
+          AbortSignal.timeout(180_000),
+          ...(deps.executionSignal ? [deps.executionSignal] : []),
+        ])
+      : undefined;
     await hydrateSnapshotFilesToDir({
       storage: deps.storage,
       workspaceId: payload.workspaceId,
@@ -1855,7 +1647,30 @@ export async function processRenderThumbnailJob(
       compositionPath: payload.compositionPath,
       files: snapshotFiles,
       onlyReferencedMedia: true,
+      isolated: Boolean(deps.executionAdapter),
+      signal: thumbnailSignal,
     });
+
+    if (deps.executionAdapter) {
+      await deps.assertLease?.();
+      const png = await runIsolatedThumbnail({
+        adapter: deps.executionAdapter,
+        projectDir,
+        outputDir: path.join(thumbRootDir, "isolated-output"),
+        inputIdentity: payload.revision,
+        deadlineMs: thumbnailDeadline,
+        signal: thumbnailSignal,
+        compositionPath: payload.compositionPath,
+        width: payload.width,
+        height: payload.height,
+        timeSec: payload.timeSec,
+      });
+      thumbnailSignal?.throwIfAborted();
+      await deps.assertLease?.();
+      const destKey = compThumbnailKey(payload.workspaceId, payload.projectId, payload.cacheKey);
+      await deps.storage.putBlobIfAbsent(destKey, png, "image/png");
+      return { key: destKey, bytes: png.byteLength };
+    }
 
     const renderEnv = buildRenderSubprocessEnv({
       ephemeralHomeDir,
@@ -1920,6 +1735,9 @@ export async function processRenderExportQueueJob<K extends RenderExportJobName>
         fetchImpl: deps.fetchImpl,
         shouldYield: deps.shouldYieldCatalogBake,
         renderCompositionsFn: deps.renderCatalogCompositionsFn,
+        executionAdapter: deps.executionAdapter,
+        assertLease: deps.assertLease,
+        executionSignal: deps.executionSignal,
       },
       payload as RenderExportPayloadMap["bake_catalog_filmstrips"],
     );

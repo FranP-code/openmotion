@@ -39,6 +39,7 @@ vi.mock("../legacy-shell/settings/AccountSettings", async (importOriginal) => ({
   buildLoginUrl: () => "/auth/login",
 }));
 vi.mock("../legacy-shell/tracking/tracertClient", () => ({
+  detectClientType: () => "web",
   captureTracertEvent: vi.fn(),
   configureTracert: vi.fn(),
   flushTracert: vi.fn(async () => {}),

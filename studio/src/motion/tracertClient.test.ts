@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDesktopTrackingConsent } from "./runtime/desktopTrackingConsent";
 import {
   captureTracertEvent,
   configureTracert,
+  detectClientType,
   flushTracert,
   getTracertStatus,
   resetTracertForTests,
@@ -84,6 +86,41 @@ afterEach(() => {
 });
 
 describe("tracertClient adapter", () => {
+  it("classifies the current preload bridge as desktop/electron", async () => {
+    Object.defineProperty(window, "__OPENMOTION_HOST__", {
+      configurable: true,
+      value: {
+        info: async () => ({}),
+        capabilities: async () => [],
+        invoke: async () => ({ ok: true, data: { enabled: true } }),
+        subscribe: () => () => {},
+      },
+    });
+    setDesktopTrackingConsent(true);
+    try {
+      const { calls, mod } = createFakeTracertModule();
+      setTracertSdkLoaderForTests(async () => mod);
+      configureTracert({ spmA: 42, environment: "test" }, true);
+      await flushTracert();
+      expect(calls.setContext[0]?.props).toMatchObject({
+        client_type: "desktop",
+        runtime: "electron",
+      });
+    } finally {
+      Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
+      setDesktopTrackingConsent(undefined);
+    }
+  });
+
+  it("does not treat an incomplete global as a desktop bridge", () => {
+    Object.defineProperty(window, "__OPENMOTION_HOST__", { configurable: true, value: {} });
+    try {
+      expect(detectClientType()).toBe("web");
+    } finally {
+      Reflect.deleteProperty(window, "__OPENMOTION_HOST__");
+    }
+  });
+
   it("never loads the SDK when unconfigured (self-hosted default)", () => {
     const loader = vi.fn(async () => createFakeTracertModule().mod);
     setTracertSdkLoaderForTests(loader);

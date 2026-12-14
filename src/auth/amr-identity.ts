@@ -1,8 +1,30 @@
-import { randomUUID } from "node:crypto";
+export {
+  type OneTapPlanTier,
+  type AmrOneTapChallengeRequest,
+  type AmrOneTapChallengeResponse,
+  type AmrOneTapAttribution,
+  type AmrOneTapExchangeRequest,
+  type AmrOneTapExchangeResponse,
+  type AmrOneTapHandoffTicketRequest,
+  type AmrOneTapHandoffTicketResponse,
+  type AmrOneTapErrorStatus,
+  AmrOneTapError,
+  isAmrOneTapError,
+} from "./amr-one-tap-contract.ts";
 import {
-  normalizeDesktopHandoffPlanTier,
-  type DesktopHandoffPlanTier,
-} from "../../shared/desktop-auth-handoff.ts";
+  type OneTapPlanTier,
+  type AmrOneTapChallengeRequest,
+  type AmrOneTapChallengeResponse,
+  type AmrOneTapExchangeRequest,
+  type AmrOneTapExchangeResponse,
+  type AmrOneTapHandoffTicketRequest,
+  type AmrOneTapHandoffTicketResponse,
+  AmrOneTapError,
+  isAmrOneTapError,
+} from "./amr-one-tap-contract.ts";
+import type { OneTapUpstreamFailureReason } from "../../shared/one-tap-diagnostics.ts";
+import { randomUUID } from "node:crypto";
+import { normalizeDesktopHandoffPlanTier } from "../../shared/desktop-auth-handoff.ts";
 import {
   type AmrWorkspaceRole,
   type AuthContext,
@@ -22,94 +44,6 @@ import {
 } from "./store.ts";
 
 export const MAX_AMR_IDENTITY_CACHE_TTL_SEC = 60;
-
-export type OneTapPlanTier = DesktopHandoffPlanTier;
-
-export interface AmrOneTapChallengeRequest {
-  readonly expectedOrigin: string;
-  readonly surface: "motion_web";
-  readonly attemptId: string;
-  readonly browserBindingHash: string;
-}
-
-export interface AmrOneTapChallengeResponse {
-  readonly challengeId: string;
-  readonly nonce: string;
-  readonly clientId: string;
-  readonly expiresAt: string;
-}
-
-export interface AmrOneTapAttribution {
-  readonly utmSource?: string;
-  readonly utmMedium?: string;
-  readonly utmCampaign?: string;
-  readonly utmContent?: string;
-  readonly utmTerm?: string;
-  readonly landingPath?: string;
-  readonly odEntry?: Record<string, unknown>;
-}
-
-export interface AmrOneTapExchangeRequest {
-  readonly challengeId: string;
-  readonly idToken: string;
-  readonly expectedOrigin: string;
-  readonly surface: "motion_web";
-  readonly browserBindingHash: string;
-  readonly attribution?: AmrOneTapAttribution;
-  readonly referralCode?: string;
-}
-
-export interface AmrOneTapExchangeResponse {
-  readonly ok: true;
-  readonly authUserId: string;
-  readonly appUserId: string;
-  readonly email: string | null;
-  readonly name: string | null;
-  readonly image: string | null;
-  readonly isNewUser: boolean;
-  readonly planTier: OneTapPlanTier;
-  readonly sessionProof?: string;
-  readonly sessionProofExpiresAt?: string;
-}
-
-export interface AmrOneTapHandoffTicketRequest {
-  readonly authUserId: string;
-  readonly appUserId: string;
-  readonly sessionProof: string;
-  readonly targetPath?: string;
-}
-
-export interface AmrOneTapHandoffTicketResponse {
-  readonly ticket: string;
-  readonly handoffUrl: string;
-  readonly expiresAt: string;
-}
-
-export type AmrOneTapErrorStatus = 400 | 401 | 403 | 404 | 409 | 503;
-
-export class AmrOneTapError extends Error {
-  readonly status: AmrOneTapErrorStatus;
-  readonly code: string;
-
-  constructor(status: AmrOneTapErrorStatus, code: string, message: string, cause?: unknown) {
-    super(message, cause !== undefined ? { cause } : undefined);
-    this.name = "AmrOneTapError";
-    this.status = status;
-    this.code = code;
-  }
-
-  toJSON(): { code: string; error: string; message: string } {
-    return {
-      code: this.code,
-      error: this.message,
-      message: this.message,
-    };
-  }
-}
-
-export function isAmrOneTapError(error: unknown): error is AmrOneTapError {
-  return error instanceof AmrOneTapError;
-}
 
 type LookupFailureReason =
   | "timeout"
@@ -185,7 +119,7 @@ export interface AmrIdentityClientOptions {
   cacheTtlSec?: number;
   timeoutMs?: number;
   fetcher?: typeof fetch;
-  logger?: Pick<Logger, "warn">;
+  logger?: Pick<Logger, "warn"> & Partial<Pick<Logger, "info">>;
 }
 
 export function amrIdentityClientFromAppConfig(
@@ -199,7 +133,7 @@ export function amrIdentityClientFromAppConfig(
     | "AMR_IDENTITY_CACHE_TTL_SEC"
   >,
   cache?: AuthKeyValueCache,
-  logger?: Pick<Logger, "warn">,
+  logger?: Pick<Logger, "warn"> & Partial<Pick<Logger, "info">>,
 ): AmrIdentityClient | undefined {
   const token = config.OPENDESIGN_INTERNAL_API_TOKEN ?? config.OPENDESIGN_S2S_API_KEY;
   if (!token) return undefined;
@@ -231,7 +165,7 @@ export class AmrIdentityClient {
   private readonly cacheTtlSec: number;
   private readonly timeoutMs: number;
   private readonly fetcher: typeof fetch;
-  private readonly logger: Pick<Logger, "warn">;
+  private readonly logger: Pick<Logger, "warn"> & Partial<Pick<Logger, "info">>;
 
   constructor(options: AmrIdentityClientOptions) {
     this.apiUrl = options.apiUrl.replace(/\/$/, "");
@@ -533,87 +467,145 @@ export class AmrIdentityClient {
   private async postOneTapJson(
     path: string,
     payload: unknown,
-    actionLabel: string,
+    stage: "challenge" | "exchange" | "handoff_ticket",
+    validate: (raw: Record<string, unknown>) => AmrOneTapError | undefined,
   ): Promise<Record<string, unknown>> {
-    if (!this.oneTapApiUrl || !this.oneTapInternalToken) {
-      throw new AmrOneTapError(
-        503,
-        "ONE_TAP_UNAVAILABLE",
-        "Dedicated internal One Tap service URL and token are required.",
-      );
-    }
-    const url = `${this.oneTapApiUrl}${path}`;
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
+    const startedAt = performance.now();
+    let upstreamStatus: number | undefined;
+    let reason: OneTapUpstreamFailureReason | undefined;
     try {
-      response = await this.fetcher(url, {
-        method: "POST",
-        headers: {
-          "x-internal-token": this.oneTapInternalToken,
-          "content-type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (cause) {
-      const diagnosticId = randomUUID();
-      this.logger.warn(`AMR ${actionLabel} unavailable`, {
-        diagnosticId,
-        reason: signal.aborted ? "timeout" : "transport",
-      });
-      throw new AmrOneTapError(
-        503,
-        "AUTH_UNAVAILABLE",
-        "Temporarily unable to reach OpenDesign authentication service.",
-        cause,
-      );
+      if (!this.oneTapApiUrl || !this.oneTapInternalToken) {
+        throw new AmrOneTapError(
+          503,
+          "ONE_TAP_UNAVAILABLE",
+          "Dedicated internal One Tap service URL and token are required.",
+          undefined,
+          "not_configured",
+        );
+      }
+      const signal = AbortSignal.timeout(this.timeoutMs);
+      let response: Response;
+      let rawBody: Record<string, unknown> | null;
+      try {
+        response = await this.fetcher(`${this.oneTapApiUrl}${path}`, {
+          method: "POST",
+          headers: {
+            "x-internal-token": this.oneTapInternalToken,
+            "content-type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+          signal,
+        });
+        upstreamStatus = response.status;
+        // The deadline also covers reading the response body, not just the headers.
+        rawBody = (await response.json().catch((cause) => {
+          if (signal.aborted || !(cause instanceof SyntaxError)) throw cause;
+          return null;
+        })) as Record<string, unknown> | null;
+        signal.throwIfAborted();
+      } catch (cause) {
+        throw new AmrOneTapError(
+          503,
+          "AUTH_UNAVAILABLE",
+          "Temporarily unable to reach OpenDesign authentication service.",
+          cause,
+          signal.aborted ? "upstream_timeout" : "upstream_network_error",
+          upstreamStatus,
+        );
+      }
+
+      const rawCode =
+        typeof rawBody?.code === "string" && rawBody.code.trim() ? rawBody.code.trim() : null;
+      const rawMessage =
+        (typeof rawBody?.message === "string" && rawBody.message.trim()
+          ? rawBody.message.trim()
+          : typeof rawBody?.error === "string" && rawBody.error.trim()
+            ? rawBody.error.trim()
+            : null) ?? `OpenDesign authentication service failed with HTTP ${response.status}.`;
+
+      if (response.status === 400 || response.status === 403 || response.status === 409) {
+        const fallbackCode =
+          response.status === 400
+            ? "INVALID_ID_TOKEN"
+            : response.status === 403
+              ? "FORBIDDEN"
+              : "LINK_CONFIRM_REQUIRED";
+        throw new AmrOneTapError(
+          response.status,
+          rawCode ?? fallbackCode,
+          rawMessage,
+          undefined,
+          "upstream_http_error",
+          upstreamStatus,
+        );
+      }
+
+      // Terminal handoff-ticket rejections keep their status and code so callers can ask for a fresh
+      // sign-in. A bare 401 (internal token rejected) or 404 stays a transient service failure below.
+      if (
+        (response.status === 401 && rawCode === "SESSION_PROOF_INVALID") ||
+        (response.status === 404 && rawCode === "USER_NOT_FOUND")
+      ) {
+        throw new AmrOneTapError(
+          response.status,
+          rawCode,
+          rawMessage,
+          undefined,
+          "upstream_http_error",
+          upstreamStatus,
+        );
+      }
+
+      if (response.status === 503) {
+        const code = rawCode === "ONE_TAP_UNAVAILABLE" ? "ONE_TAP_UNAVAILABLE" : "AUTH_UNAVAILABLE";
+        throw new AmrOneTapError(
+          503,
+          code,
+          rawMessage,
+          undefined,
+          "upstream_http_error",
+          upstreamStatus,
+        );
+      }
+
+      if (!response.ok || !rawBody) {
+        throw new AmrOneTapError(
+          503,
+          "AUTH_UNAVAILABLE",
+          rawMessage,
+          undefined,
+          response.ok ? "upstream_invalid_response" : "upstream_http_error",
+          upstreamStatus,
+        );
+      }
+      const invalid = validate(rawBody);
+      if (invalid) {
+        throw new AmrOneTapError(
+          invalid.status,
+          invalid.code,
+          invalid.message,
+          undefined,
+          "upstream_invalid_response",
+          upstreamStatus,
+        );
+      }
+      return rawBody;
+    } catch (error) {
+      reason = isAmrOneTapError(error) ? error.reason : "upstream_invalid_response";
+      throw error;
+    } finally {
+      const fields = {
+        stage,
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+        outcome: reason ? "failure" : "success",
+        ...(reason ? { reason } : {}),
+      };
+      // Use only bounded dimensions; never log request/response bodies or credentials.
+      if (reason) this.logger.warn("AMR One Tap request result", fields);
+      else this.logger.info?.("AMR One Tap request result", fields);
     }
-
-    const rawBody = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    const rawCode =
-      typeof rawBody?.code === "string" && rawBody.code.trim() ? rawBody.code.trim() : null;
-    const rawMessage =
-      (typeof rawBody?.message === "string" && rawBody.message.trim()
-        ? rawBody.message.trim()
-        : typeof rawBody?.error === "string" && rawBody.error.trim()
-          ? rawBody.error.trim()
-          : null) ?? `OpenDesign authentication service failed with HTTP ${response.status}.`;
-
-    if (response.status === 400 || response.status === 403 || response.status === 409) {
-      const fallbackCode =
-        response.status === 400
-          ? "INVALID_ID_TOKEN"
-          : response.status === 403
-            ? "FORBIDDEN"
-            : "LINK_CONFIRM_REQUIRED";
-      throw new AmrOneTapError(response.status, rawCode ?? fallbackCode, rawMessage);
-    }
-
-    // Terminal handoff-ticket rejections keep their status and code so callers can ask for a fresh
-    // sign-in. A bare 401 (internal token rejected) or 404 stays a transient service failure below.
-    if (
-      (response.status === 401 && rawCode === "SESSION_PROOF_INVALID") ||
-      (response.status === 404 && rawCode === "USER_NOT_FOUND")
-    ) {
-      throw new AmrOneTapError(response.status, rawCode, rawMessage);
-    }
-
-    if (response.status === 503) {
-      const code = rawCode === "ONE_TAP_UNAVAILABLE" ? "ONE_TAP_UNAVAILABLE" : "AUTH_UNAVAILABLE";
-      throw new AmrOneTapError(503, code, rawMessage);
-    }
-
-    if (!response.ok || !rawBody) {
-      const diagnosticId = randomUUID();
-      this.logger.warn(`AMR ${actionLabel} failed`, {
-        diagnosticId,
-        upstreamStatus: response.status,
-      });
-      throw new AmrOneTapError(503, "AUTH_UNAVAILABLE", rawMessage);
-    }
-
-    return rawBody;
   }
 
   async requestOneTapChallenge(
@@ -627,20 +619,23 @@ export class AmrIdentityClient {
         attemptId: input.attemptId,
         browserBindingHash: input.browserBindingHash,
       },
-      "one-tap challenge",
+      "challenge",
+      (body) =>
+        ["challengeId", "nonce", "clientId", "expiresAt"].every(
+          (key) => typeof body[key] === "string" && body[key].trim(),
+        ) && Number.isFinite(Date.parse(String(body.expiresAt)))
+          ? undefined
+          : new AmrOneTapError(
+              503,
+              "ONE_TAP_UNAVAILABLE",
+              "Invalid challenge response from OpenDesign authentication service.",
+            ),
     );
 
     const challengeId = typeof raw.challengeId === "string" ? raw.challengeId.trim() : "";
     const nonce = typeof raw.nonce === "string" ? raw.nonce.trim() : "";
     const clientId = typeof raw.clientId === "string" ? raw.clientId.trim() : "";
     const expiresAt = typeof raw.expiresAt === "string" ? raw.expiresAt.trim() : "";
-    if (!challengeId || !nonce || !clientId || !expiresAt) {
-      throw new AmrOneTapError(
-        503,
-        "ONE_TAP_UNAVAILABLE",
-        "Invalid challenge response from OpenDesign authentication service.",
-      );
-    }
     return { challengeId, nonce, clientId, expiresAt };
   }
 
@@ -658,19 +653,22 @@ export class AmrIdentityClient {
         ...(input.attribution ? { attribution: input.attribution } : {}),
         ...(input.referralCode ? { referralCode: input.referralCode } : {}),
       },
-      "one-tap exchange",
+      "exchange",
+      (body) =>
+        body.ok !== false &&
+        ["authUserId", "appUserId"].every(
+          (key) => typeof body[key] === "string" && body[key].trim(),
+        )
+          ? undefined
+          : new AmrOneTapError(
+              503,
+              "AUTH_UNAVAILABLE",
+              "Invalid credential exchange response from OpenDesign authentication service.",
+            ),
     );
 
     const authUserId = typeof raw.authUserId === "string" ? raw.authUserId.trim() : "";
     const appUserId = typeof raw.appUserId === "string" ? raw.appUserId.trim() : "";
-    if (raw.ok === false || !authUserId || !appUserId) {
-      throw new AmrOneTapError(
-        503,
-        "AUTH_UNAVAILABLE",
-        "Invalid credential exchange response from OpenDesign authentication service.",
-      );
-    }
-
     const sessionProof =
       typeof raw.sessionProof === "string" && raw.sessionProof.trim()
         ? raw.sessionProof.trim()
@@ -705,19 +703,22 @@ export class AmrIdentityClient {
         sessionProof: input.sessionProof,
         ...(input.targetPath ? { targetPath: input.targetPath } : {}),
       },
-      "one-tap handoff ticket",
+      "handoff_ticket",
+      (body) =>
+        ["ticket", "handoffUrl", "expiresAt"].every(
+          (key) => typeof body[key] === "string" && body[key].trim(),
+        )
+          ? undefined
+          : new AmrOneTapError(
+              503,
+              "AUTH_UNAVAILABLE",
+              "Invalid handoff ticket response from OpenDesign authentication service.",
+            ),
     );
 
     const ticket = typeof raw.ticket === "string" ? raw.ticket.trim() : "";
     const handoffUrl = typeof raw.handoffUrl === "string" ? raw.handoffUrl.trim() : "";
     const expiresAt = typeof raw.expiresAt === "string" ? raw.expiresAt.trim() : "";
-    if (!ticket || !handoffUrl || !expiresAt) {
-      throw new AmrOneTapError(
-        503,
-        "AUTH_UNAVAILABLE",
-        "Invalid handoff ticket response from OpenDesign authentication service.",
-      );
-    }
     return { ticket, handoffUrl, expiresAt };
   }
 

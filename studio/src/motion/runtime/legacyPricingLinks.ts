@@ -1,5 +1,6 @@
 import { isDesktopApp } from "../../utils/desktopHost";
 import { resolveDefaultPricingOrigin } from "./accountOffer";
+import { appendWebAttributionParams, getWebAttribution } from "../webAttribution";
 import { BLACK_FRIDAY_CAMPAIGN, blackFridayActive } from "../campaign";
 
 /**
@@ -83,6 +84,10 @@ export function campaignPricingHref(
   }
   for (const [key, value] of parsedDirect.searchParams.entries()) {
     params.set(key, value);
+  }
+  const webAttr = getWebAttribution();
+  if (webAttr) {
+    appendWebAttributionParams(params, { attribution: webAttr });
   }
   const relative = `/auth/upgrade-handoff?${params.toString()}`;
   const baseOrigin =

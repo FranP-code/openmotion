@@ -1,3 +1,6 @@
+import { oneTapErrorCodes, pages, settingsSection } from "./event-vocabulary.ts";
+import { ONE_TAP_REQUEST_FAILURE_REASONS } from "../shared/one-tap-diagnostics.ts";
+import { desktopAnalyticsEvents } from "./desktop-events.ts";
 import {
   assetImportErrorCodes,
   webLoginStages,
@@ -15,6 +18,14 @@ import { providerSetupEntries, type ProviderSetupEntry } from "../shared/workspa
 import { ENTITLEMENT_HOOK_IDS } from "../shared/entitlement-hooks.ts";
 import { templateGuideOpenErrorCodes } from "../shared/template-guide.ts";
 export { providerSetupEntries, type ProviderSetupEntry };
+
+const oneTapRequestDiagnostics = {
+  stage: ["challenge", "exchange"],
+  elapsed_ms: "integer",
+  http_status: { min: 100, max: 599 },
+  upstream_status: { min: 100, max: 599 },
+  failure_reason: ONE_TAP_REQUEST_FAILURE_REASONS,
+} as const;
 
 export const toolNames = [
   "motion_assets",
@@ -175,22 +186,6 @@ const templateList = {
   sort: sortOrder,
   applied_filter_count: "integer",
 } as const;
-// Application pages that report their own views and clicks. The template library keeps page_name=studio.
-const pages = [
-  "home",
-  "studio",
-  "skills",
-  "brand_kit",
-  "mcp",
-  "assets",
-  "settings",
-  "projects",
-  "explore",
-  "creative_studio",
-  "api",
-  "model_overview",
-  "model_hub",
-] as const;
 // Explore, the top navigation and the creative Studios. Destinations are catalogue ids only: Studio, scene, community, carousel slide or model.
 // A model id that is not a bounded slug is left out. Prompts, example text and model labels never become fields.
 // A catalogue model key `provider:modelId` is sent as model_provider + model_id; custom providers send neither.
@@ -240,21 +235,6 @@ const campaign = {
 // Workspace assets: which shelf the library shows and what kind of media an action is about.
 const assetKind = ["all", "image", "video", "audio", "trash"] as const;
 const modality = ["image", "video", "audio"] as const;
-// Settings sections as routed in the workspace; providers and Agents are named by their built-in ids only.
-const settingsSection = [
-  "account",
-  "subscription",
-  "providers",
-  "models",
-  "local",
-  "general",
-  "appearance",
-  "privacy",
-  "about",
-  "help",
-  "mcp",
-  "brand-kit",
-] as const;
 const provider = {
   provider_id: "slug",
   provider_kind: ["builtin", "custom", "account", "agent"],
@@ -562,13 +542,14 @@ export const omEvents = {
   // sign-in continues with a new attempt. Times are milliseconds since the click. Stage values come from the connector
   // protocol; only confirmed account IDs are allowed, never links, authorization codes or credentials.
   account_sign_in_result: {
-    producers: ["mcp"],
+    producers: ["mcp", "api"],
     fields: {
       diagnostics_version: "integer",
       web_failed_stage: webLoginStages,
       attempt_id: "uuid",
       outcome: ["success", "failure", "cancelled", "replaced"],
       is_new_user: "boolean",
+      cancel_source: ["app", "browser", "shutdown", "silent_sync"],
       source_product: ["openmotion"],
       source_detail: ["openmotion_editor_login", ...entitlementHookIds],
       entry_id: "uuid",
@@ -1829,8 +1810,12 @@ export const omEvents = {
         "skipped",
         "script_load_failed",
         "suppressed_after_logout",
+        "challenge_failed",
+        "challenge_cancelled",
+        "challenge_expired",
       ],
       reason: "code",
+      ...oneTapRequestDiagnostics,
     },
     required: ["surface", "attempt_id", "outcome", "reason"],
   },
@@ -1872,21 +1857,21 @@ export const omEvents = {
     fields: {
       surface: ["login_page", "landing", "motion_web"],
       attempt_id: "code",
-      error_code: [
-        "INVALID_ID_TOKEN",
-        "CHALLENGE_INVALID",
-        "ORIGIN_NOT_ALLOWED",
-        "ACCOUNT_BANNED",
-        "ACCOUNT_FROZEN",
-        "EMAIL_DOMAIN_BLOCKED",
-        "LINK_CONFIRM_REQUIRED",
-        "NETWORK_TIMEOUT",
-        "AUTH_UNAVAILABLE",
-        "ONE_TAP_UNAVAILABLE",
-        "UNKNOWN",
-      ],
+      error_code: oneTapErrorCodes,
+      ...oneTapRequestDiagnostics,
     },
     required: ["surface", "attempt_id", "error_code"],
+  },
+  onetap_request_result: {
+    producers: ["studio"],
+    fields: {
+      surface: ["login_page", "landing", "motion_web"],
+      attempt_id: "code",
+      ...oneTapRequestDiagnostics,
+      outcome: ["success", "failure", "cancelled"],
+      error_code: oneTapErrorCodes,
+    },
+    required: ["surface", "attempt_id", "stage", "elapsed_ms", "outcome"],
   },
   // OpenGame Stage 1 dedicated Wednesday analytics events (PRD S10).
   // Strictly attributed to OpenGame (product_surface='opengame', studio_id='game'); never collects raw prompts, titles, or tokens.
@@ -2005,6 +1990,7 @@ export const omEvents = {
     },
     required: ["product_surface", "studio_id", "element"],
   },
+  ...desktopAnalyticsEvents,
 } as const satisfies Registry & Record<string, { producers: readonly Entry[] }>;
 
 export type StudioEvent = {

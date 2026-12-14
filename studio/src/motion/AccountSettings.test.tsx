@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { safeLocalStorage } from "../utils/safeStorage";
 import { subscribeLegacyAccountChanges } from "../legacy-host/accountChanges";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,6 +8,8 @@ import { I18nProvider, type Locale } from "../legacy-shell/i18n/I18n";
 import {
   AccountSettings,
   buildLoginUrl,
+  refreshAccountSummary,
+  resetAccountSummaryCacheForTest,
   type CloudAccountSummary,
   type PersonalAccessTokenRecord,
 } from "../legacy-shell/settings/AccountSettings";
@@ -15,7 +18,14 @@ import {
   getBrowserTrackingDeviceId,
   resetBrowserTrackingDeviceIdForTests,
 } from "../legacy-shell/tracking/trackingDeviceId";
-import { getPrivateSwrIdentity } from "./swrCache";
+import {
+  clearPrivateSwrCache,
+  connectSwrCache,
+  getPrivateSwrIdentity,
+  setPrivateSwrIdentity,
+} from "./swrCache";
+
+const dispatchWindow = window.dispatchEvent.bind(window);
 
 const hooks = vi.hoisted(() => ({
   summary: undefined as unknown,
@@ -758,6 +768,9 @@ it("routes upgrade links through /auth/upgrade-handoff with attribution in OIDC 
     expect(upgradeUrl.pathname).toBe("/auth/upgrade-handoff");
     expect(upgradeUrl.searchParams.get("targetPath")).toBe("/dashboard");
     expect(upgradeUrl.searchParams.get("billing")).toBe("plan");
+    expect(upgradeUrl.searchParams.get("requireAuth")).toBe("1");
+    expect(upgradeUrl.searchParams.get("expectedAppUserId")).toBe("usr_app_1");
+    expect(upgradeUrl.searchParams.has("reauth")).toBe(false);
     expect(upgradeUrl.searchParams.get("od_origin")).toBe("openmotion");
     expect(upgradeUrl.searchParams.get("od_entry_source")).toBe("openmotion_manage_subscription");
     expect(upgradeUrl.searchParams.get("od_entry_id")).toBeTruthy();
@@ -977,4 +990,51 @@ it("shows the standard subscription guide during the campaign window when campai
   const [section, element, fields] = hooks.settingsClick.mock.calls.at(-1)!;
   expect([section, element]).toEqual(["account", "view_plans"]);
   expect(fields).not.toHaveProperty("campaign_id");
+});
+
+it("does not publish a pending account summary after a remote identity transition", async () => {
+  act(() => {
+    resetAccountSummaryCacheForTest();
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+  });
+  const summary = Promise.withResolvers<unknown>();
+  hooks.request
+    .mockReset()
+    .mockResolvedValue({
+      authenticated: true,
+      user: { id: "fixture-b" },
+      activeWorkspace: { id: "workspace" },
+    })
+    .mockReturnValueOnce(summary.promise);
+  const pending = refreshAccountSummary(false);
+  const disconnect = connectSwrCache(true);
+  try {
+    safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+    safeLocalStorage()?.setItem(
+      "om:account-change",
+      JSON.stringify({
+        revision: "fixture-remote-change",
+        scope: "fixture-b:workspace",
+        signedOut: false,
+      }),
+    );
+    await act(async () => {
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
+      );
+      summary.resolve({
+        authenticated: true,
+        user: { id: "fixture-a" },
+        activeWorkspace: { id: "workspace" },
+      });
+    });
+    expect(await pending).toBeUndefined();
+    expect(getPrivateSwrIdentity()).toBe("fixture-b:workspace");
+  } finally {
+    disconnect();
+    act(() => {
+      clearPrivateSwrCache();
+      resetAccountSummaryCacheForTest();
+    });
+  }
 });

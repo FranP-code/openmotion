@@ -1,3 +1,4 @@
+import { assertUuid, assertSha256, assertSafeSegment } from "./storage-key-guards.ts";
 import type { Database } from "../db/client.ts";
 import { TextRevisionStorage } from "./text-revisions.ts";
 import { singleByteRange } from "./byte-range.ts";
@@ -33,10 +34,8 @@ import {
   type PresignUploadPartOptions,
   type StoragePort,
 } from "../contracts/storage.ts";
-import { isSha256Hex, isUuid } from "../../shared/project-validation.ts";
 
 const SAFE_SPEC_REGEX = /^[a-z0-9_-]{1,64}$/;
-const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9._-]{1,160}$/;
 const HEAD_SKIP_THRESHOLD_BYTES = 256 * 1024;
 const MAX_SIGV4_PRESIGN_EXPIRES_SEC = 604_800;
 
@@ -70,41 +69,6 @@ export function isImmutableCasKey(key: string): boolean {
 export function floorSigningDate(nowMs: number, windowSec: number): Date {
   const bucketMs = windowSec * 1000;
   return new Date(Math.floor(nowMs / bucketMs) * bucketMs);
-}
-
-function assertUuid(value: string, label: string): void {
-  if (!isUuid(value)) {
-    throw new CloudError("INVALID_PATH", `${label} must be a valid UUID`, {
-      status: 400,
-      applied: false,
-    });
-  }
-}
-
-function assertSha256(value: string): void {
-  if (!isSha256Hex(value)) {
-    throw new CloudError("INVALID_PATH", "sha256 must be a 64-character lowercase hex digest", {
-      status: 400,
-      applied: false,
-    });
-  }
-}
-
-function assertSafeSegment(value: string, label: string, pattern = SAFE_SEGMENT_REGEX): void {
-  if (
-    !value ||
-    value === "." ||
-    value === ".." ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    value.includes("..") ||
-    !pattern.test(value)
-  ) {
-    throw new CloudError("INVALID_PATH", `Unsafe storage key segment for ${label}`, {
-      status: 400,
-      applied: false,
-    });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +169,20 @@ export function exportKey(workspaceId: string, jobId: string, name: string): str
   assertUuid(jobId, "jobId");
   assertSafeSegment(name, "export filename");
   return `workspaces/${workspaceId}/exports/${jobId}/${name}`;
+}
+
+/** Separate prefix permits cleanup of isolated attempts without deleting legacy artifacts. */
+export function isolatedRenderExportKey(
+  workspaceId: string,
+  jobId: string,
+  attemptId: string,
+  name: string,
+): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(jobId, "jobId");
+  assertUuid(attemptId, "attemptId");
+  assertSafeSegment(name, "isolated export filename");
+  return `workspaces/${workspaceId}/exports/${jobId}/isolated/${attemptId}/${name}`;
 }
 
 export function archiveKey(workspaceId: string, archiveId: string): string {

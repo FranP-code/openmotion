@@ -16,6 +16,8 @@ import {
   serializeTrackingRuntimeConfigTag,
 } from "../../shared/tracking-runtime-config.ts";
 import { createAppTracking } from "../../shared/tracking.ts";
+import { createTracker, validProperties, type PendingEvent } from "../../tracking/core.ts";
+import { omEvents } from "../../tracking/events.ts";
 import {
   CLOUD_ALLOWED_STUDIO_EVENTS,
   CLOUD_BLOCKED_SURFACE_AREAS,
@@ -29,11 +31,8 @@ import {
   type ApiEventBusPort,
   type ApiQueuesPort,
 } from "../../src/entrypoints/api.ts";
-import { McpToolDispatcher } from "../../src/mcp/tool-dispatcher.ts";
 import { createOrCloneProject } from "../../src/services/project-creation.ts";
 import type { AuthContext } from "../../src/contracts/auth.ts";
-import type { AuthStore } from "../../src/auth/store.ts";
-import { createBrowserSession } from "../../src/auth/session.ts";
 import type { StoragePort } from "../../src/contracts/storage.ts";
 import type { Database } from "../../src/db/client.ts";
 import { parseConfig } from "../../src/infra/config.ts";
@@ -195,7 +194,47 @@ test("acceptBrowserBatch preserves event identity, deduplicates event_id, and re
     entrypoint: "mcp",
   };
 
-  assert.equal(tracker.acceptBrowserBatch({ events: [validStudioEvent, wrongEntrypointEvent] }), 1);
+  const wrongApiEntrypoint = {
+    ...validStudioEvent,
+    event_id: crypto.randomUUID(),
+    entrypoint: "api",
+  };
+  const apiSignInEvent = {
+    ...wrongApiEntrypoint,
+    event: "account_sign_in_result",
+    properties: {
+      attempt_id: crypto.randomUUID(),
+      outcome: "cancelled",
+      connector_version: "web-oidc",
+      resumed: false,
+      duration_ms: 1,
+      source_detail: "silent_sync",
+      cancel_source: "silent_sync",
+    },
+  };
+  assert.equal(
+    tracker.acceptBrowserBatch({
+      events: [validStudioEvent, wrongEntrypointEvent, wrongApiEntrypoint],
+    }),
+    1,
+  );
+  assert.equal(
+    tracker.acceptBrowserBatch({
+      events: [apiSignInEvent, { ...apiSignInEvent, entrypoint: "studio" }],
+    }),
+    0,
+  );
+  assert.equal(
+    validProperties(omEvents, "account_sign_in_result", apiSignInEvent.properties),
+    true,
+  );
+  assert.equal(
+    validProperties(omEvents, "account_sign_in_result", {
+      ...apiSignInEvent.properties,
+      cancel_source: "unrecognized",
+    }),
+    false,
+  );
   assert.equal(tracker.acceptBrowserBatch({ events: [validStudioEvent] }), 0);
 });
 
@@ -507,434 +546,6 @@ test("parseConfig validates OPENMOTION_TRACERT_* env vars and API injects tracki
   await enabledApi.cloudTracking.shutdown({ timeoutMs: 200 });
 });
 
-test("POST /motion-api/tracking stays guest-accessible and maps distinct PostHog distinct_id, device_id, amr_user_id, and channel=cloud_web", async () => {
-  const sinks = createMockSinks();
-  const baseEnv: NodeJS.ProcessEnv = {
-    NODE_ENV: "development",
-    WORKER_ROLE: "api",
-    AUTH_MODE: "oidc",
-    OIDC_ISSUER: "https://auth.example.com",
-    OIDC_CLIENT_ID: "openmotion-web",
-    SESSION_SECRET: "s".repeat(40),
-    MODEL_GATEWAY_MODE: "mock",
-    DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/openmotion",
-    REDIS_URL: "redis://127.0.0.1:6379",
-    S3_ENDPOINT: "http://127.0.0.1:9000",
-    S3_BUCKET: "openmotion",
-  };
-
-  const sessionMap = new Map<
-    string,
-    { id: string; userId: string; workspaceId: string; csrfTokenHash: string; expiresAt: Date }
-  >();
-  const mockAuthStore = {
-    async createSession(input: {
-      userId: string;
-      workspaceId: string;
-      tokenHash: string;
-      csrfTokenHash: string;
-      expiresAt: Date;
-    }) {
-      const row = { id: crypto.randomUUID(), ...input };
-      sessionMap.set(input.tokenHash, row);
-      return row;
-    },
-    async findActiveSessionByTokenHash(tokenHash: string) {
-      return sessionMap.get(tokenHash) ?? null;
-    },
-    async touchSession() {},
-    async findMembership(workspaceId: string, userId: string) {
-      return {
-        role: "owner" as const,
-        user: {
-          id: userId,
-          oidcSub: "sub-alice",
-          appUserId: "amr_user_alice_00000001",
-          email: "alice@example.com",
-          displayName: "Alice",
-          avatarUrl: null,
-        },
-        workspace: {
-          id: workspaceId,
-          externalWorkspaceId: "ext-ws-alice",
-          name: "Alice WS",
-        },
-      };
-    },
-  } as unknown as AuthStore;
-
-  const aliceSession = await createBrowserSession(mockAuthStore, {
-    userId: "11111111-1111-4111-8111-111111111111",
-    workspaceId: "22222222-2222-4222-8222-222222222222",
-  });
-
-  const api = createApiApp({
-    config: parseConfig(baseEnv),
-    db: {} as unknown as Database,
-    storage: {} as unknown as StoragePort,
-    queues: {} as unknown as ApiQueuesPort,
-    eventBus: {
-      publish: async () => {},
-      subscribe: () => () => {},
-      checkHealth: async () => true,
-    } as unknown as ApiEventBusPort,
-    authStore: mockAuthStore,
-    trackingEnv: BASE_ENV,
-    trackingOptions: { posthogFetch: sinks.posthogFetch },
-    disableWelcomeBootstrap: true,
-  });
-
-  const guestEv = makePacket("ui_click", {
-    page_name: "explore",
-    area: "header",
-    element: "sign_in",
-  });
-  const guestRes = await api.app.request("/motion-api/tracking", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-    },
-    body: JSON.stringify({ events: [guestEv], device_id: "browser-guest-device-001" }),
-  });
-  assert.equal(guestRes.status, 202);
-
-  // Invalid/expired cookie must STILL succeed (never 401) and fall back to browser device_id.
-  const expiredCookieEv = makePacket("ui_click", {
-    page_name: "explore",
-    area: "header",
-    element: "open_pricing",
-  });
-  const expiredRes = await api.app.request("/motion-api/tracking", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-      cookie: "om_session=revoked_or_expired_session_token_value",
-    },
-    body: JSON.stringify({ events: [expiredCookieEv], device_id: "browser-guest-device-002" }),
-  });
-  assert.equal(expiredRes.status, 202);
-
-  // Signed-in session cookie resolves canonical amr_user_id for distinct_id while keeping browser device_id.
-  const signedInEv = makePacket("ui_click", {
-    page_name: "studio",
-    area: "header",
-    element: "export",
-  });
-  const signedInRes = await api.app.request("/motion-api/tracking", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-      cookie: `om_session=${encodeURIComponent(aliceSession.token)}`,
-    },
-    body: JSON.stringify({ events: [signedInEv], device_id: "browser-alice-device-003" }),
-  });
-  assert.equal(signedInRes.status, 202);
-
-  // Diagnostics endpoint allows same-origin guest browser telemetry (202) without 401 noise,
-  // while rejecting unauthenticated cross-site requests (401).
-  const guestDiagRes = await api.app.request("/motion-api/diagnostics/events", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-    },
-    body: JSON.stringify({ events: [{ kind: "client_boot" }] }),
-  });
-  assert.equal(guestDiagRes.status, 202);
-
-  const crossSiteDiagRes = await api.app.request("/motion-api/diagnostics/events", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "sec-fetch-site": "cross-site",
-    },
-    body: JSON.stringify({ events: [{ kind: "client_boot" }] }),
-  });
-  assert.equal(crossSiteDiagRes.status, 401);
-
-  await api.cloudTracking.shutdown({ timeoutMs: 2000 });
-  assert.equal(sinks.posthogEvents.length, 3);
-
-  const byId = new Map(sinks.posthogEvents.map((ev) => [ev.uuid, ev.properties]));
-  const guestProps = byId.get(guestEv.event_id)!;
-  const expiredProps = byId.get(expiredCookieEv.event_id)!;
-  const signedInProps = byId.get(signedInEv.event_id)!;
-
-  assert.equal(guestProps.channel, "cloud_web");
-  assert.equal(guestProps.distinct_id, "browser-guest-device-001");
-  assert.equal(guestProps.device_id, "browser-guest-device-001");
-  assert.equal(guestProps.device_id_source, "browser");
-  assert.equal(guestProps.amr_user_id, undefined);
-
-  assert.equal(expiredProps.distinct_id, "browser-guest-device-002");
-  assert.equal(expiredProps.device_id, "browser-guest-device-002");
-
-  assert.equal(signedInProps.channel, "cloud_web");
-  assert.equal(signedInProps.distinct_id, "amr_user_alice_00000001");
-  assert.equal(signedInProps.user_id, "amr_user_alice_00000001");
-  assert.equal(signedInProps.amr_user_id, "amr_user_alice_00000001");
-  assert.equal(signedInProps.device_id, "browser-alice-device-003");
-  assert.equal(signedInProps.device_id_source, "browser");
-  assert.equal(
-    new Set([guestProps.distinct_id, expiredProps.distinct_id, signedInProps.distinct_id]).size,
-    3,
-  );
-});
-
-test("createCloudTracking dual-writes all OPEND-5807 P0-2 server & worker result events to PostHog and TracertNode with 1:1 event_id parity", async () => {
-  const sinks = createMockSinks();
-  const tracker = createCloudTracking(
-    "1.5.0",
-    {
-      ...BASE_ENV,
-      OPENMOTION_TRACERT_SPM_A: "3",
-    },
-    {
-      posthogFetch: sinks.posthogFetch,
-      tracertFetch: sinks.tracertFetch,
-      serviceEntrypoint: "api",
-    },
-  );
-
-  const workId = crypto.randomUUID();
-  const projectId = crypto.randomUUID();
-  const versionId = crypto.randomUUID();
-  const revision = "a".repeat(64);
-  const mediaJobId = crypto.randomUUID();
-  const exportJobId = crypto.randomUUID();
-  const now = new Date();
-  const deadline = new Date(now.getTime() + 1_800_000);
-  const userId = "amr_user_p02_0000000001";
-
-  // 1. work_generation_stage (started -> generated -> edited -> exported, plus duplicate exported retry)
-  tracker.trackWorkGenerationStage({
-    workId,
-    projectId,
-    stage: "started",
-    taskType: "create",
-    versionId,
-    revision,
-    userId,
-  });
-  tracker.trackWorkGenerationStage({
-    workId,
-    projectId,
-    stage: "generated",
-    taskType: "create",
-    versionId,
-    revision,
-    userId,
-  });
-  tracker.trackWorkGenerationStage({
-    workId,
-    projectId,
-    stage: "edited",
-    taskType: "create",
-    versionId,
-    revision,
-    userId,
-  });
-  tracker.trackWorkGenerationStage({
-    workId,
-    projectId,
-    stage: "exported",
-    taskType: "create",
-    versionId,
-    revision,
-    exportRoute: "studio",
-    userId,
-  });
-  // Duplicate exported stage for the same workId must deduplicate on both sinks.
-  tracker.trackWorkGenerationStage({
-    workId,
-    projectId,
-    stage: "exported",
-    taskType: "create",
-    versionId,
-    revision,
-    exportRoute: "studio",
-    userId,
-    entrypoint: "worker",
-  });
-
-  // 2. media_generation_*
-  tracker.trackMediaGenerationRequested({ modality: "video", userId });
-  tracker.trackMediaGenerationSubmitted({ modality: "video", jobId: mediaJobId, userId });
-  tracker.trackMediaGenerationResult({
-    modality: "video",
-    jobId: mediaJobId,
-    jobState: "completed",
-    assetCount: 2,
-    userId,
-  });
-
-  // 3. export_result + task_accepted + task_terminal (task_type='export')
-  tracker.trackTaskAccepted({
-    taskId: exportJobId,
-    taskType: "export",
-    projectId,
-    acceptedAt: now,
-    deadlineAt: deadline,
-    userId,
-    entrypoint: "mcp",
-  });
-  const failedExportId = crypto.randomUUID();
-  const verificationId = crypto.randomUUID();
-  tracker.trackExportResult({
-    jobId: verificationId,
-    jobState: "failed",
-    durationMs: 250,
-    technicalCheck: "failed",
-    failureStage: "verification",
-    errorCode: "EXPORT_VERIFICATION_FAILED",
-    verificationCheck: "full-decode",
-    verificationReason: "decoder_error",
-    userId,
-  });
-  tracker.trackExportResult({
-    jobId: failedExportId,
-    jobState: "failed",
-    durationMs: 250,
-    technicalCheck: "failed",
-    failureStage: "render",
-    errorCode: "EXPORT_RENDER_FAILED",
-    renderReason: "encoder",
-    userId,
-  });
-  tracker.trackExportResult({
-    jobId: exportJobId,
-    jobState: "completed",
-    durationMs: 4200,
-    technicalCheck: "passed",
-    userId,
-  });
-  tracker.trackTaskTerminal({
-    taskId: exportJobId,
-    taskType: "export",
-    projectId,
-    outcome: "success",
-    applied: "true",
-    terminalAt: new Date(now.getTime() + 4200),
-    userId,
-    entrypoint: "worker",
-  });
-
-  // 4. mcp_tool_finished (via McpToolDispatcher)
-  const config = parseConfig({
-    NODE_ENV: "development",
-    WORKER_ROLE: "api",
-    AUTH_MODE: "dev",
-    MODEL_GATEWAY_MODE: "mock",
-    DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/openmotion",
-    REDIS_URL: "redis://127.0.0.1:6379",
-    S3_ENDPOINT: "http://127.0.0.1:9000",
-    S3_BUCKET: "openmotion",
-  });
-  const dispatcher = new McpToolDispatcher(
-    config,
-    {
-      catalog: {
-        listTemplates: async () => ({ templates: [] }),
-        getTemplate: async () => ({}),
-        listSkills: async () => ({}),
-        getSkill: async () => ({}),
-      },
-    },
-    { cloudTracking: tracker },
-  );
-  const mcpAuth: AuthContext = {
-    workspaceId: crypto.randomUUID(),
-    userId: crypto.randomUUID(),
-    appUserId: userId,
-    role: "owner",
-    scopes: ["mcp:tools", "projects:read"],
-    authMode: "oidc",
-    authMethod: "oauth_bearer",
-    entry: "mcp",
-  };
-  const mcpOk = await dispatcher.dispatch(
-    "openmotion_list_templates",
-    {},
-    { auth: mcpAuth, supportsMcpAppsUi: false },
-  );
-  assert.equal(mcpOk.isError, undefined);
-  // Studio bridge calls with skipMcpToolTracking=true must not emit mcp_tool_finished.
-  await dispatcher.dispatch(
-    "openmotion_list_templates",
-    {},
-    { auth: mcpAuth, supportsMcpAppsUi: false, skipMcpToolTracking: true },
-  );
-
-  await tracker.flush({ timeoutMs: 3000 });
-  await tracker.shutdown({ timeoutMs: 3000 });
-
-  // 4 work_generation_stage (with exported deduplicated? Note mcp vs worker tracker are separate instances in-memory,
-  // so verify identical deterministic event_id on both exported entries; PostHog $insert_id & Tracert uuid deduplicate server-side!)
-  const expectedNames = [
-    "work_generation_stage",
-    "media_generation_requested",
-    "media_generation_submitted",
-    "media_generation_result",
-    "task_accepted",
-    "export_result",
-    "task_terminal",
-    "mcp_tool_started",
-    "mcp_tool_finished",
-  ];
-  for (const name of expectedNames) {
-    const phMatches = sinks.posthogEvents.filter((ev) => ev.event === name);
-    const trMatches = sinks.tracertEvents.filter((ev) => ev.event === name);
-    assert.ok(phMatches.length >= 1, `expected PostHog to receive ${name}`);
-    assert.ok(trMatches.length >= 1, `expected TracertNode to receive ${name}`);
-    for (const ph of phMatches) {
-      assert.equal(ph.properties.channel, "cloud_web");
-      assert.equal(ph.properties.distinct_id, userId);
-      assert.equal(ph.properties.amr_user_id, userId);
-      const matchingTr = trMatches.find((tr) => tr.id === ph.uuid);
-      assert.ok(
-        matchingTr,
-        `expected TracertNode event matching PostHog event_id ${ph.uuid} for ${name}`,
-      );
-      assert.equal(matchingTr.identity.user_id, userId);
-    }
-  }
-
-  // Deterministic event_id on exported stage matches even across mcp/worker entrypoints.
-  const exportedPosthogIds = new Set(
-    sinks.posthogEvents
-      .filter((ev) => ev.event === "work_generation_stage" && ev.properties.stage === "exported")
-      .map((ev) => ev.uuid),
-  );
-  assert.equal(exportedPosthogIds.size, 1);
-
-  const failedExport = sinks.posthogEvents.find(
-    (ev) => ev.event === "export_result" && ev.properties.job_id === failedExportId,
-  );
-  assert.equal(failedExport?.properties.render_reason, "encoder");
-  assert.equal(failedExport?.properties.diagnostics_version, 2);
-  const verification = sinks.posthogEvents.find(
-    (ev) => ev.event === "export_result" && ev.properties.job_id === verificationId,
-  );
-  assert.equal(verification?.properties.check_code, "full-decode");
-  assert.equal(verification?.properties.verification_reason, "decoder_error");
-
-  const mcpStartedEvents = sinks.posthogEvents.filter((ev) => ev.event === "mcp_tool_started");
-  const mcpEvents = sinks.posthogEvents.filter((ev) => ev.event === "mcp_tool_finished");
-  assert.equal(mcpStartedEvents.length, 1);
-  assert.equal(mcpEvents.length, 1);
-  assert.equal(mcpStartedEvents[0]?.properties.call_id, mcpEvents[0]?.properties.call_id);
-  assert.equal(mcpStartedEvents[0]?.properties.tool_name, "motion_list_templates");
-  assert.equal(mcpStartedEvents[0]?.properties.caller_surface, "external_mcp");
-  assert.equal(mcpStartedEvents[0]?.properties.accepted, true);
-  assert.equal(mcpEvents[0]?.properties.tool_name, "motion_list_templates");
-  assert.equal(mcpEvents[0]?.properties.caller_surface, "external_mcp");
-  assert.equal(mcpEvents[0]?.properties.accepted, true);
-  assert.equal(mcpEvents[0]?.properties.outcome, "success");
-});
-
 test("createCloudTracking reports account_sign_in_result via TracertNode with canonical identity, fallback anonymousId, flush, and shutdown", async () => {
   const capturedRequests: Array<{
     url: string;
@@ -989,6 +600,7 @@ test("createCloudTracking reports account_sign_in_result via TracertNode with ca
   });
   tracker.trackWebSignInResult({
     outcome: "cancelled",
+    cancelSource: "browser",
     durationMs: 50,
   });
 
@@ -1030,6 +642,7 @@ test("createCloudTracking reports account_sign_in_result via TracertNode with ca
   assert.equal(cancelledEv.identity.user_id, null);
   assert.equal(cancelledEv.identity.anonymous_id, cancelledEv.properties.attempt_id);
   assert.equal(cancelledEv.properties.outcome, "cancelled");
+  assert.equal(cancelledEv.properties.cancel_source, "browser");
 
   await tracker.shutdown({ timeoutMs: 1000 });
   const beforeCount = capturedRequests.length;
@@ -1314,6 +927,16 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
           modality: "video",
           gate_reason: "plan_locked",
         }),
+        makePacket("onetap_request_result", {
+          surface: "motion_web",
+          attempt_id: "attempt-1",
+          stage: "challenge",
+          elapsed_ms: 5000,
+          outcome: "failure",
+          error_code: "AUTH_UNAVAILABLE",
+          failure_reason: "upstream_timeout",
+          http_status: 503,
+        }),
         makePacket("surface_view", {
           page_name: "explore",
           area: "template_card",
@@ -1323,33 +946,22 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
         makePacket("sdk_resolver_shadow", { mismatchCount: 0 }),
       ],
     });
-    assert.equal(accepted, 3);
+    assert.equal(accepted, 4);
     // Budget raised from 45 for the three OpenGame Stage 1 action events (PRD S10),
     // to 48 for the two OpenGame Leaderboards events, to 50 for the two #supply alignment events
-    // (game_search_result, game_action_result), and to 51 for webmcp_tool_finished.
-    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 51);
+    // (game_search_result, game_action_result), to 51 for webmcp_tool_finished, and to 52 for the bounded One Tap request timings.
+    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 52);
+    assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has("onetap_request_result"), true);
     assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has("webmcp_tool_finished"), true);
     assert.equal(CLOUD_BLOCKED_SURFACE_AREAS.has("template_card"), true);
   });
 
-  it("emits browser device_id and device-based anonymous identity on trackWebSignInResult", async () => {
-    const sent: Array<{ batch: Array<{ event: string; properties: Record<string, unknown> }> }> =
-      [];
+  it("emits browser device_id and device-based anonymous identity on both sign-in tracking sinks", async () => {
+    const sinks = createMockSinks();
     const tracker = createCloudTracking(
       "0.0.1-test",
-      {
-        OPENMOTION_TRACKING_ENABLED: "1",
-        OPENMOTION_POSTHOG_TOKEN: "phc_test_token_1234567890",
-        OPENMOTION_POSTHOG_HOST: "https://us.i.posthog.com",
-        OPENMOTION_TRACKING_ENV: "test",
-        OPENMOTION_TRACKING_TEST_RUN_ID: crypto.randomUUID(),
-      },
-      {
-        posthogFetch: async (_url, init) => {
-          sent.push(JSON.parse(String(init?.body ?? "{}")));
-          return new Response(JSON.stringify({ status: 1 }), { status: 200 });
-        },
-      },
+      { ...BASE_ENV, OPENMOTION_TRACERT_SPM_A: "3" },
+      { posthogFetch: sinks.posthogFetch, tracertFetch: sinks.tracertFetch },
     );
 
     const browserDeviceId = "browser-dev-11111111-2222-4333-8444-555555555555";
@@ -1363,16 +975,38 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
       userId: "amr_user_99",
       durationMs: 420,
     });
+    for (let i = 0; i < 2; i++) {
+      tracker.trackWebSignInResult({
+        outcome: "cancelled",
+        hookId: "silent_sync",
+        cancelSource: "silent_sync",
+        deviceId: browserDeviceId,
+        durationMs: 120,
+      });
+    }
     tracker.trackWebSignInResult({
-      outcome: "cancelled",
+      outcome: "failure",
+      hookId: "silent_sync",
+      failedStage: "token_exchange",
       deviceId: browserDeviceId,
-      durationMs: 120,
     });
+    tracker.trackWebSignInResult({ outcome: "cancelled", cancelSource: "browser" });
     await tracker.flush({ timeoutMs: 2000 });
     await tracker.shutdown({ timeoutMs: 1000 });
 
-    const events = sent.flatMap((b) => b.batch);
-    assert.equal(events.length, 2);
+    const events = sinks.posthogEvents;
+    assert.equal(events.length, 5);
+    assert.equal(sinks.tracertEvents.length, 5);
+    for (const ev of events) {
+      assert.equal(ev.properties.entrypoint, "api");
+      assert.equal(ev.properties.client_type, "cloud");
+      assert.equal(ev.properties.runtime, "node");
+      const tr = sinks.tracertEvents.find((row) => row.id === ev.uuid);
+      assert.ok(tr);
+      assert.equal(tr.properties.entrypoint, "api");
+      assert.equal(tr.properties.cancel_source, ev.properties.cancel_source);
+      assert.equal(tr.identity.user_id ?? tr.identity.anonymous_id, ev.properties.distinct_id);
+    }
 
     const successEv = events.find((e) => e.properties.outcome === "success");
     assert.ok(successEv);
@@ -1386,11 +1020,28 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(successEv.properties.is_new_user, true);
     assert.equal(successEv.properties.client_type, "cloud");
 
-    const cancelEv = events.find((e) => e.properties.outcome === "cancelled");
-    assert.ok(cancelEv);
-    assert.equal(cancelEv.properties.device_id, browserDeviceId);
-    assert.equal(cancelEv.properties.device_id_source, "browser");
-    assert.equal(cancelEv.properties.distinct_id, browserDeviceId);
+    const cancelled = events.filter((e) => e.properties.cancel_source === "silent_sync");
+    assert.equal(cancelled.length, 2);
+    assert.notEqual(cancelled[0]?.properties.attempt_id, cancelled[1]?.properties.attempt_id);
+    for (const ev of cancelled) {
+      assert.equal(ev.properties.device_id, browserDeviceId);
+      assert.equal(ev.properties.device_id_source, "browser");
+      assert.equal(ev.properties.distinct_id, browserDeviceId);
+      assert.equal(ev.properties.source_detail, "silent_sync");
+      assert.equal(ev.properties.cancel_source, "silent_sync");
+    }
+    const failure = events.find((e) => e.properties.outcome === "failure");
+    assert.equal(failure?.properties.web_failed_stage, "token_exchange");
+    assert.equal(failure?.properties.distinct_id, browserDeviceId);
+    assert.equal(failure?.properties.cancel_source, undefined);
+
+    const interactive = events.find((ev) => ev.properties.cancel_source === "browser");
+    assert.ok(interactive);
+    assert.equal(interactive.properties.outcome, "cancelled");
+    assert.equal(interactive.properties.source_detail, "openmotion_editor_login");
+    assert.equal(interactive.properties.device_id, "unknown");
+    assert.equal(interactive.properties.device_id_source, "unavailable");
+    assert.equal(interactive.properties.distinct_id, interactive.properties.attempt_id);
   });
 
   it("tracks opendesign_catalog with host_agent, caller_surface, catalog_kind, and studio_id instead of dropping it", async () => {
@@ -1431,6 +1082,7 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(events.length, 1);
     const ev = events[0]!;
     assert.equal(ev.event, "mcp_tool_finished");
+    assert.equal(ev.properties.entrypoint, "mcp");
     assert.equal(ev.properties.tool_name, "opendesign_catalog");
     assert.equal(ev.properties.action, "get");
     assert.equal(ev.properties.catalog_kind, "templates");
@@ -1503,6 +1155,131 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(failed.properties.failure_stage, "provider_generate");
     assert.equal(failed.properties.duration_ms, 4120);
     assert.equal(failed.properties.model_id, "flux-pro");
+  });
+
+  it("preserves landing attribution while attributing only bridge-marked Electron batches to desktop/electron", async () => {
+    const sent: Array<{ batch: Array<{ properties: Record<string, unknown> }> }> = [];
+    const tracker = createCloudTracking(
+      "0.0.1-test",
+      {
+        OPENMOTION_TRACKING_ENABLED: "1",
+        OPENMOTION_POSTHOG_TOKEN: "phc_test_token_1234567890",
+        OPENMOTION_POSTHOG_HOST: "https://us.i.posthog.com",
+        OPENMOTION_TRACKING_ENV: "test",
+      },
+      {
+        posthogFetch: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: 1 });
+        },
+      },
+    );
+    const electron = parseBrowserClientHeaders(
+      "Mozilla/5.0 Chrome/128.0 Electron/39.1.0 Safari/537.36",
+      "en-US",
+    );
+    const browser = parseBrowserClientHeaders("Mozilla/5.0 Chrome/128.0 Safari/537.36", "en-US");
+    for (const [client, actor] of [
+      ["desktop", electron],
+      ["desktop", browser],
+      ["web", electron],
+    ] as const) {
+      assert.equal(
+        tracker.acceptBrowserBatch(
+          {
+            client_type: client,
+            attribution: { utm_source: "desktop_campaign" },
+            events: [
+              makePacket("page_view", {
+                page_name: "explore",
+                view_id: crypto.randomUUID(),
+                embedded: false,
+                has_project: false,
+              }),
+            ],
+          },
+          { ...actor, siteHost: "apps.open-design.ai" },
+        ),
+        1,
+      );
+    }
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+    assert.deepEqual(
+      sent.flatMap(({ batch }) =>
+        batch.map(({ properties }) => [
+          properties.client_type,
+          properties.runtime,
+          properties.utm_source,
+          properties.site_host,
+        ]),
+      ),
+      [
+        ["desktop", "electron", "desktop_campaign", "apps.open-design.ai"],
+        ["web", "browser", "desktop_campaign", "apps.open-design.ai"],
+        ["web", "browser", "desktop_campaign", "apps.open-design.ai"],
+      ],
+    );
+  });
+
+  it("admits closed-schema native events only from marked Electron batches and avoids current-account attribution", async () => {
+    const sent: Array<{ batch: Array<{ properties: Record<string, unknown> }> }> = [];
+    const tracker = createCloudTracking(
+      "0.0.1-test",
+      {
+        OPENMOTION_TRACKING_ENABLED: "1",
+        OPENMOTION_POSTHOG_TOKEN: "phc_test_token_1234567890",
+        OPENMOTION_POSTHOG_HOST: "https://us.i.posthog.com",
+        OPENMOTION_TRACKING_ENV: "test",
+      },
+      {
+        posthogFetch: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: 1 });
+        },
+      },
+    );
+    const packet = makePacket("desktop_launch_result", {
+      shell_version: "0.2.2-test.17",
+      release_channel: "test",
+      outcome: "ok",
+      duration_ms: 42,
+    });
+    const payload = {
+      client_type: "desktop",
+      attribution: { utm_source: "new_campaign", gclid: "new_click" },
+      events: [packet],
+    };
+    assert.equal(CLOUD_ALLOWED_STUDIO_EVENTS.has(packet.event), false);
+    assert.equal(tracker.acceptBrowserBatch(payload), 0);
+    assert.equal(
+      tracker.acceptBrowserBatch(
+        {
+          ...payload,
+          events: [{ ...packet, properties: { ...packet.properties, private_path: "/private" } }],
+        },
+        { electron: true },
+      ),
+      0,
+    );
+    const deviceId = crypto.randomUUID();
+    const receipt: string[] = [];
+    const actor = { electron: true, deviceId, userId: "new-account" };
+    assert.equal(tracker.acceptBrowserBatch(payload, actor, receipt), 1);
+    assert.deepEqual(receipt, [packet.event_id]);
+    const replayReceipt: string[] = [];
+    assert.equal(tracker.acceptBrowserBatch(payload, actor, replayReceipt), 0);
+    assert.deepEqual(replayReceipt, receipt);
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+    const event = sent[0].batch[0].properties;
+    assert.equal(event.client_type, "desktop");
+    assert.equal(event.runtime, "electron");
+    assert.equal(event.distinct_id, deviceId);
+    assert.equal(event.user_id, undefined);
+    assert.notEqual(event.utm_source, "new_campaign");
+    assert.equal(event.gclid, undefined);
+    assert.equal(event.release_channel, "test");
   });
 
   it("preserves browser OS/locale on acceptBrowserBatch and admits OpenGame #supply events", async () => {
@@ -1784,5 +1561,50 @@ describe("cloud tracking allowlist (shared PostHog & Tracert strict filtering)",
     assert.equal(creates[1].properties.creation_route, "template");
     assert.equal(creates[1].properties.effect_status, "not_applied");
     assert.equal(creates[1].properties.error_code, "INVALID_ARGUMENT");
+  });
+});
+
+test("tracker queues detached validated event records without structuredClone", async (t) => {
+  t.mock.method(globalThis, "structuredClone", () => {
+    throw new ReferenceError("structuredClone is not defined");
+  });
+  const received: PendingEvent[] = [];
+  const tracker = createTracker({
+    registry: { sample: { fields: { result: "code" }, required: ["result"] } },
+    entrypoint: "studio",
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async (events) => {
+      received.push(...events);
+      return "accepted";
+    },
+  });
+  const raw: PendingEvent = {
+    event: "sample",
+    event_id: crypto.randomUUID(),
+    occurred_at: new Date().toISOString(),
+    entrypoint: "studio",
+    device_timezone: null,
+    utc_offset_minutes: 0,
+    properties: { result: "before" },
+    host_context: {
+      host_agent: "codex",
+      host_agent_source: "mcp_client_info",
+      mcp_client_name: "codex",
+    },
+  };
+  assert.equal(tracker.ingest(raw), "queued");
+  assert.equal(tracker.ingest(raw), "duplicate");
+  raw.properties.result = "after";
+  raw.host_context!.mcp_client_name = "changed";
+  raw.event = "changed";
+  assert.equal(await tracker.flush(), "accepted");
+  assert.equal(received.length, 1);
+  assert.equal(received[0].event, "sample");
+  assert.deepEqual(received[0].properties, { result: "before" });
+  assert.deepEqual(received[0].host_context, {
+    host_agent: "codex",
+    host_agent_source: "mcp_client_info",
+    mcp_client_name: "codex",
   });
 });

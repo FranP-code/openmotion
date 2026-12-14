@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
+import { cloudMcpConflictPolicy } from "../../../shared/cloud-mcp-connection-policy";
+import { translate } from "./i18n/messages";
 import type { GalleryTemplate } from "../../../shared/catalog";
 import { setCachedCloudDisklessMode } from "./runtime/cloudRuntime";
 import { motionApi } from "./useWorkspace";
@@ -289,11 +291,101 @@ it("points cloud streamable-http template handoff instructions to /install.md in
   const zh = templateHandoffPrompt(template, "zh-CN", cloudInfo);
   const en = templateHandoffPrompt(template, "en", cloudInfo);
   expect(zh).toContain("https://openmotion.example/install.md");
-  expect(zh).toContain("移除旧本地配置");
+  expect(zh).toContain("获得用户明确同意");
+  expect(zh).toContain("确认备份可恢复");
   expect(zh).not.toContain("github.com/nexu-io/openmotion");
   expect(zh).not.toContain("/mcp-setup");
   expect(en).toContain("https://openmotion.example/install.md");
-  expect(en).toContain("remove the legacy local registration");
+  expect(en).toContain("explicit user consent");
+  expect(en).toContain("verifying a restorable backup");
   expect(en).not.toContain("github.com/nexu-io/openmotion");
   expect(en).not.toContain("/mcp-setup");
 });
+
+it.each([
+  ["zh-CN", "确认备份可恢复", "获得用户明确同意", "不要卸载插件", "不用本地工具执行云端任务"],
+  [
+    "ja",
+    "バックアップから復元できることを確認",
+    "明示的な同意",
+    "プラグインをアンインストールしたり",
+    "クラウドの作業にローカルツールを使用したりしない",
+  ],
+  [
+    "ko",
+    "백업에서 복원할 수 있음을 확인",
+    "명시적 동의",
+    "플러그인을 제거하거나",
+    "클라우드 작업에 로컬 도구를 사용하지 마세요",
+  ],
+  [
+    "de",
+    "Wiederherstellbarkeit der Sicherung",
+    "ausdrückliche Zustimmung",
+    "Deinstalliere niemals Plugins",
+    "keine lokalen Tools für Cloud-Aufgaben",
+  ],
+  [
+    "fr",
+    "sauvegarde est restaurable",
+    "consentement explicite",
+    "Ne désinstalle jamais les extensions",
+    "n’utilise pas les outils locaux",
+  ],
+  [
+    "es",
+    "copia permite restaurarla",
+    "consentimiento explícito",
+    "Nunca desinstales complementos",
+    "ni uses herramientas locales",
+  ],
+  [
+    "it",
+    "backup sia ripristinabile",
+    "consenso esplicito",
+    "Non disinstallare mai i plugin",
+    "né usare strumenti locali",
+  ],
+  [
+    "ru",
+    "возможности восстановления из резервной копии",
+    "явного согласия",
+    "Никогда не удаляйте плагины",
+    "не используйте локальные инструменты",
+  ],
+  [
+    "tr",
+    "yedeğin geri yüklenebilir olduğunu doğruladıktan",
+    "açık onayını",
+    "Eklentileri asla kaldırmayın",
+    "bulut görevleri için yerel araçları kullanmayın",
+  ],
+  [
+    "pt-BR",
+    "backup permite restaurá-la",
+    "consentimento explícito",
+    "Nunca desinstale plugins",
+    "nem use ferramentas locais",
+  ],
+] as const)(
+  "keeps cloud setup non-destructive and localized in the %s template handoff",
+  (locale, ...safetyRequirements) => {
+    const cloudInfo = {
+      previewUrl: "https://openmotion.example",
+      transport: { type: "streamable-http" },
+    };
+    const policy = translate(locale, cloudMcpConflictPolicy);
+    expect(policy).not.toBe(cloudMcpConflictPolicy);
+    for (const requirement of safetyRequirements) expect(policy).toContain(requirement);
+    for (const item of [template, { ...template, hasHtmlProject: false }]) {
+      const prompt = templateHandoffPrompt(item, locale, cloudInfo);
+      expect(prompt).toContain("https://openmotion.example/install.md");
+      expect(prompt).toContain(policy);
+      expect(prompt).not.toContain(cloudMcpConflictPolicy);
+      expect(prompt).toContain(item.id);
+      const localPrompt = templateHandoffPrompt(item, locale, { transport: { type: "stdio" } });
+      expect(localPrompt).not.toContain(policy);
+      expect(localPrompt).not.toContain(cloudMcpConflictPolicy);
+    }
+  },
+);

@@ -180,6 +180,9 @@ test("one registry governs discovery and rejects hidden calls before domain hand
     new RegExp(`${config.APP_PUBLIC_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/install\\.md`),
   );
 
+  assert.match(getProjectTool.description, /verifying a restorable backup/);
+  assert.match(getProjectTool.description, /explicit user consent/);
+  assert.match(initialized.json.result.instructions, /explicit user consent/);
   const listVersionsTool = list.json.result.tools.find(
     (tool: any) => tool.name === "openmotion_list_versions",
   );

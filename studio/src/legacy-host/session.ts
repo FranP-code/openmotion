@@ -7,7 +7,6 @@ import {
   type HostHandlerContext,
   type HostInvokeResult,
   type PendingIntent,
-  type SessionAccount,
   type SignInRequest,
 } from "@opendesignai/contracts";
 import {
@@ -32,27 +31,7 @@ import {
 import { readIntentData } from "../motion/sessionIntents";
 import { isDesktopApp, startDesktopBrowserLogin } from "../legacy-shell/runtime/platformHost";
 import { subscribeLegacyAccountChanges } from "./accountChanges";
-
-function toAccount(summary?: CloudAccountSummary | null): SessionAccount {
-  const guestMode = isCloudWebMode();
-  if (summary?.state === "signed-out") return { state: "signed-out", guestMode };
-  if (summary?.state === "reauth-required") return { state: "reauth-required", guestMode };
-  if (summary?.state !== "signed-in") return { state: "unavailable", guestMode };
-  const { activeWorkspace, user } = summary;
-  return {
-    state: "signed-in",
-    guestMode,
-    user: {
-      id: summary.userId ?? user?.email ?? "signed-in",
-      name: user?.name ?? undefined,
-      email: user?.email ?? undefined,
-      avatarUrl: user?.avatarUrl,
-    },
-    workspace: activeWorkspace
-      ? { id: activeWorkspace.id, name: activeWorkspace.name, role: activeWorkspace.role }
-      : undefined,
-  };
-}
+import { toSessionAccount } from "./sessionAccount";
 
 function saveIntent(intent: PendingIntent) {
   if (!isInAppPath(intent.returnTo) || typeof intent.action !== "string" || !intent.action) {
@@ -158,7 +137,7 @@ export function createLegacySession(openModelsSettings?: () => void, navigate?: 
   const provider = provideCapability("session@1", {
     async getAccount({ refresh: force }) {
       if (force || !getCachedAccountSummary()) await refreshAccount(force);
-      return hostOk(toAccount(getCachedAccountSummary()));
+      return hostOk(toSessionAccount(getCachedAccountSummary()));
     },
     reportAuthFailure({ status, code, message, returnTo }) {
       if (returnTo !== undefined && !isInAppPath(returnTo)) {
@@ -193,12 +172,12 @@ export function createLegacySession(openModelsSettings?: () => void, navigate?: 
     bind(emit: HostHandlerContext["emit"]) {
       return subscribeLegacyAccountChanges((summary) => {
         if (summary) {
-          emit("session@1", "accountChanged", toAccount(summary));
+          emit("session@1", "accountChanged", toSessionAccount(summary));
           return;
         }
         pendingRead = undefined;
         void refreshAccountSummary(false, { notifyAccountChanged: true }).catch(() =>
-          emit("session@1", "accountChanged", toAccount(getCachedAccountSummary())),
+          emit("session@1", "accountChanged", toSessionAccount(getCachedAccountSummary())),
         );
       });
     },

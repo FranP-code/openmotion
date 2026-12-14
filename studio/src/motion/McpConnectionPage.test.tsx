@@ -1140,8 +1140,17 @@ it("matches cloud manual configuration instructions to each client transport and
   expect(document.querySelector(".om-mcp-manual-code")?.textContent).not.toContain('"mcpServers"');
   expect(document.querySelector("a[download]")).toBeNull();
 
-  // Cursor / Other MCP clients with OAuth 2.1 do not tell users to provide OPENMOTION_TOKEN when JSON omits headers.
+  // Cursor's cloud CTA copies the safe Agent instruction; it never launches an install URI.
   await act(async () => tab("Cursor").click());
+  expect(button("Install OpenDesign in Cursor")).toBeUndefined();
+  const launch = vi.spyOn(HTMLAnchorElement.prototype, "click");
+  await act(async () => button("Copy setup instructions for Cursor").click());
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("explicit user consent"));
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("https://app.open-design.ai/mcp"));
+  expect(launch).not.toHaveBeenCalled();
+  launch.mockRestore();
+
+  // Cursor / Other MCP clients with OAuth 2.1 do not tell users to provide OPENMOTION_TOKEN when JSON omits headers.
   await act(async () => button("Manual setup").click());
   expect(document.querySelector(".om-mcp-manual-title")?.textContent).toContain("OAuth 2.1");
   expect(document.querySelector(".om-mcp-manual-title")?.textContent).not.toContain(
@@ -1232,32 +1241,42 @@ it.each(["en", "zh-CN"] as const)(
     );
     await mount(locale);
 
+    const copy = {
+      en: {
+        heroHint: "keep using local OpenMotion",
+        manualSetup: "Manual setup",
+        consent: "explicit consent",
+        backUp: "Back up",
+        faq: "switch from local OpenMotion to Cloud",
+        configureClaude: "Configure Claude Desktop",
+      },
+      "zh-CN": {
+        heroHint: "继续使用本地版 OpenMotion",
+        manualSetup: "手动配置",
+        consent: "明确同意",
+        backUp: "备份",
+        faq: "本地版 OpenMotion",
+        configureClaude: "配置 Claude Desktop",
+      },
+    }[locale];
     // Codex (default tab) shows hero upgrade hint + manual migration note + cloud FAQ entry.
     const heroHint = document.querySelector("[data-mcp-local-migration-hint]");
-    expect(heroHint?.textContent).toContain(
-      locale === "en" ? "legacy local MCP/plugin" : "旧本地 MCP/插件",
-    );
-    await act(async () => button(locale === "en" ? "Manual setup" : "手动配置").click());
+    expect(heroHint?.textContent).toContain(copy.heroHint);
+    await act(async () => button(copy.manualSetup).click());
     const manualNote = document.querySelector("[data-mcp-manual-migration-note]");
-    expect(manualNote?.textContent).toContain("codex mcp remove openmotion");
+    expect(manualNote?.textContent).toContain(copy.consent);
+    expect(manualNote?.textContent).toContain(copy.backUp);
+    expect(manualNote?.textContent).not.toContain("mcp remove");
 
     const faqItem = [
       ...document.querySelectorAll<HTMLDetailsElement>("#mcp-faq .om-mcp-faq-acc"),
-    ].find((item) =>
-      item
-        .querySelector("summary")
-        ?.textContent?.includes(
-          locale === "en" ? "switch from local OpenMotion to Cloud" : "本地版 OpenMotion",
-        ),
-    );
+    ].find((item) => item.querySelector("summary")?.textContent?.includes(copy.faq));
     expect(faqItem).toBeDefined();
 
     // Claude Desktop omits the "paste instruction" hero hint (its primary button opens manual setup) but keeps the manual migration note.
     await act(async () => tab("Claude Desktop").click());
     expect(document.querySelector("[data-mcp-local-migration-hint]")).toBeNull();
-    await act(async () =>
-      button(locale === "en" ? "Configure Claude Desktop" : "配置 Claude Desktop").click(),
-    );
+    await act(async () => button(copy.configureClaude).click());
     expect(document.querySelector("[data-mcp-manual-migration-note]")).not.toBeNull();
 
     // ChatGPT never had a local stdio install, so both hints stay hidden.

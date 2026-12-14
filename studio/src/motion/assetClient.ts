@@ -1,3 +1,4 @@
+import { getPrivateCacheEpoch, getPrivateCacheSignal } from "./swrCache";
 import { gatewayRequest } from "./gatewayClient";
 import type { LibraryAsset } from "../../../shared/asset-library";
 import { MAX_ASSET_BYTES } from "../../../shared/asset-limits";
@@ -7,12 +8,15 @@ const READ_ONLY_ASSET_ACTIONS = new Set(["list", "get", "jobs"]);
 
 export async function assetRequest<T>(args: Record<string, unknown>): Promise<T> {
   const action = typeof args.action === "string" ? args.action : "";
-  return gatewayRequest<T>(
+  const epoch = getPrivateCacheEpoch();
+  const result = await gatewayRequest<T>(
     "phase1/call",
     "POST",
     { name: "openmotion_assets_use", arguments: args },
     READ_ONLY_ASSET_ACTIONS.has(action) ? { suppressAuthRecovery: true } : undefined,
   );
+  if (epoch !== getPrivateCacheEpoch()) throw new DOMException("Aborted", "AbortError");
+  return result;
 }
 
 interface PresignedTicketResponse {
@@ -52,17 +56,22 @@ async function resolveCommittedAsset(
   uploadId: string,
   confirmed: ConfirmUploadResponse,
   requestId: string,
+  signal: AbortSignal,
   parentVersionId?: string,
   modality?: "video",
 ): Promise<LibraryAsset> {
   const extract = async (payload: ConfirmUploadResponse): Promise<LibraryAsset | null> => {
+    signal.throwIfAborted();
     const direct = payload.asset ?? payload.result?.asset;
     if (isValidLibraryAsset(direct, modality)) return direct;
     const committedAssetId = payload.result?.assetId;
     if (typeof committedAssetId === "string" && committedAssetId) {
-      const res = await fetch(`/motion-api/assets/${encodeURIComponent(committedAssetId)}`);
+      const res = await fetch(`/motion-api/assets/${encodeURIComponent(committedAssetId)}`, {
+        signal,
+      });
       if (res.ok) {
         const fetched = (await res.json()) as { asset?: LibraryAsset };
+        signal.throwIfAborted();
         if (isValidLibraryAsset(fetched.asset, modality)) return fetched.asset;
       }
     }
@@ -89,11 +98,19 @@ async function resolveCommittedAsset(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
             es.close();
             resolve(value);
           };
           const timer = setTimeout(() => finish(null), 180_000);
+          const onAbort = () => finish(null);
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
           es.addEventListener("progress", (evt) => {
+            if (settled || signal.aborted) return;
             try {
               const data = JSON.parse((evt as MessageEvent).data) as {
                 state?: string;
@@ -111,6 +128,7 @@ async function resolveCommittedAsset(
           es.onerror = () => finish(null);
         },
       );
+      signal.throwIfAborted();
       if (sseResult?.failed) {
         throw uploadResponseError(400, { error: sseResult.failed, applied: false });
       }
@@ -124,11 +142,13 @@ async function resolveCommittedAsset(
     let delayMs = 400;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
+      signal.throwIfAborted();
       delayMs = Math.min(2000, Math.round(delayMs * 1.3));
       const pollRes = await fetch(
         `/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/confirm`,
         {
           method: "POST",
+          signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ requestId, ...(parentVersionId ? { parentVersionId } : {}) }),
         },
@@ -156,6 +176,7 @@ async function resolveCommittedAsset(
 async function uploadDirectFallback(
   file: File,
   requestId: string,
+  signal: AbortSignal,
   {
     assetId,
     parentVersionId,
@@ -173,9 +194,11 @@ async function uploadDirectFallback(
       "X-File-Name": encodeURIComponent(file.name),
     },
     body: file,
+    signal,
   });
   if (response.status === 413) throw uploadResponseError(413);
   const data = await response.json();
+  signal.throwIfAborted();
   if (!response.ok) throw uploadResponseError(response.status, data);
   if (!isValidLibraryAsset(data?.asset, modality)) throw new AssetUploadError("unknown");
   return data.asset as LibraryAsset;
@@ -201,6 +224,7 @@ export async function uploadLibraryAsset(
   if (file.type === "image/svg+xml" || /\.svgz?$/i.test(file.name)) {
     throw new AssetUploadError("rejected", "unsupported");
   }
+  const signal = getPrivateCacheSignal();
   const requestId = crypto.randomUUID();
   const mimeType = file.type || "application/octet-stream";
   const ticketBody = JSON.stringify({
@@ -218,16 +242,22 @@ export async function uploadLibraryAsset(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: ticketBody,
+      signal,
     });
     if (ticketRes.status === 404 || ticketRes.status === 405) {
       ticketRes = await fetch("/motion-api/assets/uploads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: ticketBody,
+        signal,
       });
     }
     if (ticketRes.status === 404 || ticketRes.status === 405) {
-      return await uploadDirectFallback(file, requestId, { assetId, parentVersionId, modality });
+      return await uploadDirectFallback(file, requestId, signal, {
+        assetId,
+        parentVersionId,
+        modality,
+      });
     }
     if (ticketRes.status === 413) throw uploadResponseError(413);
     const ticketData = (await ticketRes.json()) as PresignedTicketResponse & {
@@ -248,6 +278,7 @@ export async function uploadLibraryAsset(
       method: ticketData.method === "PUT" || !ticketData.method ? "PUT" : ticketData.method,
       headers: putHeaders,
       body: file,
+      signal,
     });
     if (!putRes.ok) {
       if (putRes.status === 413) throw uploadResponseError(413);
@@ -259,6 +290,7 @@ export async function uploadLibraryAsset(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal,
         body: JSON.stringify({
           name: file.name,
           requestId,
@@ -273,8 +305,16 @@ export async function uploadLibraryAsset(
     };
     if (!confirmRes.ok) throw uploadResponseError(confirmRes.status, confirmData);
 
-    return await resolveCommittedAsset(uploadId, confirmData, requestId, parentVersionId, modality);
+    return await resolveCommittedAsset(
+      uploadId,
+      confirmData,
+      requestId,
+      signal,
+      parentVersionId,
+      modality,
+    );
   } catch (error) {
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     if (error instanceof AssetUploadError) throw error;
     throw new AssetUploadError("unknown");
   }

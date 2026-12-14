@@ -1,6 +1,6 @@
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
-import { useState, type RefObject } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
   gameGenres,
   gameSettings,
@@ -46,10 +46,11 @@ type GameComposerProps = {
   submitting: boolean;
   submit: () => Promise<void>;
   cloudHostedGames: boolean;
-  setToggled: (value: boolean) => void;
+  setToggled: Dispatch<SetStateAction<boolean | null>>;
   expanded: boolean;
   setFocused: (value: boolean) => void;
   input: RefObject<HTMLTextAreaElement | null>;
+  dockInput: RefObject<HTMLTextAreaElement | null>;
 };
 
 export function GameComposer({
@@ -77,6 +78,7 @@ export function GameComposer({
   expanded,
   setFocused,
   input,
+  dockInput,
 }: GameComposerProps) {
   const { t } = useI18n();
   const [openMenu, setOpenMenu] = useState<ComposerMenu | null>(null);
@@ -287,7 +289,6 @@ export function GameComposer({
     <div
       className="om-game-composer"
       data-mode={mode}
-      onFocus={() => mode === "dock" && setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
@@ -303,7 +304,7 @@ export function GameComposer({
             if (expanded) {
               setFocused(false);
               setOpenMenu(null);
-              input.current?.blur();
+              dockInput.current?.blur();
             }
           }}
           icon={
@@ -315,7 +316,14 @@ export function GameComposer({
           }
         />
       )}
-      <div className="om-game-input">
+      <div
+        className="om-game-input"
+        onFocus={() => {
+          if (mode !== "dock") return;
+          setFocused(true);
+          setToggled((current) => (current === false ? null : current));
+        }}
+      >
         <div
           className="om-sa-composer-top-bar"
           role="group"
@@ -395,7 +403,7 @@ export function GameComposer({
           )}
         </div>
         <textarea
-          ref={mode === "hero" ? input : undefined}
+          ref={mode === "hero" ? input : dockInput}
           rows={3}
           maxLength={5000}
           value={prompt}

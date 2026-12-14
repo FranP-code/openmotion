@@ -87,6 +87,7 @@ export const I18N_EXTENSION_SOURCES: readonly I18nExtensionSource[] = [
   { kind: "multi-locale-json", path: "studio/src/game/i18n/game-studio-ui.json" },
   { kind: "multi-locale-json", path: "studio/src/game/i18n/opengame-stage1-ui.json" },
   { kind: "multi-locale-json", path: "studio/src/i18n/campaign-ui.json" },
+  { kind: "multi-locale-json", path: "studio/src/i18n/cutover-ui.json" },
   { kind: "multi-locale-json", path: "studio/src/motion/i18n/entitlement-ui.json" },
   { kind: "multi-locale-json", path: "studio/src/i18n/scenario-ui.json" },
   { kind: "multi-locale-json", path: "shared/scenario-media-titles.json" },

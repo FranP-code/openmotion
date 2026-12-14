@@ -64,7 +64,7 @@ export class Conflict extends Error {
 
 const UUID_REGEX = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SHA256_REGEX = /^[a-f0-9]{64}$/;
-const STABLE_REQUEST_ID_REGEX = /^[\w-]{1,100}$/;
+export const STABLE_REQUEST_ID_REGEX = /^[\w-]{1,100}$/;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_REGEX.test(value);

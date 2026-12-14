@@ -27,10 +27,16 @@ test("Web Connect Script end-to-end: loopback server + local-atoms + signed-conf
 
   const executedCommands: Array<{ file: string; args: string[] }> = [];
   const confirmations: string[] = [];
+  const userAgents: string[] = [];
 
   try {
     const bridge = await resolveConnectBridge({
       channel: "stable",
+      refreshSignedConfig: true,
+      fetchFn: async (_url: string, init: { headers: Record<string, string> }) => {
+        userAgents.push(new Headers(init.headers).get("user-agent") ?? "");
+        return new Response(null, { status: 503 });
+      },
       dataDir,
       homeDir,
       confirm: async (req) => {
@@ -57,6 +63,8 @@ test("Web Connect Script end-to-end: loopback server + local-atoms + signed-conf
       },
       engineHttpProbe: async () => ({ reachable: false }),
     });
+
+    assert.deepEqual(userAgents, ["OpenDesign-CLI/0.2 OpenMotion-ConnectScript/0.2.1"]);
 
     const server = await startConnectScriptServer({
       bridge,

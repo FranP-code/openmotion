@@ -2098,7 +2098,7 @@ it("opens the Gemini 4 hub from the third Explore slide and returns with browser
   ];
   expect(wall()).toHaveLength(gemini4Videos.length);
   await act(async () => wall()[0].click());
-  const detail = () => document.querySelector<HTMLDialogElement>("dialog.om-hub-video-detail")!;
+  const detail = () => document.querySelector<HTMLDialogElement>("dialog[data-hub-video-detail]")!;
   const count = () => detail().textContent?.match(/(\d+) \/ \d+/)?.[1];
   expect(count()).toBe("1");
   expect(detail().querySelector<HTMLAnchorElement>('a[aria-label="Source"]')?.href).toMatch(
@@ -2116,7 +2116,7 @@ it("opens the Gemini 4 hub from the third Explore slide and returns with browser
       .querySelector<HTMLButtonElement>('button[aria-label="Close template preview"]')!
       .click(),
   );
-  expect(document.querySelector("dialog.om-hub-video-detail")).toBeNull();
+  expect(document.querySelector("dialog[data-hub-video-detail]")).toBeNull();
   expect(page().modelHub).toBe("gemini-4");
   const tab = (label: string) =>
     [...container.querySelectorAll<HTMLButtonElement>(".om-hub-videos nav button")].find(
@@ -2753,8 +2753,10 @@ it("lists each primary destination once in order, with the Image mega menu and t
   const labels = [...nav.querySelectorAll("button:not([aria-expanded]),a")].map(
     (node) => node.getAttribute("aria-label") ?? node.textContent?.trim(),
   );
-  expect(labels.slice(0, 7).join()).toBe("Explore,Workflows,Image,Video,Audio,MCP,Super Agent");
-  expect(labels.slice(7)).toEqual([
+  expect(labels.slice(0, 9).join()).toBe(
+    "Explore,Workflows,Image,Video,Audio,MCP,Nano Banana 3,HappyWan,Super Agent",
+  );
+  expect(labels.slice(9)).toEqual([
     "Game Studio",
     "Motion Studio",
     "Design Studio",
@@ -2926,11 +2928,9 @@ it("localizes every top navigation Studio label in Chinese while keeping English
   const destinations = [...nav.querySelectorAll("button:not([aria-expanded]),a")].map(
     (node) => node.getAttribute("aria-label") ?? node.textContent?.trim(),
   );
-  expect(destinations.slice(0, 4)).toEqual(["探索", "工作流", "图片", "视频"]);
-  expect(destinations.slice(4)).toEqual([
-    "音频",
-    "MCP",
-    "Super Agent",
+  const lead = "探索,工作流,图片,视频,音频,MCP,Nano Banana 3,HappyWan,Super Agent";
+  expect(destinations.slice(0, 9).join()).toBe(lead);
+  expect(destinations.slice(9)).toEqual([
     "游戏工作室",
     "Motion 工作室",
     "设计工作室",

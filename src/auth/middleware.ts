@@ -1,3 +1,4 @@
+import { cloudMcpConflictPolicy } from "../../shared/cloud-mcp-connection-policy.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import { cloudMcpPostAuthorizationInstructions } from "../../shared/integration.ts";
 import {
@@ -18,6 +19,7 @@ import {
   verifyOAuthAccessToken,
   type OAuth21Config,
 } from "./oauth21.ts";
+import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
 import type { OidcService } from "./oidc.ts";
 import { isPatToken, verifyPat } from "./pat.ts";
 import {
@@ -32,10 +34,19 @@ import type { AuthKeyValueCache, AuthStore } from "./store.ts";
 export type AuthEnv = {
   Variables: {
     auth: AuthContext;
+    browserAuthHost: BrowserAuthHost;
     previewAssetBase?: string;
     csrfTokenHash?: string;
     sessionTokenHash?: string;
   };
+};
+
+// Apply to the final response, including raw redirects, middleware rejections and Hono's error responses.
+export const authNoStore: MiddlewareHandler<AuthEnv> = async (c, next) => {
+  await next();
+  if (c.res.headers.get("Cache-Control") !== "no-store") {
+    c.header("Cache-Control", "no-store");
+  }
 };
 
 export interface AuthMiddlewareDeps {
@@ -76,9 +87,10 @@ function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string)
     postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(origin),
     patSettingsUrl: `${origin}/settings/account#tokens`,
     resourceMetadataUrl,
+    configurationInstructions: `The CLI commands below only inspect existing configuration. Follow the install guide before any configuration change. ${cloudMcpConflictPolicy}`,
     cli: {
-      codex: `codex mcp add openmotion --url '${origin}/mcp' && codex mcp login openmotion`,
-      claude: `claude mcp add --transport http --scope user openmotion '${origin}/mcp' && claude mcp login openmotion`,
+      codex: "codex mcp list --json",
+      claude: "claude mcp list",
     },
   };
 }
@@ -169,7 +181,7 @@ export async function resolveOptionalTrackingAuth(
 
     const cookies = parseCookies(request.headers.get("cookie"));
     const sessionCookie = cookies[SESSION_COOKIE_NAME];
-    if (!sessionCookie) return null;
+    if (!sessionCookie || !resolveBrowserAuthHost(deps.config, request)) return null;
 
     const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
       authMode: deps.config.AUTH_MODE,
@@ -246,6 +258,8 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
     const cookies = parseCookies(c.req.header("cookie"));
     const sessionCookie = cookies[SESSION_COOKIE_NAME];
     if (sessionCookie) {
+      const host = resolveBrowserAuthHost(deps.config, c.req.raw);
+      if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);
       try {
         const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
           authMode: deps.config.AUTH_MODE,
@@ -263,10 +277,7 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
             401,
           );
         }
-        if (
-          isMutatingMethod(c.req.method) &&
-          !verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)
-        ) {
+        if (isMutatingMethod(c.req.method) && !verifyCsrfOrigin(c.req.raw, host.origin)) {
           return c.json(
             {
               code: "FORBIDDEN",

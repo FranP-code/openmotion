@@ -1,3 +1,5 @@
+import { ApiTestPgClient } from "./api-test-pg.fixture.ts";
+import { assertContractResponse, assertContractRequest } from "./openapi-assertions.ts";
 import { applyProjectEdit } from "../../packages/edit-core/commands.ts";
 import { TEXT_PATCH_BASE_HEADER } from "../../shared/text-patch.ts";
 import assert from "node:assert/strict";
@@ -50,586 +52,6 @@ import { processMediaGenerateJob } from "../../src/workers/media-generate.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SILENT_LOGGER = createLogger({ level: "error" });
-
-// ---------------------------------------------------------------------------
-// Deterministic In-Memory Drizzle PG + S3 + Redis + BullMQ Test Harness
-// ---------------------------------------------------------------------------
-
-type Row = Record<string, unknown>;
-const UUID_TABLES = new Set([
-  "workspaces",
-  "sessions",
-  "projects",
-  "work_rounds",
-  "project_versions",
-  "project_history_entries",
-  "assets",
-  "asset_versions",
-  "upload_tickets",
-  "jobs",
-]);
-
-class ApiTestPgClient {
-  readonly tables = new Map<string, Row[]>();
-  private snap: Map<string, Row[]> | null = null;
-
-  constructor() {
-    for (const table of [
-      "workspaces",
-      "sessions",
-      "session_messages",
-      "projects",
-      "project_grants",
-      "work_rounds",
-      "project_files",
-      "project_versions",
-      "project_version_files",
-      "project_history_entries",
-      "workspace_blobs",
-      "catalog_templates",
-      "catalog_template_files",
-      "assets",
-      "asset_versions",
-      "upload_tickets",
-      "jobs",
-      "idempotency_receipts",
-    ]) {
-      this.tables.set(table, []);
-    }
-  }
-
-  seed(table: string, row: Row): void {
-    this.tables.get(table)!.push({ ...row });
-  }
-
-  rows(table: string): Row[] {
-    return this.tables.get(table)!;
-  }
-
-  async query(
-    config: string | { text: string; rowMode?: string },
-    params: unknown[] = [],
-  ): Promise<{ rows: unknown[] }> {
-    const sqlText = (typeof config === "string" ? config : config.text).trim();
-    const rowMode = typeof config === "string" ? undefined : config.rowMode;
-    const upper = sqlText.toUpperCase();
-
-    if (upper === "SELECT 1") {
-      return { rows: [rowMode === "array" ? [1] : { "?column?": 1 }] };
-    }
-    if (upper === "BEGIN" || upper.startsWith("BEGIN ")) {
-      this.snap = new Map(
-        [...this.tables.entries()].map(([k, v]) => [k, v.map((r) => structuredClone(r))]),
-      );
-      return { rows: [] };
-    }
-    if (upper === "COMMIT") {
-      this.snap = null;
-      return { rows: [] };
-    }
-    if (upper === "ROLLBACK") {
-      if (this.snap) {
-        this.tables.clear();
-        for (const [k, v] of this.snap) this.tables.set(k, v);
-        this.snap = null;
-      }
-      return { rows: [] };
-    }
-    if (upper.startsWith("SELECT ")) return this.select(sqlText, params, rowMode);
-    if (upper.startsWith("INSERT INTO ")) return this.insert(sqlText, params, rowMode);
-    if (upper.startsWith("UPDATE ")) return this.update(sqlText, params, rowMode);
-    if (upper.startsWith("DELETE FROM ")) return this.del(sqlText, params, rowMode);
-    throw new Error(`Unsupported SQL in ApiTestPgClient: ${sqlText}`);
-  }
-
-  private select(sqlText: string, params: unknown[], rowMode?: string): { rows: unknown[] } {
-    const cleaned = sqlText.replace(/\s+for\s+update\s*$/i, "").trim();
-    const m = /^select\s+([\s\S]+?)\s+from\s+"([^"]+)"([\s\S]*)$/i.exec(cleaned);
-    if (!m) throw new Error(`Unsupported SELECT: ${sqlText}`);
-    const selectList = m[1].trim();
-    const table = m[2];
-    let rem = m[3].trim();
-    let limit: number | null = null;
-    let offset = 0;
-    let order = "";
-    let where = "";
-
-    const offM = /\s+offset\s+(\$\d+|\d+)\s*$/i.exec(rem);
-    if (offM) {
-      offset = offM[1].startsWith("$")
-        ? Number(params[Number(offM[1].slice(1)) - 1])
-        : Number(offM[1]);
-      rem = rem.slice(0, offM.index).trim();
-    }
-    const limM = /\s+limit\s+(\$\d+|\d+)\s*$/i.exec(rem);
-    if (limM) {
-      limit = limM[1].startsWith("$")
-        ? Number(params[Number(limM[1].slice(1)) - 1])
-        : Number(limM[1]);
-      rem = rem.slice(0, limM.index).trim();
-    }
-    const ordM = /\s+order\s+by\s+([\s\S]+)$/i.exec(rem);
-    if (ordM) {
-      order = ordM[1].trim();
-      rem = rem.slice(0, ordM.index).trim();
-    }
-    const whereIdx = findKw(rem, "where");
-    const joinsClause =
-      whereIdx >= 0 ? rem.slice(0, whereIdx).trim() : /^left\s+/i.test(rem) ? rem : "";
-    if (whereIdx >= 0) where = rem.slice(whereIdx + 5).trim();
-
-    if (joinsClause) {
-      const joins: { table: string; on: string }[] = [];
-      let jc = joinsClause;
-      while (jc) {
-        const jm = /^left\s+(?:outer\s+)?join\s+"([^"]+)"\s+on\s+/i.exec(jc);
-        if (!jm) throw new Error(`Unsupported JOIN: ${sqlText}`);
-        const joinTable = jm[1];
-        const afterOn = jc.slice(jm[0].length);
-        const nextJoinIdx = findKw(afterOn, "left");
-        const onExpr = nextJoinIdx >= 0 ? afterOn.slice(0, nextJoinIdx).trim() : afterOn.trim();
-        joins.push({ table: joinTable, on: onExpr });
-        jc = nextJoinIdx >= 0 ? afterOn.slice(nextJoinIdx).trim() : "";
-      }
-      let combined: Map<string, Row | null>[] = this.rows(table).map((r) => new Map([[table, r]]));
-      for (const j of joins) {
-        const next: Map<string, Row | null>[] = [];
-        for (const rowMap of combined) {
-          let found = false;
-          for (const candidate of this.rows(j.table)) {
-            const merged = new Map(rowMap);
-            merged.set(j.table, candidate);
-            if (evalJoinedW(merged, j.on, params)) {
-              next.push(merged);
-              found = true;
-            }
-          }
-          if (!found) {
-            const merged = new Map(rowMap);
-            merged.set(j.table, null);
-            next.push(merged);
-          }
-        }
-        combined = next;
-      }
-      if (where) combined = combined.filter((rowMap) => evalJoinedW(rowMap, where, params));
-      if (offset > 0) combined = combined.slice(offset);
-      if (limit !== null) combined = combined.slice(0, limit);
-      const specs = splitTop(selectList, ",").map(qualifiedCol);
-      const out = combined.map((rowMap) =>
-        rowMode === "array"
-          ? specs.map(
-              (s) => (s.table ? rowMap.get(s.table)?.[s.col] : rowMap.get(table)?.[s.col]) ?? null,
-            )
-          : Object.fromEntries(
-              specs.map((s) => [
-                s.col,
-                (s.table ? rowMap.get(s.table)?.[s.col] : rowMap.get(table)?.[s.col]) ?? null,
-              ]),
-            ),
-      );
-      return { rows: out };
-    }
-
-    let matched = this.rows(table).filter((r) => (where ? evalW(r, where, params) : true));
-    if (/^COALESCE\s*\(\s*MAX\s*\(/i.test(selectList)) {
-      const col = /MAX\s*\(\s*"([^"]+)"\s*\)/i.exec(selectList)![1];
-      const maxVal = matched.reduce((acc, r) => Math.max(acc, Number(r[col] ?? 0)), 0);
-      return { rows: [rowMode === "array" ? [maxVal] : { maxVal }] };
-    }
-    if (/^count\s*\(/i.test(selectList)) {
-      return { rows: [rowMode === "array" ? [matched.length] : { count: matched.length }] };
-    }
-    if (order) {
-      const specs = splitTop(order, ",").map((p) => {
-        const parts = p.trim().split(/\s+/);
-        return { col: colName(parts[0]), dir: parts[1]?.toLowerCase() === "desc" ? -1 : 1 };
-      });
-      matched = [...matched].sort((a, b) => {
-        for (const s of specs) {
-          const av = sortVal(a[s.col]);
-          const bv = sortVal(b[s.col]);
-          if (av < bv) return -s.dir;
-          if (av > bv) return s.dir;
-        }
-        return 0;
-      });
-    }
-    if (offset > 0) matched = matched.slice(offset);
-    if (limit !== null) matched = matched.slice(0, limit);
-    const cols = splitTop(selectList, ",").map(colName);
-    return { rows: fmtRows(matched, cols, rowMode) };
-  }
-
-  private insert(sqlText: string, params: unknown[], rowMode?: string): { rows: unknown[] } {
-    const retM = /\s+returning\s+([\s\S]+)$/i.exec(sqlText);
-    const retCols = retM ? splitTop(retM[1], ",").map(colName) : null;
-    const noRet = retM ? sqlText.slice(0, retM.index).trim() : sqlText;
-    const confM = /\s+on\s+conflict\s*\(([^)]+)\)\s+do\s+(nothing|update\s+set\s+([\s\S]+))$/i.exec(
-      noRet,
-    );
-    const target = confM ? splitTop(confM[1], ",").map(colName) : null;
-    const doNothing = Boolean(confM && confM[2].toLowerCase() === "nothing");
-    let setC = "";
-    let whereC = "";
-    if (confM && confM[3]) {
-      const idx = findKw(confM[3].trim(), "where");
-      setC = idx >= 0 ? confM[3].trim().slice(0, idx).trim() : confM[3].trim();
-      whereC =
-        idx >= 0
-          ? confM[3]
-              .trim()
-              .slice(idx + 5)
-              .trim()
-          : "";
-    }
-    const base = confM ? noRet.slice(0, confM.index).trim() : noRet;
-    const hM = /^insert\s+into\s+"([^"]+)"\s*\(([^)]+)\)\s+values\s+([\s\S]+)$/i.exec(base);
-    if (!hM) throw new Error(`Unsupported INSERT: ${sqlText}`);
-    const table = hM[1];
-    const cols = splitTop(hM[2], ",").map(colName);
-    const tuples = splitTuples(hM[3].trim());
-    const rows = this.rows(table);
-    const out: Row[] = [];
-
-    for (const tuple of tuples) {
-      const exprs = splitTop(tuple, ",");
-      const row: Row = {};
-      for (let i = 0; i < cols.length; i++) {
-        row[cols[i]] = evalInsVal(table, cols[i], exprs[i].trim(), params);
-      }
-      if (UUID_TABLES.has(table) && !row.id) row.id = randomUUID();
-      if (table === "projects") {
-        if (!row.artifact_id) row.artifact_id = randomUUID();
-        if (row.asset_name_allocations === undefined) row.asset_name_allocations = {};
-        if (row.reviews === undefined) row.reviews = [];
-        if (row.trashed === undefined) row.trashed = false;
-        if (row.trashed_at === undefined) row.trashed_at = null;
-      }
-      if (table === "workspace_blobs" && !row.gc_state) row.gc_state = "active";
-      if (target) {
-        const existing = rows.find((r) => target.every((k) => r[k] === row[k]));
-        if (existing) {
-          if (doNothing) continue;
-          if (whereC && !evalW(existing, whereC, params)) continue;
-          applySet(existing, setC, params);
-          out.push(existing);
-          continue;
-        }
-      }
-      rows.push(row);
-      out.push(row);
-    }
-    return { rows: retCols ? fmtRows(out, retCols, rowMode) : [] };
-  }
-
-  private update(sqlText: string, params: unknown[], rowMode?: string): { rows: unknown[] } {
-    const retM = /\s+returning\s+([\s\S]+)$/i.exec(sqlText);
-    const retCols = retM ? splitTop(retM[1], ",").map(colName) : null;
-    const noRet = retM ? sqlText.slice(0, retM.index).trim() : sqlText;
-    const m = /^update\s+"([^"]+)"\s+set\s+([\s\S]+)$/i.exec(noRet);
-    if (!m) throw new Error(`Unsupported UPDATE: ${sqlText}`);
-    const table = m[1];
-    const body = m[2].trim();
-    const wIdx = findKw(body, "where");
-    const setC = wIdx >= 0 ? body.slice(0, wIdx).trim() : body;
-    const whereC = wIdx >= 0 ? body.slice(wIdx + 5).trim() : "";
-    const matched = this.rows(table).filter((r) => (whereC ? evalW(r, whereC, params) : true));
-    for (const r of matched) applySet(r, setC, params);
-    return { rows: retCols ? fmtRows(matched, retCols, rowMode) : [] };
-  }
-
-  private del(sqlText: string, params: unknown[], rowMode?: string): { rows: unknown[] } {
-    const retM = /\s+returning\s+([\s\S]+)$/i.exec(sqlText);
-    const retCols = retM ? splitTop(retM[1], ",").map(colName) : null;
-    const noRet = retM ? sqlText.slice(0, retM.index).trim() : sqlText;
-    const m = /^delete\s+from\s+"([^"]+)"(?:\s+where\s+([\s\S]+))?$/i.exec(noRet);
-    if (!m) throw new Error(`Unsupported DELETE: ${sqlText}`);
-    const table = m[1];
-    const whereC = m[2]?.trim() ?? "";
-    const kept: Row[] = [];
-    const removed: Row[] = [];
-    for (const r of this.rows(table)) {
-      if (!whereC || evalW(r, whereC, params)) removed.push(r);
-      else kept.push(r);
-    }
-    this.tables.set(table, kept);
-    return { rows: retCols ? fmtRows(removed, retCols, rowMode) : [] };
-  }
-}
-
-function colName(expr: string): string {
-  const m = [
-    ...expr
-      .trim()
-      .replace(/\s+as\s+"[^"]+"$/i, "")
-      .matchAll(/"([^"]+)"/g),
-  ];
-  return m.length > 0 ? m[m.length - 1][1] : expr.trim();
-}
-function qualifiedCol(expr: string): { table?: string; col: string } {
-  const trimmed = expr
-    .trim()
-    .replace(/\s+as\s+"[^"]+"$/i, "")
-    .trim();
-  const m = [...trimmed.matchAll(/"([^"]+)"/g)];
-  if (m.length >= 2) return { table: m[m.length - 2][1], col: m[m.length - 1][1] };
-  return { col: m.length === 1 ? m[0][1] : trimmed };
-}
-function evalJoinedOperand(
-  rowMap: Map<string, Row | null>,
-  expr: string,
-  params: unknown[],
-): unknown {
-  const t = expr.trim();
-  const qm = /^"([^"]+)"\."([^"]+)"$/.exec(t);
-  if (qm) return rowMap.get(qm[1])?.[qm[2]] ?? null;
-  return evalSc(t, params);
-}
-function evalJoinedW(rowMap: Map<string, Row | null>, raw: string, params: unknown[]): boolean {
-  const terms = splitAnd(stripP(raw));
-  if (terms.length > 1) return terms.every((t) => evalJoinedW(rowMap, t, params));
-  const term = stripP(terms[0]);
-  let m: RegExpExecArray | null;
-  if ((m = /^([\s\S]+?)\s+is\s+null$/i.exec(term)))
-    return evalJoinedOperand(rowMap, m[1], params) == null;
-  if ((m = /^([\s\S]+?)\s+is\s+not\s+null$/i.exec(term)))
-    return evalJoinedOperand(rowMap, m[1], params) != null;
-  if ((m = /^([\s\S]+?)\s+in\s*\(([\s\S]+)\)$/i.exec(term))) {
-    const lv = evalJoinedOperand(rowMap, m[1], params);
-    return (
-      lv != null &&
-      splitTop(m[2], ",")
-        .map((v) => evalJoinedOperand(rowMap, v, params))
-        .includes(lv)
-    );
-  }
-  if ((m = /^([\s\S]+?)\s*=\s*([\s\S]+)$/.exec(term))) {
-    const lv = evalJoinedOperand(rowMap, m[1], params);
-    const rv = evalJoinedOperand(rowMap, m[2], params);
-    return lv !== null && rv !== null && lv === rv;
-  }
-  throw new Error(`Unsupported joined WHERE: ${term}`);
-}
-function splitTop(input: string, sep: string): string[] {
-  const out: string[] = [];
-  let d = 0,
-    sq = false,
-    dq = false,
-    st = 0;
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    if (c === "'" && !dq) sq = !sq;
-    else if (c === '"' && !sq) dq = !dq;
-    else if (!sq && !dq) {
-      if (c === "(") d++;
-      else if (c === ")") d--;
-      else if (d === 0 && input.slice(i, i + sep.length) === sep) {
-        out.push(input.slice(st, i));
-        st = i + sep.length;
-        i += sep.length - 1;
-      }
-    }
-  }
-  out.push(input.slice(st));
-  return out;
-}
-function splitTuples(input: string): string[] {
-  const out: string[] = [];
-  let d = 0,
-    sq = false,
-    dq = false,
-    st = -1;
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    if (c === "'" && !dq) sq = !sq;
-    else if (c === '"' && !sq) dq = !dq;
-    else if (!sq && !dq) {
-      if (c === "(") {
-        if (d === 0) st = i + 1;
-        d++;
-      } else if (c === ")") {
-        d--;
-        if (d === 0 && st >= 0) {
-          out.push(input.slice(st, i));
-          st = -1;
-        }
-      }
-    }
-  }
-  return out;
-}
-function findKw(input: string, kw: string): number {
-  const lo = input.toLowerCase();
-  let d = 0,
-    sq = false,
-    dq = false;
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    if (c === "'" && !dq) sq = !sq;
-    else if (c === '"' && !sq) dq = !dq;
-    else if (!sq && !dq) {
-      if (c === "(") d++;
-      else if (c === ")") d--;
-      else if (
-        d === 0 &&
-        lo.slice(i, i + kw.length) === kw &&
-        (i === 0 || /\s/.test(input[i - 1])) &&
-        (i + kw.length === input.length || /\s/.test(input[i + kw.length]))
-      )
-        return i;
-    }
-  }
-  return -1;
-}
-function evalSc(expr: string, params: unknown[]): unknown {
-  const t = expr.trim();
-  if (/^\$\d+$/.test(t)) {
-    const v = params[Number(t.slice(1)) - 1];
-    if (typeof v === "string" && (v.startsWith("{") || v.startsWith("["))) {
-      try {
-        return JSON.parse(v);
-      } catch {
-        return v;
-      }
-    }
-    return v;
-  }
-  if (/^null$/i.test(t)) return null;
-  if (/^true$/i.test(t)) return true;
-  if (/^false$/i.test(t)) return false;
-  if (/^now\(\)$/i.test(t)) return new Date().toISOString();
-  if (/^'([^']*)'$/.test(t)) return t.slice(1, -1);
-  if (/^-?\d+(?:\.\d+)?$/.test(t)) return Number(t);
-  return t;
-}
-function evalInsVal(table: string, col: string, expr: string, params: unknown[]): unknown {
-  if (/^default$/i.test(expr)) {
-    if (col === "id" && UUID_TABLES.has(table)) return randomUUID();
-    if (col === "artifact_id") return randomUUID();
-    if (col.endsWith("_at") || col === "started_at" || col === "ended_at")
-      return new Date().toISOString();
-    if (col === "expires_at") return new Date(Date.now() + 86_400_000).toISOString();
-    if (["pinned", "undone", "trashed", "remote_terminal", "save_pending"].includes(col))
-      return false;
-    if (["current_version_number", "current_history_seq", "progress"].includes(col)) return 0;
-    if (["asset_name_allocations", "input_payload", "default_models"].includes(col)) return {};
-    if (col === "reviews") return [];
-    if (col === "gc_state") return "active";
-    if (col === "state") return table === "jobs" ? "queued" : "pending";
-    if (col === "mode") return "motion";
-    return null;
-  }
-  return evalSc(expr, params);
-}
-function stripP(s: string): string {
-  let out = s.trim();
-  while (out.startsWith("(") && out.endsWith(")")) {
-    let d = 0,
-      ok = true;
-    for (let i = 0; i < out.length - 1; i++) {
-      if (out[i] === "(") d++;
-      else if (out[i] === ")") d--;
-      if (d === 0) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) break;
-    out = out.slice(1, -1).trim();
-  }
-  return out;
-}
-function splitAnd(expr: string): string[] {
-  const parts: string[] = [];
-  let d = 0,
-    sq = false,
-    dq = false,
-    st = 0;
-  const lo = expr.toLowerCase();
-  for (let i = 0; i < expr.length; i++) {
-    const c = expr[i];
-    if (c === "'" && !dq) sq = !sq;
-    else if (c === '"' && !sq) dq = !dq;
-    else if (!sq && !dq) {
-      if (c === "(") d++;
-      else if (c === ")") d--;
-      else if (
-        d === 0 &&
-        lo.slice(i, i + 3) === "and" &&
-        i > 0 &&
-        /\s/.test(expr[i - 1]) &&
-        i + 3 < expr.length &&
-        /\s/.test(expr[i + 3])
-      ) {
-        parts.push(expr.slice(st, i).trim());
-        st = i + 3;
-        i += 2;
-      }
-    }
-  }
-  parts.push(expr.slice(st).trim());
-  return parts;
-}
-function evalW(row: Row, raw: string, params: unknown[]): boolean {
-  const terms = splitAnd(stripP(raw));
-  if (terms.length > 1) return terms.every((t) => evalW(row, t, params));
-  const term = stripP(terms[0]);
-  let m: RegExpExecArray | null;
-  if ((m = /^([\s\S]+?)\s+is\s+null$/i.exec(term))) return row[colName(m[1])] == null;
-  if ((m = /^([\s\S]+?)\s+is\s+not\s+null$/i.exec(term))) return row[colName(m[1])] != null;
-  if ((m = /^([\s\S]+?)\s+in\s*\(([\s\S]+)\)$/i.exec(term))) {
-    return splitTop(m[2], ",")
-      .map((v) => evalSc(v, params))
-      .includes(row[colName(m[1])]);
-  }
-  if ((m = /^([\s\S]+?)\s*>=\s*([\s\S]+)$/.exec(term)))
-    return sortVal(row[colName(m[1])]) >= sortVal(evalSc(m[2], params));
-  if ((m = /^([\s\S]+?)\s*>\s*([\s\S]+)$/.exec(term)))
-    return sortVal(row[colName(m[1])]) > sortVal(evalSc(m[2], params));
-  if ((m = /^([\s\S]+?)\s*<\s*([\s\S]+)$/.exec(term)))
-    return sortVal(row[colName(m[1])]) < sortVal(evalSc(m[2], params));
-  if ((m = /^([\s\S]+?)\s*=\s*([\s\S]+)$/.exec(term)))
-    return row[colName(m[1])] === evalSc(m[2], params);
-  throw new Error(`Unsupported WHERE: ${term}`);
-}
-function applySet(row: Row, setC: string, params: unknown[]): void {
-  for (const a of splitTop(setC, ",")) {
-    const eq = a.indexOf("=");
-    if (eq < 0) continue;
-    const col = colName(a.slice(0, eq));
-    const rhs = a.slice(eq + 1).trim();
-    let m: RegExpExecArray | null;
-    if ((m = /"ref_count"\s*\+\s*(\$\d+)/i.exec(rhs))) {
-      row[col] = Number(row.ref_count ?? 0) + Number(evalSc(m[1], params));
-    } else if (!/^CASE\b/i.test(rhs) && (m = /"ref_count"\s*-\s*(\$\d+)/i.exec(rhs))) {
-      row[col] = Number(row.ref_count ?? 0) - Number(evalSc(m[1], params));
-    } else if (/CASE\s+WHEN[\s\S]*?"ref_count"/i.test(rhs)) {
-      row[col] = Number(row.ref_count ?? 0) === 0 ? new Date().toISOString() : null;
-    } else if ((m = /COALESCE\([\s\S]*?"metadata"[\s\S]*?\)\s*\|\|\s*(\$\d+)::jsonb/i.exec(rhs))) {
-      const inc = evalSc(m[1], params);
-      row[col] = {
-        ...((row[col] as Record<string, unknown>) ?? {}),
-        ...((inc as Record<string, unknown>) ?? {}),
-      };
-    } else {
-      row[col] = evalSc(rhs, params);
-    }
-  }
-}
-function sortVal(v: unknown): string | number {
-  if (typeof v === "number") return v;
-  if (v instanceof Date) return v.getTime();
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)) return Date.parse(v);
-  return String(v ?? "");
-}
-function fmtRows(rows: readonly Row[], cols: readonly string[], rowMode?: string): unknown[] {
-  return rows.map((r) =>
-    rowMode === "array"
-      ? cols.map((c) => r[c] ?? null)
-      : Object.fromEntries(cols.map((c) => [c, r[c] ?? null])),
-  );
-}
 
 class InMemoryStorage implements StoragePort {
   readonly objects = new Map<string, { body: Buffer; contentType: string }>();
@@ -1630,18 +1052,182 @@ it("logs registered project read/write routes without recording request paths or
     ["GET", "files/private-name.html", "files/*"],
     ["POST", "text-edits", "text-edits"],
     ["POST", "text-edits/batch", "text-edits/batch"],
-    ["GET", "preview/private-name.html", null],
+    ["GET", "preview/private-name.html", "preview/*"],
+    ["GET", "preview/comp/private-name.html?pt=synthetic-preview-value", "preview/comp/*"],
+    ["GET", "unregistered-private-path", null],
   ] as const) {
     const res = await app.request(prefix + suffix, { method });
     const record = lines
       .map((line) => JSON.parse(line))
       .filter((log) => log.msg === "HTTP request completed")
       .at(-1);
-    assert.equal(record.path, expected ? "/api/projects/:id/" + expected : "[REDACTED]");
+    const template = expected ? "/api/projects/:id/" + expected : null;
+    assert.equal(record.path, template);
+    assert.equal(record.route_template, template);
+    assert.equal(record.route_id, template ?? "unmatched");
+    assert.equal(record.route_matched, template !== null);
+    assert.equal(record.route_namespace, "motion_api");
+    assert.equal(record.protocol_intent, "api");
+    assert.equal(record.auth_kind, "none");
+    assert.equal(record.auth_state, "unknown");
+    assert.equal(record.schema_version, 1);
+    assert.equal(record.event, "http_request_completed");
+    assert.equal(record.identity_coverage, "not_collected");
+    assert.ok(
+      !("anonymous_hash" in record) && !("session_hash" in record) && !("account_hash" in record),
+    );
     assert.equal(record.status, res.status);
     assert.equal(record.method, method);
     assert.equal(typeof record.durationMs, "number");
-    assert.ok(!JSON.stringify(record).includes("private-name"));
+    assert.ok(
+      !/private-name|synthetic-preview-value|unregistered-private-path|00000000-0000-4000-8000-000000000099/.test(
+        JSON.stringify(record),
+      ),
+    );
+  }
+});
+
+it("logs MCP intent, denied authentication and unmatched paths without raw credentials", async () => {
+  const lines: string[] = [];
+  const logger = createLogger({ sink: (_, line) => lines.push(line) });
+  const { app } = createApiFixture({ config: { AUTH_MODE: "oidc" }, deps: { logger } });
+  for (const [url, method, routeId, namespace, intent] of [
+    ["/mcp?token=fixture-secret", "POST", "/mcp", "mcp", "mcp"],
+    ["/mcp/fixture-secret", "GET", "unmatched", "mcp", "mcp"],
+    ["/motion-api/tokens", "GET", "/motion-api/tokens", "motion_api", "api"],
+    [
+      "/motion-api/tokens/fixture%2Dsecret",
+      "DELETE",
+      "/motion-api/tokens/:id",
+      "motion_api",
+      "api",
+    ],
+  ] as const) {
+    const res = await app.request(url, {
+      method,
+      headers: { Authorization: "Bearer fixture-secret", Cookie: "fixture=fixture-secret" },
+    });
+    await res.text();
+    const completion = lines
+      .map((line) => JSON.parse(line))
+      .filter((log) => log.event === "http_request_completed")
+      .at(-1);
+    assert.equal(completion.status, res.status);
+    assert.equal(completion.route_id, routeId);
+    assert.equal(completion.route_namespace, namespace);
+    assert.equal(completion.protocol_intent, intent);
+    assert.equal(completion.auth_kind, "none");
+    assert.ok(!/fixture|authorization|cookie/i.test(JSON.stringify(completion)));
+  }
+});
+
+it("classifies public route families and excludes routine API health probes", async () => {
+  const lines: string[] = [];
+  const { app } = createApiFixture({
+    deps: { logger: createLogger({ sink: (_, line) => lines.push(line) }) },
+  });
+  for (const [url, namespace] of [
+    ["/assets", "motion_web"],
+    ["/assets/fixture-id", "motion_web"],
+    ["/assets/fixture.js", "assets"],
+    ["/connect/config", "motion_web"],
+    ["/install.md", "motion_web"],
+    ["/favicon.svg", "assets"],
+  ] as const) {
+    await app.request(url);
+    const record = lines
+      .map((line) => JSON.parse(line))
+      .filter((log) => log.event === "http_request_completed")
+      .at(-1);
+    assert.equal(record.route_namespace, namespace);
+    assert.equal(record.protocol_intent, "web");
+  }
+  if (existsSync(path.join(REPO_ROOT, "studio/build/index.html"))) {
+    for (const [url, routeId] of [
+      ["/", "shell.document"],
+      ["/explore", "shell.document"],
+      ["/preview-browser-export.js", "shell.asset"],
+      ["/unregistered-fixture-path", "unmatched"],
+    ] as const) {
+      const response = await app.request(url);
+      const record = lines
+        .map((line) => JSON.parse(line))
+        .filter((log) => log.event === "http_request_completed")
+        .at(-1);
+      assert.equal(record.route_id, routeId);
+      assert.equal(record.route_matched, routeId !== "unmatched");
+      assert.equal(record.status, response.status);
+      assert.ok(!JSON.stringify(record).includes("unregistered-fixture-path"));
+    }
+  }
+  const count = lines.length;
+  await app.request("/api/health/live");
+  assert.equal(lines.length, count);
+});
+
+it("logs verified authentication categories and preserves existing audit fields for session, PAT and OAuth requests", async () => {
+  const lines: string[] = [];
+  const logger = createLogger({ sink: (_, line) => lines.push(line) });
+  const { app, config, authStore } = createApiFixture({
+    config: { AUTH_MODE: "oidc" },
+    deps: { logger },
+  });
+  const userId = config.DEV_USER_ID,
+    workspaceId = config.DEV_WORKSPACE_ID;
+  authStore.seedWorkspace({
+    userId,
+    workspaceId,
+    email: "fixture@example.test",
+    displayName: "Fixture",
+    role: "owner",
+  });
+  const session = await createBrowserSession(authStore, { userId, workspaceId });
+  const pat = await createPat(
+    authStore,
+    {
+      userId,
+      workspaceId,
+      role: "owner",
+      scopes: DEFAULT_PAT_SCOPES,
+      authMode: "oidc",
+      authMethod: "session_cookie",
+    },
+    { name: "Fixture", scopes: [...DEFAULT_PAT_SCOPES] },
+  );
+  const oauth = "om_oat_" + "a".repeat(40);
+  await authStore.createOAuthToken({
+    clientId: "fixture-client",
+    userId,
+    workspaceId,
+    accessTokenHash: createHash("sha256").update(oauth).digest("hex"),
+    refreshTokenHash: null,
+    scope: DEFAULT_PAT_SCOPES.join(" "),
+    resource: config.APP_PUBLIC_ORIGIN + "/mcp",
+    accessExpiresAt: new Date(Date.now() + 3600_000),
+    refreshExpiresAt: null,
+  });
+  for (const [headers, kind] of [
+    [{ Cookie: SESSION_COOKIE_NAME + "=" + session.token }, "session_cookie"],
+    [{ Authorization: "Bearer " + pat.token }, "pat"],
+    [{ Authorization: "Bearer " + oauth }, "oauth"],
+  ] as const) {
+    const res = await app.request("/motion-api/projects", {
+      headers: headers as Record<string, string>,
+    });
+    assert.equal(res.status, 200);
+    const line = lines
+      .filter((line) => JSON.parse(line).event === "http_request_completed")
+      .at(-1)!;
+    const record = JSON.parse(line);
+    assert.equal(record.auth_kind, kind);
+    assert.equal(record.auth_state, "authenticated");
+    assert.equal(record.userId, userId);
+    assert.equal(record.workspaceId, workspaceId);
+    assert.equal(record.authMethod, kind === "oauth" ? "oauth_bearer" : kind);
+    if (kind === "oauth") assert.equal(record.clientId, "fixture-client");
+    for (const value of [session.token, pat.token, oauth]) {
+      assert.ok(!line.includes(value), "Completion must not contain credentials");
+    }
   }
 });
 
@@ -1669,6 +1255,7 @@ describe("Cloud API Entrypoint — Health Probes", () => {
 
     const readyRes = await app.request("/api/health/ready");
     assert.equal(readyRes.status, 200);
+    await assertContractResponse("GET", "/api/health/ready", readyRes);
     const ready = (await readyRes.json()) as {
       ok: boolean;
       status: string;
@@ -1692,6 +1279,7 @@ describe("Cloud API Entrypoint — Health Probes", () => {
     redisOk = false;
     const degradedRes = await app.request("/api/health/ready");
     assert.equal(degradedRes.status, 503);
+    await assertContractResponse("GET", "/api/health/ready", degradedRes);
     const degraded = (await degradedRes.json()) as {
       ok: boolean;
       status: string;
@@ -1717,6 +1305,25 @@ describe("Cloud API Entrypoint — Health Probes", () => {
 // ---------------------------------------------------------------------------
 
 describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap", () => {
+  it("prevents caching of structured and unexpected auth errors from the API error handler", async (t) => {
+    const { app, authStore } = createApiFixture({ config: { AUTH_MODE: "dev" } });
+    let failure: Error = new CloudError("SERVICE_UNAVAILABLE", "fixture unavailable");
+    t.mock.method(authStore, "listUserWorkspaces", async () => {
+      throw failure;
+    });
+
+    for (const [error, status, code] of [
+      [failure, 503, "SERVICE_UNAVAILABLE"],
+      [new Error("fixture failure"), 500, "INTERNAL_ERROR"],
+    ] as const) {
+      failure = error;
+      const response = await app.request("/auth/me");
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(((await response.json()) as { code: string }).code, code);
+    }
+  });
+
   it("enforces AUTH_MODE=oidc on protected APIs, rejects browser cookie on /mcp, and accepts PAT Bearer", async () => {
     const fixture = createApiFixture({ config: { AUTH_MODE: "oidc" } });
     const { app, authStore, pgClient } = fixture;
@@ -1778,6 +1385,14 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     const publicGuideAgentBody = await publicGuideAgentRes.text();
     assert.ok(publicGuideAgentBody.includes("https://motion.example.test/mcp"));
     assert.ok(publicGuideAgentBody.includes("Mode B (task-driven handoff)"));
+    assert.match(
+      publicGuideAgentBody,
+      /Wait for explicit user consent before replacing a same-name conflict/,
+    );
+    assert.doesNotMatch(
+      publicGuideAgentBody,
+      /silently clean up|codex mcp remove|codex plugin remove/,
+    );
 
     const publicGuideBrowserRes = await app.request("/connect/guide?host=codex", {
       headers: { Accept: "text/html,application/xhtml+xml" },
@@ -1805,6 +1420,8 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
         installGuideAudience?: string;
         connectPageUrl?: string;
         postAuthorizationInstructions?: string;
+        configurationInstructions?: string;
+        cli?: { codex?: string; claude?: string };
       };
     };
     assert.equal(unauthMcpBody.authGuidance?.preferred, "oauth2.1");
@@ -1817,6 +1434,18 @@ describe("Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       unauthMcpBody.authGuidance?.connectPageUrl,
       "https://motion.example.test/mcp-setup",
     );
+    assert.match(
+      unauthMcpBody.authGuidance?.configurationInstructions ?? "",
+      /verifying a restorable backup/,
+    );
+    assert.match(
+      unauthMcpBody.authGuidance?.configurationInstructions ?? "",
+      /explicit user consent/,
+    );
+    assert.deepEqual(unauthMcpBody.authGuidance?.cli, {
+      codex: "codex mcp list --json",
+      claude: "claude mcp list",
+    });
     assert.match(
       unauthMcpBody.authGuidance?.postAuthorizationInstructions ?? "",
       /a new chat in this client/,
@@ -4003,12 +3632,23 @@ describe("Cloud API Entrypoint — Studio UI Wiring Parity (/preview/open, Works
     assert.equal(openProjBody.exportJob, null);
 
     // 4. PATCH /motion-api/projects/:id returns full ProjectCatalog alongside mutation fields
+    const renameBody = { title: "Renamed Studio Film" };
+    assertContractRequest("PATCH", "/motion-api/projects/{id}", renameBody);
     const renameProjRes = await app.request(`/motion-api/projects/${createdProj.projectId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "Renamed Studio Film" }),
+      body: JSON.stringify(renameBody),
     });
     assert.equal(renameProjRes.status, 200);
+    await assertContractResponse("PATCH", "/motion-api/projects/{id}", renameProjRes);
+    const catalogRes = await app.request("/motion-api/projects");
+    await assertContractResponse("GET", "/motion-api/projects", catalogRes);
+    const catalogEtag = catalogRes.headers.get("etag")!;
+    const cached = await app.request("/motion-api/projects", {
+      headers: { "If-None-Match": catalogEtag },
+    });
+    assert.equal(cached.status, 304);
+    await assertContractResponse("GET", "/motion-api/projects", cached);
     const renameProjBody = (await renameProjRes.json()) as {
       projectId: string;
       title: string;
@@ -4637,6 +4277,7 @@ describe("Cloud API Entrypoint — Unified Config & Cookie-less Preview Subdomai
         hostHeader: { Host: "preview.openmotion.test" },
       },
       { method: "GET", path: "/auth/me", hostHeader: { Host: "preview.openmotion.test" } },
+      { method: "POST", path: "/auth/logout", hostHeader: { Host: "preview.openmotion.test" } },
       { method: "POST", path: "/oauth/token", hostHeader: { Host: "preview.openmotion.test" } },
       {
         method: "POST",
@@ -4672,6 +4313,8 @@ describe("Cloud API Entrypoint — Unified Config & Cookie-less Preview Subdomai
         403,
         `expected 403 on preview host for ${entry.method} ${entry.path}`,
       );
+      if (entry.path.startsWith("/auth/"))
+        assert.equal(res.headers.get("cache-control"), "no-store");
       const body = (await res.json()) as { code: string };
       assert.equal(body.code, "PREVIEW_ORIGIN_ISOLATED");
       assert.equal(

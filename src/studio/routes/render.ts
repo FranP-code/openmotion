@@ -1,3 +1,5 @@
+import { mapJobStateToStudioStatus } from "./render-status.ts";
+import { motionHttpPaths as httpPaths } from "../../openapi/paths.ts";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -31,22 +33,6 @@ const ACTIVE_JOB_STATES: readonly JobState[] = ["queued", "running", "cancelling
 const RENDER_WORKER_HEALTH_WINDOW_MS = 60_000;
 const STALE_ORPHAN_RENDER_MS = 60_000;
 const DEFAULT_RENDER_PROGRESS_KEEPALIVE_MS = 20_000;
-
-function mapJobStateToStudioStatus(state: JobState): string {
-  switch (state) {
-    case "queued":
-    case "running":
-      return "rendering";
-    case "cancelling":
-      return "cancelling";
-    case "completed":
-      return "complete";
-    case "failed":
-      return "failed";
-    case "cancelled":
-      return "cancelled";
-  }
-}
 
 function isTerminalState(state: string): boolean {
   return state === "completed" || state === "failed" || state === "cancelled";
@@ -177,7 +163,7 @@ export function createStudioRenderRoutes(
   const app = new Hono<{ Variables: StudioVariables }>();
 
   // POST /api/projects/:id/render — Create export job in PG & enqueue to render-export queue.
-  app.post("/api/projects/:id/render", async (c) => {
+  app.post(httpPaths.render, async (c) => {
     const auth = await getAuthContext(c, deps, { scope: "exports:write", minRole: "editor" });
     const projectId = c.req.param("id");
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as EncoderOptionsBody & {
@@ -480,7 +466,7 @@ export function createStudioRenderRoutes(
   });
 
   // GET /api/projects/:id/renders — List non-deleted export render attempts for a project.
-  app.get("/api/projects/:id/renders", async (c) => {
+  app.get(httpPaths.renders, async (c) => {
     const auth = await getAuthContext(c, deps, { scope: "projects:read" });
     const projectId = c.req.param("id");
     await loadProjectOrThrow(deps.db, auth.workspaceId, projectId, {
@@ -817,7 +803,7 @@ export function createStudioRenderRoutes(
 
   // GET & HEAD /api/render/:jobId/:action{view|download}
   // Hono v4 dispatches HEAD via GET; answer HEAD DIRECTLY from PG metadata — NEVER 302 to GET-signed S3 URL!
-  app.get("/api/render/:jobId/:action{view|download}", async (c) => {
+  app.get(httpPaths.renderFile, async (c) => {
     const auth = await getAuthContext(c, deps, { scope: "projects:read" });
     const jobId = c.req.param("jobId");
     if (!isUuid(jobId)) return c.req.method === "HEAD" ? c.body(null, 404) : c.notFound();

@@ -1,37 +1,28 @@
+import { AssetPreview } from "./AssetPreview";
 import "./assets.css";
 import { Button } from "open-design-ui/button";
 import { CreationEmblem, creationKinds } from "./AssetCreationVisuals";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  assetMediaUrl,
   assetVersion,
   type AssetReference,
   type LibraryAsset,
-  type AssetVersion,
 } from "../../../shared/asset-library";
 import type { AudioKind } from "../../../shared/audio-kind";
 import { useI18n } from "@/shell/i18n";
 import { RemixIcon } from "../icons/RemixIcons";
 import { Skeleton } from "../components/ui/Skeleton";
-import { VideoFrameThumbnail } from "../components/ui/VideoFrameThumbnail";
-import { MediaDurationBadge } from "../components/sidebar/MediaDurationBadge";
 import { Select } from "../components/ui/Select";
 import { Tooltip } from "../components/ui/Tooltip";
-import { AssetAudioPreview } from "./AssetAudioPreview";
-import { AssetHoverVideo } from "./AssetHoverVideo";
 import { SettingsDialog } from "./billing/settingsPrimitives";
 import { assetRequest } from "./assetClient";
 import { requestSignIn, useSessionClient } from "./sessionSdk";
-import { readSwrCache, writeSwrCache } from "./swrCache";
+import {
+  getPrivateCacheEpoch,
+  subscribePrivateCacheInvalidation,
+  readSwrCache,
+  writeSwrCache,
+} from "./swrCache";
 export const assetKinds = [
   { id: "all", label: "All assets", icon: "folder-open-line" },
   { id: "image", label: "Images", icon: "image-line" },
@@ -39,130 +30,6 @@ export const assetKinds = [
   { id: "audio", label: "Audio", icon: "music-2-line" },
 ] as const;
 export type AssetKind = (typeof assetKinds)[number]["id"] | "trash";
-export const AssetPreview = memo(function AssetPreview({
-  asset,
-  version = assetVersion(asset)!,
-  controls = false,
-  previewing = false,
-  autoPlay = false,
-}: {
-  asset: LibraryAsset;
-  version?: AssetVersion;
-  controls?: boolean;
-  previewing?: boolean;
-  autoPlay?: boolean;
-}) {
-  return (
-    <AssetPreviewContent
-      key={`${asset.id}/${version.id}`}
-      asset={asset}
-      version={version}
-      controls={controls}
-      previewing={previewing}
-      autoPlay={autoPlay}
-    />
-  );
-});
-function AssetPreviewContent({
-  asset,
-  version,
-  controls,
-  previewing,
-  autoPlay,
-}: {
-  asset: LibraryAsset;
-  version: AssetVersion;
-  controls: boolean;
-  previewing: boolean;
-  autoPlay: boolean;
-}) {
-  const { t } = useI18n(),
-    [failed, setFailed] = useState(false),
-    [loaded, setLoaded] = useState(false);
-  const image = useRef<HTMLImageElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const src = assetMediaUrl(asset.id, version.id);
-  useEffect(() => {
-    const element = video.current;
-    return () => element?.pause();
-  }, [src, controls, failed]);
-  useLayoutEffect(() => {
-    if (image.current?.complete && image.current.naturalWidth > 0) setLoaded(true);
-  }, [src]);
-  // Transparent results sit on a checkerboard so their cut-out edges stay visible.
-  const transparent =
-    asset.modality === "image" && version.parameters?.background === "transparent";
-  return (
-    <div
-      className="om-asset-preview om-media-surface"
-      data-kind={asset.modality}
-      data-transparent={transparent || undefined}
-    >
-      {failed ? (
-        <div className="om-empty">
-          <RemixIcon name="error-warning-line" size={24} />
-          <span>{t("Preview unavailable")}</span>
-          {controls && (
-            <Button
-              variant="ghost"
-              className="om-button h-auto"
-              onClick={(e) => {
-                e.stopPropagation();
-                setFailed(false);
-              }}
-            >
-              {t("Retry")}
-            </Button>
-          )}
-        </div>
-      ) : asset.modality === "image" ? (
-        <>
-          {!loaded && <Skeleton className="om-asset-poster-skeleton" />}
-          <img
-            ref={image}
-            className={transparent ? "motion-color-checkerboard" : undefined}
-            src={src}
-            alt={asset.name}
-            width={version.width}
-            height={version.height}
-            loading={controls ? "eager" : "lazy"}
-            decoding="async"
-            onLoad={() => setLoaded(true)}
-            onError={() => setFailed(true)}
-          />
-        </>
-      ) : controls ? (
-        asset.modality === "video" ? (
-          <video
-            ref={video}
-            src={src}
-            controls
-            autoPlay={autoPlay}
-            playsInline
-            preload="metadata"
-            onError={() => setFailed(true)}
-          />
-        ) : (
-          <AssetAudioPreview src={src} autoPlay={autoPlay} onError={() => setFailed(true)} />
-        )
-      ) : (
-        <>
-          {asset.modality === "video" ? (
-            <>
-              <VideoFrameThumbnail src={src} fallbackLabel={t("Preview unavailable")} />
-              {previewing && <AssetHoverVideo src={src} />}
-            </>
-          ) : (
-            <div className="om-asset-media-symbol">
-              <RemixIcon name="music-2-line" size={40} />
-            </div>
-          )}
-          <MediaDurationBadge duration={version.duration} className="absolute top-2 right-2" />
-        </>
-      )}
-    </div>
-  );
-}
 const assetTitleListeners = new Map<HTMLElement, (overflow: boolean) => void>();
 let sharedTitleResizeObserver: { ctor: typeof ResizeObserver; observer: ResizeObserver } | null =
   null;
@@ -274,15 +141,23 @@ export function useAssetBrowser({
   useEffect(() => {
     const onAccountChanged = () => {
       setResult(undefined);
+      setPage(0);
       setAuthRequired(false);
       setError(false);
       setRetry((v) => v + 1);
     };
-    return session?.on("accountChanged", onAccountChanged);
+    const unsubscribe = subscribePrivateCacheInvalidation(onAccountChanged);
+    const off = session?.on("accountChanged", onAccountChanged);
+    return () => {
+      unsubscribe();
+      off?.();
+    };
   }, [session]);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    const epoch = getPrivateCacheEpoch();
+    const current = () => !cancelled && epoch === getPrivateCacheEpoch();
     const cached = cacheable
       ? readSwrCache<{ assets: LibraryAsset[]; total: number; nextOffset: number | null }>(
           "private",
@@ -315,13 +190,13 @@ export function useAssetBrowser({
           limit: 40,
         })
           .then((next) => {
-            if (cancelled) return;
+            if (!current()) return;
             setAuthRequired(false);
             if (cacheable) writeSwrCache("private", cacheKey, next);
             setResult({ ...next, key: requestKey });
           })
           .catch((err: unknown) => {
-            if (cancelled) return;
+            if (!current()) return;
             const status = (err as { status?: number } | null)?.status;
             if (status === 401) {
               setResult(undefined);
@@ -332,7 +207,7 @@ export function useAssetBrowser({
             if (!cached) setError(true);
           })
           .finally(() => {
-            if (!cancelled) setLoading(false);
+            if (current()) setLoading(false);
           });
       },
       query ? 180 : 0,

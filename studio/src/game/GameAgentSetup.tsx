@@ -10,7 +10,6 @@ export function GameAgentSetup({
   configs,
   open,
   onCopyConfig,
-  onCursorInstall,
   onOpenAccountTokens,
 }: {
   clientId: GameMcpClientId;
@@ -18,7 +17,6 @@ export function GameAgentSetup({
   configs: ReturnType<typeof buildGameClientConfigs>;
   open: boolean;
   onCopyConfig: (snippet: string, label: string) => Promise<void>;
-  onCursorInstall: () => void;
   onOpenAccountTokens?: () => void;
 }) {
   const { t } = useI18n();
@@ -34,28 +32,13 @@ export function GameAgentSetup({
       </summary>
 
       <div className="om-game-launch-setup-body">
+        <p className="om-muted">
+          {t(
+            "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
+          )}
+        </p>
         {clientId === "cursor" && (
           <>
-            {configs.cursorInstallDeeplink && (
-              <div className="om-game-launch-highlight" data-testid="cursor-http-install-banner">
-                <div className="om-game-launch-highlight-copy">
-                  <strong>{t("One-click install Cloud MCP in Cursor")}</strong>
-                  <span className="om-muted">
-                    {t("Registers the Streamable HTTP endpoint directly in Cursor MCP settings.")}
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  variant="plain"
-                  className="om-game-launch-cta-primary"
-                  data-testid="cursor-one-click-install-btn"
-                  onClick={onCursorInstall}
-                >
-                  <RemixIcon name="arrow-right-up-line" size={15} />
-                  <span>{t("Install MCP in Cursor")}</span>
-                </Button>
-              </div>
-            )}
             <pre className="om-game-launch-code">{configs.cursorJson}</pre>
             <div className="om-game-launch-setup-actions">
               <Button
@@ -73,11 +56,6 @@ export function GameAgentSetup({
 
         {clientId === "codex" && (
           <>
-            <p className="om-muted">
-              {t(
-                "Run the commands below in your terminal, or let Codex configure itself via the prompt above. Switching from local OpenMotion only removes the conflicting local stdio MCP entry — local projects and unrelated skills stay intact.",
-              )}
-            </p>
             <pre className="om-game-launch-code">{configs.codexCli}</pre>
             <div className="om-game-launch-setup-actions">
               <Button
@@ -296,14 +274,6 @@ export function GameAgentSetup({
                 <RemixIcon name="file-copy-line" size={14} />
                 <span>{t("Copy configuration")}</span>
               </Button>
-              <a
-                className="om-game-launch-cta-secondary"
-                href={configs.vsCodeInstallDeeplink}
-                data-testid="vscode-one-click-install-link"
-              >
-                <RemixIcon name="arrow-right-up-line" size={14} />
-                <span>{t("Install in VS Code")}</span>
-              </a>
               {onOpenAccountTokens && (
                 <Button
                   type="button"

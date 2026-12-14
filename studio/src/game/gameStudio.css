@@ -68,7 +68,7 @@
   margin: var(--od-space-6) 0 0;
 }
 
-/* Docked composer: one line while browsing, full controls when the page scrolls up or the composer is in use. */
+/* Docked composer: one line while browsing, full controls when explicitly expanded or the composer is in use. */
 .om-game-dock {
   position: absolute;
   inset-inline: 0;
@@ -1212,4 +1212,18 @@
 .om-game-external-credit > svg {
   flex: none;
   margin-top: 2px;
+}
+.om-game-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--od-space-8);
+  padding-block: var(--od-space-20);
+}
+.om-game-load-more-sentinel {
+  width: 100%;
+  height: 1px;
+}
+.om-game-load-more-btn {
+  min-width: 140px;
 }

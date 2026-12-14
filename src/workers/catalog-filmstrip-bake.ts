@@ -1,3 +1,5 @@
+import type { RenderExecutionAdapter } from "../render-execution/adapter.ts";
+import { runIsolatedFilmstrip } from "../render-execution/broker-operations.ts";
 import { isTextProjectPath, projectPath } from "../../shared/project-validation.ts";
 import { boundedMediaBody, cmsUrl, mediaDigest } from "../../shared/repository-media.ts";
 import type { RenderExportPayloadMap } from "../contracts/jobs.ts";
@@ -36,6 +38,9 @@ const MAX_HTML_PREFETCH_CONCURRENCY = 4;
 const REMOTE_ASSET_FETCH_TIMEOUT_MS = 60_000;
 
 export interface BakeCatalogFilmstripsDeps {
+  readonly executionAdapter?: RenderExecutionAdapter;
+  readonly assertLease?: () => Promise<void>;
+  readonly executionSignal?: AbortSignal;
   readonly storage: StoragePort;
   readonly logger: Logger;
   readonly bakeState?: CatalogFilmstripBakeStatePort;
@@ -423,7 +428,8 @@ export async function processBakeCatalogFilmstripsJob(
     if (!pending) {
       pending = fetchVerifiedCatalogFileBytes(file, deps.storage, fetchImpl)
         .then((bytes) => {
-          assetBytesCache.set(safeRel, bytes);
+          if (!deps.executionAdapter || isTextProjectPath(safeRel))
+            assetBytesCache.set(safeRel, bytes);
           return bytes;
         })
         .finally(() => {
@@ -448,19 +454,29 @@ export async function processBakeCatalogFilmstripsJob(
   let renderResults: Map<string, CompositionCaptureOutcome>;
   let yielded = false;
   try {
-    const rawRender = deps.renderCompositionsFn
-      ? await deps.renderCompositionsFn({
+    const rawRender = deps.executionAdapter
+      ? await runIsolatedFilmstrip({
+          adapter: deps.executionAdapter,
           server: serverInput,
           targetCompositions: targetsToBake.map((t) => t.compPath),
+          inputIdentity: payload.templateBakeHash,
           shouldYield: deps.shouldYield,
-        })
-      : await bakeVirtualCompositionsWithChromium({
-          server: serverInput,
-          targetCompositions: targetsToBake.map((t) => t.compPath),
-          sourceEnv: deps.sourceEnv,
+          signal: deps.executionSignal,
           tmpBaseDir: deps.tmpBaseDir,
-          shouldYield: deps.shouldYield,
-        });
+        })
+      : deps.renderCompositionsFn
+        ? await deps.renderCompositionsFn({
+            server: serverInput,
+            targetCompositions: targetsToBake.map((t) => t.compPath),
+            shouldYield: deps.shouldYield,
+          })
+        : await bakeVirtualCompositionsWithChromium({
+            server: serverInput,
+            targetCompositions: targetsToBake.map((t) => t.compPath),
+            sourceEnv: deps.sourceEnv,
+            tmpBaseDir: deps.tmpBaseDir,
+            shouldYield: deps.shouldYield,
+          });
     if (rawRender instanceof Map) {
       renderResults = rawRender;
     } else {
@@ -521,6 +537,10 @@ export async function processBakeCatalogFilmstripsJob(
       continue;
     }
     try {
+      if (deps.executionAdapter) {
+        deps.executionSignal?.throwIfAborted();
+        await deps.assertLease?.();
+      }
       await deps.storage.putBlobIfAbsent(target.s3Key, outcome.sprite.jpeg, "image/jpeg");
       bakedCount += 1;
       totalBytes += outcome.sprite.jpeg.byteLength;

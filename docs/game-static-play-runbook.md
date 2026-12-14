@@ -93,6 +93,8 @@ During unpack, `scripts/deploy-static-game-play.ts` automatically:
 - Runs `prepareStaticPlayHtml` (idempotent mobile `<meta name="viewport">`, non-intrusive mobile touch guard, and Cocos Creator `system.bundle.js` chunk-order guard).
 - Runs `auditStaticGameFiles` on every unpacked game before writing `games/<id>/...`, `manifest.json`, and `_headers`.
 
+For OPEND-6119, the pinned legacy Cocos `catch-goose-3d` archive has a static-only startup transform: restore its split internal JSON byte-for-byte at the original JSON URL (so the CDN can compress it), retain the split objects for cached older entry pages, and preload the measured startup dependencies. The transform is gated by both game ID and ZIP SHA-256; replacement versions and other games are untouched. The downloadable ZIP stays immutable. The new JSON object is uploaded before the changed entry page by the existing asset-first sync, so no metadata-only force upload is needed.
+
 **Plan-only dry-run (zero downloads, zero writes):**
 
 ```bash
@@ -127,6 +129,7 @@ node --experimental-strip-types scripts/deploy-static-game-play.ts \
 
 - The full site is about 115k files (2.2 GB). The upload lists the bucket first and skips every object whose ETag already matches the local MD5, so a re-run after an interruption only sends what is missing. `--force-upload` rewrites everything (use it after changing cache or content-type rules); `--upload-concurrency` (default 16) sets parallel writes, and each write retries up to six times with backoff.
 - Assets are written first, then every `games/<id>/index.html`, then `manifest.json`, so a live page never points at a file that has not arrived yet.
+- Filtered staging and uploads (`--ids` or `--top-only`) require the existing root `manifest.json` from `GAME_PLAY_PUBLIC_ORIGIN`. They stage/upload only selected game directories, replace or add the selected manifest entries, preserve every unselected entry's serialized bytes and order, and recompute the full catalog counts. Before writing, the merged manifest must retain every unselected entry's SHA-256 and cannot contain fewer entries than the live snapshot. The root upload uses the matching strong ETag from the fetched manifest as an R2 `If-Match` condition; a missing, malformed, mismatched or concurrently changed manifest fails closed rather than publishing a partial catalog. Dry-run staging performs the same merge and reports the before/after counts, preserved entries and changed IDs without uploading anything. Use an unfiltered deployment to initialize the catalog or change its global origins or withdrawals.
 - Bundle downloads allow two minutes plus time for a 64 KB/s link, so the 30 MB games no longer time out on a slow network; the zip cache makes re-runs resume.
 
 ### Step 3 — Verify All 375 Official Templates, R2 Bundles & Live Cookieless Domain

@@ -1,3 +1,5 @@
+import { cloudMcpConflictPolicy } from "../../../shared/cloud-mcp-connection-policy.ts";
+import { translate, type Locale } from "./i18n/messages";
 import { motionSessionStorage } from "./storage";
 import { getCachedCloudDisklessMode } from "./runtime/cloudRuntime";
 import { motionApi, type ProjectCatalog, type WorkspaceStatus } from "./useWorkspace";
@@ -209,7 +211,7 @@ export async function prepareTemplateProject(
 
 export function templateHandoffPrompt(
   template: GalleryTemplate,
-  locale: string,
+  locale: Locale,
   info?: { previewUrl?: string; transport?: { type?: string } } | null,
 ) {
   const editable = isEditableTemplate(template);
@@ -219,15 +221,16 @@ export function templateHandoffPrompt(
     ? `${(info?.previewUrl || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "")}/install.md`
     : undefined;
   const localized = formatLocalizedTemplateHandoff(template, editable, locale, cloudSetupUrl);
-  if (localized !== undefined) return localized;
+  const policy = cloudSetupUrl ? translate(locale, cloudMcpConflictPolicy) : undefined;
+  if (localized !== undefined) return policy ? `${policy}\n\n${localized}` : localized;
   if (cloudSetupUrl) {
     return locale === "zh-CN"
-      ? `使用说明：请使用已连接的 OpenMotion 云端 MCP（需核对为当前云端 Streamable HTTP 端点）；如未接入或仍连接着旧版 local stdio OpenMotion MCP / 本地插件，请先按 ${cloudSetupUrl} 移除旧本地配置、接入云端 MCP 并完成 OAuth 授权（保留本地工程文件，不要按本地 GitHub 仓库重新部署，不要执行新建模板引导，接入后直接基于下方指定模板继续）。
+      ? `使用说明：请使用已连接的 OpenMotion 云端 MCP（需核对为当前云端 Streamable HTTP 端点）；如未接入或仍连接着旧版 local stdio OpenMotion MCP / 本地插件，请先按 ${cloudSetupUrl} 安全接入云端 MCP 并完成 OAuth 授权（保留本地工程文件，不要按本地 GitHub 仓库重新部署，不要执行新建模板引导，接入后直接基于下方指定模板继续）。${policy}
 指定模板：${template.title}（${template.id}）；资源类型：${editable ? "可编辑工程" : "参考创作，仅有参考视频与动效说明，没有原片工程"}。
 创作要求：先读取这条准确资源，${editable ? "基于完整模板创建独立工程，再按我的要求修改" : "根据参考和我的内容创建独立作品，不承诺精确复刻"}；保留已有工程。先核对产品名、功能文案；需要界面展示时核对截图或录屏，缺必要材料先说明。Logo可用文字品牌，未提供音频时静音。交付时返回准确工程链接，打开并检查自己的内容，后续在同一工程接着改。
 我的要求：
 `
-      : `Instructions: Use the connected OpenMotion Cloud MCP (verify it targets this cloud Streamable HTTP endpoint). If not connected yet, or if a legacy local stdio OpenMotion MCP server or local plugin is still configured, follow ${cloudSetupUrl} to remove the legacy local registration, connect Cloud MCP, and authorize via OAuth 2.1 (keep local project files intact; do not install or self-host locally from GitHub; skip generic template onboarding and continue directly with the selected template below).
+      : `Instructions: Use the connected OpenMotion Cloud MCP (verify it targets this cloud Streamable HTTP endpoint). If not connected yet, or if a legacy local stdio OpenMotion MCP server or local plugin is still configured, follow ${cloudSetupUrl} to connect Cloud MCP safely and authorize via OAuth 2.1 (keep local project files intact; do not install or self-host locally from GitHub; skip generic template onboarding and continue directly with the selected template below). ${policy}
 Selected template: ${template.title} (${template.id}). Resource: ${editable ? "editable project" : "reference video and motion guidance; no original editable project"}.
 Creation requirements: Read this exact resource. ${editable ? "Create an independent project from the complete template, then adapt it to my request." : "Create an independent work from the reference and my content; do not promise an exact reconstruction."} Preserve existing projects. Check product name, copy and any required screenshots or recordings; ask for missing essential inputs. A text brand may replace a logo. Use silence if no audio is supplied. Return the exact project link, open it to check my content, and continue in that same project.
 My request:

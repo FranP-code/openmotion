@@ -1,3 +1,4 @@
+import { mapConcurrent, collectFilesRecursively } from "./lib/static-play-files.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -22,12 +23,19 @@ import {
   resolveGameBundleOriginFromEnv,
   resolveStaticPlayOriginFromEnv,
   sha256Hex,
+  serializeStaticGameDeployManifest,
   isTopEarningGameTags,
   WITHDRAWN_GAME_TEMPLATE_IDS,
   type GameBundleLock,
   type StaticGameDeployManifest,
   type StaticGameManifestEntry,
 } from "../shared/game-static-play.ts";
+import { prepareGooseStaticPlay } from "./prepare-goose-static-play.ts";
+import {
+  mergeTargetedStaticPlayManifest,
+  readLiveStaticPlayManifest,
+  type TargetedManifestSummary,
+} from "./static-play-manifest.ts";
 import { readProjectZip } from "../shared/project-zip.ts";
 import { boundedMediaBody } from "../shared/repository-media.ts";
 import {
@@ -80,6 +88,8 @@ type StaticUploadParams = {
   filePath: string;
   contentType: string;
   cacheControl: string;
+  /** Match the published root manifest snapshot when replacing it. */
+  ifMatch?: string;
   endpoint: string;
   bucket: string;
 };
@@ -98,6 +108,7 @@ export type DeployStaticGamePlayResult = {
   skippedUnchangedFiles: number;
   playOrigin: string | null;
   manifest: StaticGameDeployManifest | null;
+  manifestMerge: TargetedManifestSummary | null;
   plan: PlannedStaticTemplate[];
 };
 
@@ -108,23 +119,6 @@ async function pathExists(target: string): Promise<boolean> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     },
-  );
-}
-
-async function mapConcurrent<T>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let cursor = 0;
-  const count = Math.max(1, Math.min(concurrency, items.length));
-  await Promise.all(
-    Array.from({ length: count }, async () => {
-      while (cursor < items.length) {
-        const index = cursor++;
-        await worker(items[index]);
-      }
-    }),
   );
 }
 
@@ -172,6 +166,12 @@ export async function withUploadRetries<T>(
     try {
       return await run();
     } catch (error) {
+      // A conditional root write with a stale ETag is not a transient error.
+      if (
+        (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode ===
+        412
+      )
+        throw error;
       lastError = error;
       if (attempt < attempts)
         await new Promise((resolve) => setTimeout(resolve, baseDelayMs * 2 ** (attempt - 1)));
@@ -180,16 +180,20 @@ export async function withUploadRetries<T>(
   throw new Error(`${label} failed after ${attempts} attempts`, { cause: lastError });
 }
 
-async function defaultUploadStaticFile(params: StaticUploadParams): Promise<void> {
+export async function uploadStaticFile(
+  params: StaticUploadParams,
+  client = staticS3ClientFor(params.endpoint),
+): Promise<void> {
   const body = await readFile(params.filePath);
   await withUploadRetries(`Upload ${params.key}`, () =>
-    staticS3ClientFor(params.endpoint).send(
+    client.send(
       new PutObjectCommand({
         Bucket: params.bucket,
         Key: params.key,
         Body: body,
         ContentType: params.contentType,
         CacheControl: params.cacheControl,
+        IfMatch: params.ifMatch,
       }),
     ),
   );
@@ -375,23 +379,6 @@ async function fetchOrCacheBundleZip(
   return archive;
 }
 
-async function collectFilesRecursively(rootDir: string, prefix = ""): Promise<string[]> {
-  const results: string[] = [];
-  const entries = (await readdir(path.join(rootDir, prefix), { withFileTypes: true })).sort(
-    (a, b) => a.name.localeCompare(b.name),
-  );
-  for (const entry of entries) {
-    if (entry.name.startsWith(".")) continue;
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      results.push(...(await collectFilesRecursively(rootDir, relative)));
-    } else if (entry.isFile()) {
-      results.push(relative);
-    }
-  }
-  return results;
-}
-
 export async function deployStaticGamePlay(
   options: DeployStaticGamePlayOptions,
 ): Promise<DeployStaticGamePlayResult> {
@@ -448,9 +435,21 @@ export async function deployStaticGamePlay(
       skippedUnchangedFiles: 0,
       playOrigin,
       manifest: null,
+      manifestMerge: null,
       plan,
     };
   }
+
+  // A filtered deploy must preserve the live catalog even for local staging.
+  // Fetch it before any staging or uploads; an unavailable baseline is not a
+  // reason to initialize a new, partial root manifest.
+  const targeted = Boolean(options.ids?.length || options.topOnly);
+  if (targeted)
+    assert(
+      playOrigin,
+      "GAME_PLAY_PUBLIC_ORIGIN (or --play-origin) is required for targeted staging",
+    );
+  const live = targeted ? await readLiveStaticPlayManifest(playOrigin!, fetcher) : null;
 
   const gamesRoot = path.join(options.outputDir, pathPrefix);
   await mkdir(gamesRoot, { recursive: true });
@@ -497,6 +496,7 @@ export async function deployStaticGamePlay(
       bundleBytes = item.lock.bytes;
     }
 
+    prepareGooseStaticPlay(item.id, bundleSha256, fileMap);
     const rawIndex = fileMap.get("index.html");
     assert(rawIndex, `Template ${item.id} is missing index.html`);
     const prepared = prepareStaticPlayHtml(rawIndex, item.id);
@@ -565,7 +565,7 @@ export async function deployStaticGamePlay(
   });
 
   const sortedEntries = [...entriesById.values()].sort((a, b) => a.id.localeCompare(b.id));
-  const manifest: StaticGameDeployManifest = {
+  const selectedManifest: StaticGameDeployManifest = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     playOrigin,
@@ -579,14 +579,16 @@ export async function deployStaticGamePlay(
     games: sortedEntries,
   };
 
+  const merged = live ? mergeTargetedStaticPlayManifest(live.manifest, selectedManifest) : null;
+  const manifest = merged?.manifest ?? selectedManifest;
   const manifestPath = path.join(options.outputDir, "manifest.json");
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  await writeFile(manifestPath, serializeStaticGameDeployManifest(manifest));
   await writeFile(path.join(options.outputDir, "_headers"), buildStaticPlayHeadersFile(), "utf8");
 
   let uploadedFiles = 0;
   let skippedUnchangedFiles = 0;
   if (upload && r2Config) {
-    const uploadFile = options.uploadFile ?? defaultUploadStaticFile;
+    const uploadFile = options.uploadFile ?? uploadStaticFile;
     // Injected uploaders (tests, custom sinks) start from an empty remote unless a lister is also injected.
     const listRemoteEtags =
       options.listRemoteEtags ??
@@ -637,7 +639,7 @@ export async function deployStaticGamePlay(
 
     // Write assets before entry pages and the manifest so a live page never points at files that are not there yet.
     const isEntry = (key: string) => key.endsWith("/index.html");
-    const put = async (task: (typeof uploadQueue)[number]) => {
+    const put = async (task: (typeof uploadQueue)[number] & { ifMatch?: string }) => {
       await uploadFile({ ...task, endpoint: r2Config!.endpoint, bucket: r2Config!.bucket });
       uploadedFiles += 1;
     };
@@ -656,6 +658,7 @@ export async function deployStaticGamePlay(
       filePath: manifestPath,
       contentType: "application/json; charset=utf-8",
       cacheControl: cacheControlForStaticGamePath("manifest.json"),
+      ...(live ? { ifMatch: live.etag } : {}),
     });
   }
 
@@ -673,6 +676,7 @@ export async function deployStaticGamePlay(
     skippedUnchangedFiles,
     playOrigin,
     manifest,
+    manifestMerge: merged?.summary ?? null,
     plan,
   };
 }
@@ -769,6 +773,13 @@ if (isMain(import.meta.url)) {
     if (cli.outputDir) {
       console.log(
         `Staged ${result.stagedTemplates} template(s), skipped ${result.skippedUnchangedTemplates} unchanged in ${cli.outputDir}`,
+      );
+    }
+    if (result.manifestMerge) {
+      const { previousTotal, nextTotal, preservedCount, changedIds } = result.manifestMerge;
+      console.log(
+        `Targeted manifest: ${previousTotal} -> ${nextTotal} entries; ` +
+          `preserved ${preservedCount} unselected entries (SHA-256 verified); changed: ${changedIds.join(", ") || "none"}`,
       );
     }
     if (!result.dryRun) {

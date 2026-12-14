@@ -21,9 +21,23 @@ import {
 import { HOST_CONTRACT_VERSION, hostErr } from "../shared/desktop-contract.ts";
 import { runConnectCli } from "../packages/connect-script/index.ts";
 import { createLocalAtomsRuntime } from "../packages/local-atoms/index.ts";
+import { programUserAgent } from "../shared/program-user-agent.ts";
+import { defaultCredentialHttpClient } from "../packages/local-atoms/credential.ts";
 import { SignedConfigManager } from "../packages/signed-config/index.ts";
 
 const CONNECT_SCRIPT_VERSION = "0.2.1";
+const CLIENT_UA = programUserAgent(
+  "CLI",
+  CONNECT_SCRIPT_VERSION,
+  `OpenMotion-ConnectScript/${CONNECT_SCRIPT_VERSION}`,
+);
+
+function cliHeaders(existing) {
+  const headers = new Headers(existing);
+  const compatibility = headers.get("user-agent");
+  headers.set("user-agent", compatibility ? `${CLIENT_UA} ${compatibility}` : CLIENT_UA);
+  return Object.fromEntries(headers);
+}
 
 function resolveConnectDataDir() {
   const override = process.env.OPENMOTION_CONNECT_DATA_DIR?.trim();
@@ -52,7 +66,11 @@ export async function resolveConnectBridge(options) {
     channel,
     allowLocalDevLoopback,
     ...(options?.rootPublicKey ? { rootPublicKey: options.rootPublicKey } : {}),
-    ...(options?.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    fetchFn: (url, init) =>
+      (options?.fetchFn ?? globalThis.fetch)(url, {
+        ...init,
+        headers: cliHeaders(init?.headers),
+      }),
   });
 
   if (options?.refreshSignedConfig) {
@@ -84,6 +102,11 @@ export async function resolveConnectBridge(options) {
       }
       return false;
     },
+    credentialHttpClient: (url, request) =>
+      (options?.credentialHttpClient ?? defaultCredentialHttpClient)(url, {
+        ...request,
+        headers: cliHeaders(request.headers),
+      }),
     ...(options?.commandRunner ? { commandRunner: options.commandRunner } : {}),
     ...(options?.engineHttpProbe ? { engineHttpProbe: options.engineHttpProbe } : {}),
     ...(options?.pathResolver ? { pathResolver: options.pathResolver } : {}),

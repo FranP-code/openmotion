@@ -1,3 +1,4 @@
+import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { etag } from "hono/etag";
 import { projectArtifact } from "../../shared/session.ts";
 import { Hono, type Context } from "hono";
@@ -107,7 +108,7 @@ export function createProjectsRouter(
   app.onError((err, c) => handleError(c, err));
 
   // GET /motion-api/projects — List workspace projects & sessions.
-  app.get("/motion-api/projects", etag(), async (c) => {
+  app.get(httpPaths.projectCatalog, etag(), async (c) => {
     const auth = await requireAuth(c, deps, READ_REQ);
     c.header("Cache-Control", "private, no-cache");
     c.header("Vary", "Cookie, Authorization");
@@ -265,7 +266,7 @@ export function createProjectsRouter(
   });
 
   // PATCH /motion-api/projects/:id — Rename project.
-  app.patch("/motion-api/projects/:id", async (c) => {
+  app.patch(httpPaths.renameProject, async (c) => {
     const auth = await requireAuth(c, deps, WRITE_REQ);
     const projectId = c.req.param("id");
     const body = (await c.req.json().catch(() => ({}))) as {

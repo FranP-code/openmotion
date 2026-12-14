@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { buildProjectApiPath } from "../../utils/projectRouting";
 import { ensureHfIds } from "@hyperframes/parsers/hf-ids";
 import { patchTimelineChangesInSource } from "../../hooks/timelineEditingHelpers";
 import { applyPatchByTarget } from "../../utils/sourcePatcher";
@@ -140,4 +141,36 @@ it("uses the same audible-video rule for the isolated gain dialog and same-origi
     authored: { domId: "footage", sourceFile: "index.html", hidden: false, muted: false, timelineLocked: false, volume: 1.35 } };
   expect(buildTimelineElementsFromClips([clip], null)[0]).toMatchObject({ hasAudio: true, volume: 1.35 });
   expect(buildTimelineElementsFromClips([{ ...clip, authored: { ...clip.authored, hasAudioAttr: "false" } }], null)[0]?.hasAudio).toBeUndefined();
+});
+
+it("routes isolated media URLs on browsers without URL.canParse", () => {
+  const oldCanParse = Object.getOwnPropertyDescriptor(URL, "canParse");
+  Object.defineProperty(URL, "canParse", { configurable: true, value: undefined });
+  try {
+    const origin = "https://preview.test";
+    const frame = document.createElement("iframe");
+    frame.src = origin + buildProjectApiPath("p", "/preview?pt=active");
+    Object.defineProperty(frame, "contentWindow", { value: { postMessage: vi.fn() } });
+    const process = vi.fn<(message: ClipManifestMessage) => void>();
+    const route = createPreviewMessageHandler({ iframeRef: { current: frame },
+      processTimelineMessageRef: { current: process }, enrichMissingCompositionsRef: { current: vi.fn() },
+      lastTimelineMessageRef: { current: 0 }, getAdapter: () => null, syncTimelineElements: vi.fn() });
+    const own = origin + buildProjectApiPath("p", "/preview/~assets/lease/assets/music.mp3?pt=active&original=1");
+    const other = origin + buildProjectApiPath("other", "/preview/assets/music.mp3");
+    const relative = "assets/music.mp3";
+    route(new MessageEvent("message", { source: frame.contentWindow, origin,
+      data: { source: PREVIEW_BRIDGE_SOURCE, version: PREVIEW_BRIDGE_VERSION, projectId: "p", token: "active",
+        type: "timeline-state", durationInFrames: 60,
+        clips: [own, other, relative].map((assetUrl, i) => ({
+          id: String(i), kind: "audio", tagName: "audio", start: 0, duration: 2, track: i, assetUrl,
+        })),
+      },
+    }));
+    expect(process.mock.calls[0]?.[0].clips.map(clip => clip.assetUrl)).toEqual([
+      window.location.origin + buildProjectApiPath("p", "/preview/assets/music.mp3?original=1"), other, relative,
+    ]);
+  } finally {
+    if (oldCanParse) Object.defineProperty(URL, "canParse", oldCanParse);
+    else Reflect.deleteProperty(URL, "canParse");
+  }
 });

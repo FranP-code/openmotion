@@ -1,3 +1,4 @@
+import { clearPrivateSwrCache, setPrivateSwrIdentity } from "../motion/swrCache";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { subscribeProjectActivity } from "../motion/workspaceRefresh";
@@ -36,13 +37,14 @@ describe("external file-change subscription ownership", () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     try {
       const onReconnect = vi.fn();
-      sseFileChangeChannel(vi.fn(), onReconnect);
+      const stop = sseFileChangeChannel(vi.fn(), onReconnect);
       listeners.get("open")?.(new Event("open"));
       expect(onReconnect).not.toHaveBeenCalled();
       listeners.get("error")?.(new Event("error"));
       listeners.get("open")?.(new Event("open"));
       listeners.get("open")?.(new Event("open"));
       expect(onReconnect).toHaveBeenCalledTimes(2);
+      stop();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -150,4 +152,30 @@ describe("external file-change subscription ownership", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("retires the old project stream on sign-out and establishes a new one after identity confirmation", () => {
+    const streams: FakeEventSource[] = [];
+    class FakeEventSource extends EventTarget {
+      close = vi.fn();
+      constructor() { super(); streams.push(this); }
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const delivered = vi.fn();
+    const catchUp = vi.fn();
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+    const stop = sseFileChangeChannel(delivered, catchUp);
+    try {
+      streams[0].dispatchEvent(new Event("open"));
+      clearPrivateSwrCache("logout");
+      expect(streams[0].close).toHaveBeenCalledOnce();
+      expect(streams).toHaveLength(1);
+      streams[0].dispatchEvent(new MessageEvent("file-change", { data: JSON.stringify({ path: "fixture.html" }) }));
+      expect(delivered).not.toHaveBeenCalled();
+      setPrivateSwrIdentity({ userId: "fixture-b", workspaceId: "workspace" });
+      expect(streams).toHaveLength(2);
+      streams[1].dispatchEvent(new Event("open"));
+      expect(catchUp).toHaveBeenCalledOnce();
+    } finally { stop(); clearPrivateSwrCache(); vi.unstubAllGlobals(); }
+  });
+
 });

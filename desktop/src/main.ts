@@ -14,7 +14,7 @@ import {
   session,
   shell,
 } from "electron";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,6 @@ import {
   type DesktopPreferencesSnapshot,
   type HostConfirmationRequest,
   type HostPlatform,
-  type HostReleaseChannel,
   type HostRuntimeInfo,
   type HostInvokeResult,
 } from "../../shared/desktop-contract.ts";
@@ -60,11 +59,17 @@ import { createDesktopSentryReporter, resolveDesktopSentryDsn } from "./sentry.t
 import {
   classifyLoadFailure,
   createIncidentId,
+  buildStartupSpans,
   createStudioLoadGeneration,
+  isElectronNavigationAbort,
+  isLocalStudioRefusal,
   isRetainedDocumentLoadAbort,
   probeConnectivity,
+  studioLoadReportLevel,
 } from "./startup-health.ts";
 import { createSessionTracker, hasCrashDumpSince } from "./session-health.ts";
+import { DesktopAnalyticsOutbox } from "./analytics-outbox.ts";
+import { resolveDesktopReleaseChannel } from "./main-release-channel.ts";
 import { DesktopTelemetryCollector } from "./telemetry.ts";
 import { CapabilityRegistry, createWebContentsEventSink } from "./capability-registry.ts";
 import { ensureDesktopDataLayout } from "./data-layout.ts";
@@ -91,7 +96,7 @@ import {
   extractDeepLinkFromArgv,
   registerDesktopProtocolClient,
 } from "./protocol.ts";
-import { DesktopUpdaterController, resolvePackagedReleaseChannel } from "./updater.ts";
+import { DesktopUpdaterController } from "./updater.ts";
 import {
   attachWindowNavigationPolicies,
   isAllowedExternalUrl,
@@ -149,49 +154,7 @@ if (!singleLock) {
   process.exit(0);
 }
 
-function readBundledPackageChannel(): string | undefined {
-  const candidates = [
-    path.join(app.getAppPath(), "package.json"),
-    path.resolve(distDir, "..", "package.json"),
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (!existsSync(candidate)) continue;
-      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as {
-        openmotionChannel?: unknown;
-      };
-      if (typeof parsed.openmotionChannel === "string" && parsed.openmotionChannel.trim()) {
-        return parsed.openmotionChannel.trim();
-      }
-    } catch {
-      // Ignore unreadable package metadata and continue fallback chain.
-    }
-  }
-  return undefined;
-}
-
-function readBundledAppUpdateYml(): string | undefined {
-  if (!app.isPackaged || !process.resourcesPath) return undefined;
-  const candidate = path.join(process.resourcesPath, "app-update.yml");
-  try {
-    if (!existsSync(candidate)) return undefined;
-    return readFileSync(candidate, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-function resolveReleaseChannel(): HostReleaseChannel {
-  return resolvePackagedReleaseChannel({
-    isPackaged: app.isPackaged,
-    version: app.getVersion(),
-    envChannel: process.env.MOTION_DESKTOP_CHANNEL,
-    packageChannel: readBundledPackageChannel(),
-    appUpdateYmlContent: readBundledAppUpdateYml(),
-  });
-}
-
-const releaseChannel = resolveReleaseChannel();
+const releaseChannel = resolveDesktopReleaseChannel(distDir);
 const allowLocalDevLoopback = releaseChannel === "dev" && !app.isPackaged;
 const userDataRoot = app.getPath("userData");
 const dataLayout = ensureDesktopDataLayout(userDataRoot);
@@ -218,6 +181,12 @@ const telemetry = new DesktopTelemetryCollector({
   arch: process.arch,
   shellVersion: app.getVersion(),
   allowLocalDevLoopback,
+});
+const analytics = new DesktopAnalyticsOutbox({
+  dataDir,
+  channel: releaseChannel,
+  version: app.getVersion(),
+  isEnabled: () => telemetry.isEnabled(),
 });
 const appStartupStartedAt = Date.now();
 let appReadyAt: number | null = null;
@@ -282,6 +251,7 @@ desktopSentry.addBreadcrumb({
 // Report this launch for release health, and deliver what an earlier launch could not
 // send (it may have failed while offline).
 void app.whenReady().then(() => {
+  analytics.begin(resolveStudioOrigin());
   sessionTracker.start();
   return desktopSentry.flushOutbox();
 });
@@ -520,6 +490,7 @@ const {
   loadStudioIntoMainWindow,
   logger,
   telemetry,
+  analytics,
   desktopSentry,
 });
 
@@ -1027,6 +998,7 @@ async function performUpdateInstall(): Promise<{ ok: boolean; error?: string }> 
     authHandoff.cancelLogin();
     logger.markSessionEnded("install-update");
     sessionTracker.end();
+    analytics.end();
   });
   const endedAt = Date.now();
   telemetry.record({
@@ -1236,56 +1208,9 @@ function recordStartupPerformanceTransaction(
   errorCode?: string,
   stage?: "renderer_ready" | "did_finish_load",
 ): void {
-  const spans: Array<{
-    op: string;
-    description: string;
-    startMs: number;
-    endMs: number;
-    status?: "ok" | "deadline_exceeded" | "internal_error";
-  }> = [];
-  if (appReadyAt !== null) {
-    spans.push({
-      op: "electron.ready",
-      description: "Electron app.whenReady",
-      startMs: appStartupStartedAt,
-      endMs: appReadyAt,
-    });
-  }
-  if (appReadyAt !== null && windowCreatedAt !== null) {
-    spans.push({
-      op: "window.create",
-      description: "Create main BrowserWindow",
-      startMs: appReadyAt,
-      endMs: windowCreatedAt,
-    });
-  }
-  if (studioLoadStartedAt !== null) {
-    if (domReadyAt !== null) {
-      spans.push({
-        op: "studio.dom_ready",
-        description: "Studio DOM ready",
-        startMs: studioLoadStartedAt,
-        endMs: domReadyAt,
-      });
-    }
-    if (didFinishLoadAt !== null) {
-      spans.push({
-        op: "studio.did_finish_load",
-        description: "Studio did-finish-load",
-        startMs: domReadyAt ?? studioLoadStartedAt,
-        endMs: didFinishLoadAt,
-      });
-    }
-    spans.push({
-      op: "studio.load",
-      description:
-        outcome === "ok" ? "Studio load to ready" : `Studio load failed (${errorCode ?? outcome})`,
-      startMs: studioLoadStartedAt,
-      endMs: finishedAt,
-      status:
-        outcome === "ok" ? "ok" : outcome === "timeout" ? "deadline_exceeded" : "internal_error",
-    });
-  }
+  const loaded = { studioLoadStartedAt, domReadyAt, didFinishLoadAt };
+  const marks = { appStartupStartedAt, appReadyAt, windowCreatedAt, ...loaded };
+  const spans = buildStartupSpans(marks, outcome, finishedAt, errorCode);
   const durationMs = Math.max(0, finishedAt - appStartupStartedAt);
   void desktopSentry.captureTransaction({
     name: "desktop.startup",
@@ -1314,6 +1239,10 @@ function recordStartupSuccess(
   if (startupOutcomeRecorded) return;
   startupOutcomeRecorded = true;
   const durationMs = Math.max(0, finishedAt - appStartupStartedAt);
+  analytics.record(resolveStudioOrigin(), "desktop_launch_result", {
+    outcome: "ok",
+    duration_ms: durationMs,
+  });
   telemetry.record({
     category: "app.startup",
     outcome: "ok",
@@ -1332,10 +1261,21 @@ function recordStartupSuccess(
  * Reports a failed Studio load. The retry page is shown exactly when in-page
  * reporting cannot run, so this is the only signal such a failure produces.
  */
-function reportLoadFailure(info: { code?: string; detail?: string; incidentId: string }): void {
+function reportLoadFailure(info: {
+  code?: string;
+  detail?: string;
+  incidentId: string;
+  targetUrl?: string;
+}): void {
   clearStartupDidFinishLoadFallback();
   const code = info.code ?? "UNKNOWN";
   const failure = classifyLoadFailure(info.code);
+  const localRefusal = isLocalStudioRefusal({
+    code,
+    targetUrl: info.targetUrl,
+    activeStudioUrl: resolveStudioUrl(),
+    channel: releaseChannel,
+  });
   const nowMs = Date.now();
   logger.error("main", "Studio load failed", { code, incidentId: info.incidentId });
   desktopSentry.addBreadcrumb({
@@ -1346,6 +1286,10 @@ function reportLoadFailure(info: { code?: string; detail?: string; incidentId: s
   });
   if (!startupOutcomeRecorded) {
     startupOutcomeRecorded = true;
+    analytics.record(resolveStudioOrigin(), "desktop_launch_result", {
+      outcome: failure.outcome,
+      duration_ms: nowMs - appStartupStartedAt,
+    });
     telemetry.record({
       category: "app.startup",
       outcome: failure.outcome,
@@ -1355,14 +1299,15 @@ function reportLoadFailure(info: { code?: string; detail?: string; incidentId: s
     recordStartupPerformanceTransaction(failure.outcome, nowMs, code);
   }
   void (async () => {
-    const connectivity =
-      failure.network && app.isReady()
+    const connectivity = localRefusal
+      ? "local_unreachable"
+      : failure.network && app.isReady()
         ? await probeConnectivity(CONNECTIVITY_REFERENCE_URL, (url, init) => net.fetch(url, init))
         : "not_checked";
-    // An offline machine is the user's network, not a product fault: keep it out of error alerts.
+    // A missing local development server and an offline machine are not cloud outages.
     await desktopSentry.captureMessage(
       `Studio load failed: ${code}`,
-      connectivity === "offline" ? "warning" : "error",
+      studioLoadReportLevel(connectivity),
       {
         area: "load",
         tags: { load_failure_code: code, connectivity, incident_id: info.incidentId },
@@ -1378,6 +1323,7 @@ async function showRetryPage(info: {
   code?: string;
   message?: string;
   detail?: string;
+  targetUrl?: string;
   force?: boolean;
   /** Set by a caller that already reported this failure under the same reference. */
   incidentId?: string;
@@ -1385,8 +1331,16 @@ async function showRetryPage(info: {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
   if (showingRetryPage && !info.force) return;
+  const isCurrentGeneration = studioLoadGeneration.begin();
+  const isCurrentRetry = () => mainWindow === win && !win.isDestroyed() && isCurrentGeneration();
   const incidentId = info.incidentId ?? createIncidentId();
-  if (!info.incidentId) reportLoadFailure({ code: info.code, detail: info.detail, incidentId });
+  if (!info.incidentId)
+    reportLoadFailure({
+      code: info.code,
+      detail: info.detail,
+      incidentId,
+      targetUrl: info.targetUrl,
+    });
   clearStartupLoadWatchdog();
   clearUnresponsiveTimer();
   dismissBootOverlay({ immediate: true });
@@ -1413,9 +1367,26 @@ async function showRetryPage(info: {
   if (info.message) query.message = info.message;
   if (info.detail) query.detail = info.detail;
   query.incident = incidentId;
-  await win.loadFile(path.join(distDir, "retry.html"), { query });
-  revealMainWindow();
-  refreshDesktopMenus();
+  const finishRetry = () => {
+    if (!isCurrentRetry() || !showingRetryPage || shuttingDown) return;
+    revealMainWindow();
+    refreshDesktopMenus();
+  };
+  try {
+    await win.loadFile(path.join(distDir, "retry.html"), { query });
+  } catch (error) {
+    if (isElectronNavigationAbort(error)) {
+      // A newer Studio navigation can abort this local page. Electron can
+      // also reject the current load promise with another load's -3 event.
+      if (!isCurrentRetry() || shuttingDown) return;
+      if (win.webContents.isLoadingMainFrame()) {
+        win.webContents.once("did-finish-load", finishRetry);
+        return;
+      }
+    }
+    throw error;
+  }
+  finishRetry();
 }
 
 async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
@@ -1425,6 +1396,7 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   const isCurrentLoad = () => mainWindow === win && isCurrentGeneration();
   const previousUrl = win.webContents.getURL();
   const previousRendererReady = rendererReady;
+  const previousWasLoading = win.webContents.isLoadingMainFrame();
   const previousAuthFallback = inWindowAuthFallbackActive;
   clearStartupLoadWatchdog();
   clearUnresponsiveTimer();
@@ -1432,6 +1404,7 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   inWindowAuthFallbackActive = false;
   rendererReady = false;
   const baseTargetUrl = resolveStudioUrl();
+  analytics.begin(new URL(baseTargetUrl).origin);
   let targetUrl = baseTargetUrl;
   if (
     targetPath &&
@@ -1503,13 +1476,17 @@ async function loadStudioIntoMainWindow(targetPath?: string): Promise<void> {
   } catch (error) {
     // A superseded load must not disarm the next load watchdog.
     if (!isCurrentLoad()) return;
-    clearStartupLoadWatchdog();
     // If shutting down, window was destroyed, or `did-fail-load` already transitioned to retry.html
     // (which aborts the superseded `loadURL` promise with ERR_ABORTED -3), exit cleanly.
     if (shuttingDown || win.isDestroyed() || showingRetryPage) return;
+    // Electron can reject the new load promise for an earlier aborted
+    // navigation even while its main frame is still loading. Keep the active
+    // watchdog: actual network errors still reach did-fail-load or timeout.
+    if (isElectronNavigationAbort(error) && win.webContents.isLoadingMainFrame()) return;
+    clearStartupLoadWatchdog();
     const message = error instanceof Error ? error.message : String(error);
     if (
-      isOdShellPrototypeActive() &&
+      (isOdShellPrototypeActive() || previousRendererReady || !previousWasLoading) &&
       isRetainedDocumentLoadAbort({
         error,
         previousUrl,
@@ -1603,6 +1580,8 @@ function registerCapabilities(): void {
     authHandoff,
     signedConfig,
     telemetry,
+    analytics,
+    getStudioOrigin: resolveStudioOrigin,
     desktopSentry,
     desktopPrefs,
     atomsRuntime,
@@ -1910,6 +1889,7 @@ function createMainWindow(): BrowserWindow {
       });
       void showRetryPage({
         code: `NET_${errorCode}`,
+        targetUrl: validatedURL,
         message: "OpenDesign Cloud could not be reached. Check your connection and try again.",
         detail: `${errorDescription} (${validatedURL})`,
       });
@@ -2157,7 +2137,12 @@ function createMainWindow(): BrowserWindow {
       exitCode: details.exitCode,
     });
     logger.writeCrashMarker("renderer-gone", details);
-    if (details.reason !== "clean-exit" && details.reason !== "killed") sessionTracker.noteCrash();
+    if (details.reason !== "clean-exit" && details.reason !== "killed") {
+      sessionTracker.noteCrash();
+      analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+        crash_kind: "renderer_gone",
+      });
+    }
     const incidentId = createIncidentId();
     void desktopSentry.captureMessage(`Renderer process gone: ${details.reason}`, "fatal", {
       area: "renderer",
@@ -2398,6 +2383,9 @@ async function bootDesktop(): Promise<void> {
 process.on("uncaughtException", (error) => {
   logger.error("main", "Uncaught exception", { message: error.message, stack: error.stack });
   logger.writeCrashMarker("uncaught-exception", error);
+  analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+    crash_kind: "uncaught_exception",
+  });
   void desktopSentry.captureException(error, { area: "uncaughtException" });
 });
 
@@ -2410,6 +2398,9 @@ process.on("unhandledRejection", (reason) => {
 
 app.on("child-process-gone", (_event, details) => {
   if (details.reason === "clean-exit" || details.reason === "killed") return;
+  analytics.record(resolveStudioOrigin(), "desktop_crash_event", {
+    crash_kind: "child_process_gone",
+  });
   logger.error("main", "Child process gone", {
     type: details.type,
     reason: details.reason,
@@ -2536,6 +2527,7 @@ function finishQuitCleanup(): void {
   dailyUpdateCheckTimer = null;
   logger.markSessionEnded("quit");
   sessionTracker.end();
+  analytics.end();
 }
 
 nativeTheme.on("updated", () => {

@@ -38,6 +38,9 @@ export function GameMarketBar({
   onSortChange,
   onRandom,
   scrollRoot,
+  categoryCounts,
+  availableTagsOverride,
+  hasRandomTarget,
 }: {
   published: readonly GameCardWithMeta[];
   taggedPublished: readonly GameCardWithMeta[];
@@ -52,6 +55,9 @@ export function GameMarketBar({
   onSortChange: (sort: MarketSort) => void;
   onRandom: () => void;
   scrollRoot: RefObject<HTMLDivElement | null>;
+  categoryCounts?: Readonly<Record<string, number>>;
+  availableTagsOverride?: readonly string[];
+  hasRandomTarget?: boolean;
 }) {
   const { t } = useI18n();
   const sentinel = useRef<HTMLDivElement>(null);
@@ -72,31 +78,38 @@ export function GameMarketBar({
   const leaveLeaderboards = () => {
     if (category === "leaderboard") onCategoryChange("all");
   };
-  const availableTags = useMemo(
-    () =>
-      [...new Set(published.flatMap((game) => game.tagIds ?? []))]
-        .filter((id) => !id.startsWith("genre-"))
-        .sort(),
-    [published],
-  );
+  const availableTags = useMemo(() => {
+    const source = availableTagsOverride ?? published.flatMap((game) => game.tagIds ?? []);
+    return [...new Set(source)].filter((id) => !id.startsWith("genre-")).sort();
+  }, [availableTagsOverride, published]);
   const tabs: { id: MarketCategory; label: string; count?: number }[] = [
-    { id: "all", label: "All games", count: taggedPublished.length },
+    {
+      id: "all",
+      label: "All games",
+      count: categoryCounts ? (categoryCounts.all ?? 0) : taggedPublished.length,
+    },
     { id: "leaderboard", label: "Leaderboards" },
     {
       id: "top-earning",
       label: "Top Earning",
-      count: taggedPublished.filter(isTopEarningGame).length,
+      count: categoryCounts
+        ? (categoryCounts["top-earning"] ?? 0)
+        : taggedPublished.filter(isTopEarningGame).length,
     },
     ...(mine ? [{ id: "mine" as const, label: "My games", count: mine.length }] : []),
     ...gameCatalogGenres.map((id) => ({
       id,
       label: catalogGenreLabels[id],
-      count: taggedPublished.filter((game) => gameCatalogGenre(game) === id).length,
+      count: categoryCounts
+        ? (categoryCounts[id] ?? 0)
+        : taggedPublished.filter((game) => gameCatalogGenre(game) === id).length,
     })),
     {
       id: "portrait",
       label: "Playable ads",
-      count: taggedPublished.filter((game) => game.orientation === "portrait").length,
+      count: categoryCounts
+        ? (categoryCounts.portrait ?? 0)
+        : taggedPublished.filter((game) => game.orientation === "portrait").length,
     },
   ];
 
@@ -256,7 +269,7 @@ export function GameMarketBar({
             variant="plain"
             type="button"
             className="om-game-random"
-            disabled={!taggedPublished.length}
+            disabled={!(hasRandomTarget ?? taggedPublished.length > 0)}
             onClick={onRandom}
           >
             <RemixIcon name="sparkling-fill" size={14} />

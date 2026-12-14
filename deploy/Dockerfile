@@ -221,6 +221,42 @@ ENTRYPOINT ["tini", "--"]
 CMD ["node", "--experimental-strip-types", "src/entrypoints/worker.ts"]
 
 # -----------------------------------------------------------------------------
+# Test fixture isolation roles. The legacy worker-render target remains unchanged.
+# -----------------------------------------------------------------------------
+FROM prod-base AS render-broker
+ENV NODE_ENV=production WORKER_ROLE=render RENDER_EXECUTION_MODE=isolated-fixtures HOME=/tmp TMPDIR=/tmp
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--experimental-strip-types", "src/entrypoints/worker.ts"]
+
+FROM prod-base AS render-scheduler
+ENV NODE_ENV=production HOME=/tmp TMPDIR=/tmp
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--experimental-strip-types", "src/entrypoints/render-scheduler.ts"]
+
+FROM worker-render AS render-runner
+USER root
+COPY scripts/patch-isolated-render-engine.mjs ./scripts/
+COPY deploy/render-execution/ ./deploy/render-execution/
+RUN node scripts/patch-isolated-render-engine.mjs && chmod 0755 /app/deploy/render-execution/chromium
+ENV R1_ROLE=runner \
+    HYPERFRAMES_BROWSER_PATH=/app/deploy/render-execution/chromium \
+    PRODUCER_HEADLESS_SHELL_PATH=/app/deploy/render-execution/chromium
+USER node
+CMD ["node", "--experimental-strip-types", "src/entrypoints/render-guest.ts"]
+
+FROM prod-base AS render-expectation
+ENV NODE_ENV=production R1_ROLE=expectation HOME=/tmp TMPDIR=/tmp
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--experimental-strip-types", "src/entrypoints/render-guest.ts"]
+
+FROM worker-media AS render-verifier
+ENV R1_ROLE=verifier
+CMD ["node", "--experimental-strip-types", "src/entrypoints/render-guest.ts"]
+
+# -----------------------------------------------------------------------------
 # Target 4: catalog-sync — one-shot Job image syncing built-in & repository
 # template catalogs into S3 CAS (catalog/blobs/{sha256}) and PostgreSQL
 # -----------------------------------------------------------------------------

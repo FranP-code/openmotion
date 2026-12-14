@@ -1,4 +1,7 @@
+import { getPrivateCacheEpoch, getPrivateCacheSignal } from "./swrCache";
 import { STANDALONE_ASSET_DRAFT_KEY, readStandaloneAssetDraft } from "./standaloneAssetDraft";
+import { libraryReferenceError, resumedJobOutcome } from "./assetJobMessages";
+import { useAccountChange } from "./useAccountChange";
 import { useSessionClient } from "./sessionSdk";
 import { Button } from "open-design-ui/button";
 import * as tracking from "./pageTracking";
@@ -54,7 +57,6 @@ import { formatDuration } from "../components/sidebar/assetHelpers";
 import { attachableReferenceLimit, creationModels } from "./creationModels";
 import { isFeatureScene } from "./creativeStudios";
 import {
-  isSupportedReferenceMime,
   OPEN_DESIGN_MAX_REFERENCE_BYTES,
   prepareReferenceImage,
   ReferenceImageError,
@@ -342,10 +344,24 @@ export function AssetsPage({
     selectVersion,
     missingVersion,
   ]);
+  useAccountChange(session, () => {
+    clearPreview();
+    knownJobs.current = [];
+    resumedJobs.current.clear();
+    setJobs([]);
+    setSessionJobIds([]);
+    setDismissedJobIds(new Set());
+    setTaskId(undefined);
+    setHistoryLoading(true);
+    setHistoryError(undefined);
+    setHistoryRetry((value) => value + 1);
+  });
   useEffect(() => {
     if (!active) return;
     let cancelled = false,
       pending = false;
+    const epoch = getPrivateCacheEpoch();
+    const current = () => !cancelled && epoch === getPrivateCacheEpoch();
     let timer: ReturnType<typeof setInterval> | undefined;
     const stopPolling = () => {
       if (timer !== undefined) {
@@ -354,11 +370,11 @@ export function AssetsPage({
       }
     };
     const poll = async () => {
-      if (pending || document.hidden) return;
+      if (!current() || pending || document.hidden) return;
       pending = true;
       try {
         const result = await assetRequest<{ jobs: GenerationJob[] }>({ action: "jobs" });
-        if (cancelled) return;
+        if (!current()) return;
         setHistoryError(undefined);
         const next = mergeAssetJobs(knownJobs.current, result.jobs ?? []);
         if (JSON.stringify(next) !== JSON.stringify(knownJobs.current)) {
@@ -370,7 +386,7 @@ export function AssetsPage({
           if (outputsChanged) refresh();
         }
       } catch (err: unknown) {
-        if (cancelled) return;
+        if (!current()) return;
         const status = (err as { status?: number } | null)?.status;
         if (status === 401) {
           // Signed-out guest state: do not surface a task-history failure pill or keep polling on 401.
@@ -381,7 +397,7 @@ export function AssetsPage({
         setHistoryError("Could not load task history");
       } finally {
         pending = false;
-        if (!cancelled) setHistoryLoading(false);
+        if (current()) setHistoryLoading(false);
       }
     };
     const startPolling = () => {
@@ -390,11 +406,9 @@ export function AssetsPage({
       timer = setInterval(() => void poll(), 2500);
     };
     startPolling();
-    const unsubscribe = session?.on("accountChanged", startPolling);
     return () => {
       cancelled = true;
       stopPolling();
-      unsubscribe?.();
     };
   }, [active, refresh, historyRetry, session]);
   useEffect(() => {
@@ -447,13 +461,15 @@ export function AssetsPage({
       request = selectionRequest.current;
     if (newVersion && !targetId) return;
     if (uploadingRef.current || !files.length) return;
+    const ownerSignal = getPrivateCacheSignal();
     uploadingRef.current = true;
     setUploading(true);
     const summary: AssetUploadSummary = { uploaded: 0, failed: 0, unknown: 0, reasons: new Set() };
     let attempted = 0;
     try {
       for (const file of files) {
-        if (!mountedRef.current || (shouldContinue && !shouldContinue())) break;
+        if (ownerSignal.aborted || !mountedRef.current || (shouldContinue && !shouldContinue()))
+          break;
         attempted++;
         try {
           const asset = await uploadLibraryAsset(file, { assetId: targetId, parentVersionId });
@@ -467,6 +483,7 @@ export function AssetsPage({
           )
             open(asset);
         } catch (error) {
+          if (ownerSignal.aborted) return;
           if (error instanceof AssetUploadError && error.outcome === "rejected") {
             summary.failed++;
             if (error.reason) summary.reasons.add(error.reason);
@@ -481,7 +498,7 @@ export function AssetsPage({
           } else summary.unknown++;
         }
       }
-      if (!mountedRef.current) return;
+      if (ownerSignal.aborted || !mountedRef.current) return;
       if (summary.uploaded || summary.unknown) refresh();
       if (attempted > 0 && (!shouldContinue || shouldContinue())) {
         toast.showToast(
@@ -834,24 +851,8 @@ export function AssetsPage({
       ),
     [draft.references],
   );
-  const validateLibraryReference = (
-    asset: LibraryAsset,
-    chosenVersionId: string,
-  ): string | undefined => {
-    const itemVersion = assetVersion(asset, chosenVersionId);
-    if (!itemVersion) return undefined;
-    if (!isSupportedReferenceMime(itemVersion.mimeType, itemVersion.filename)) {
-      return t("OpenDesign does not accept this reference image format.");
-    }
-    if (
-      enforceOpenDesignLimits &&
-      typeof itemVersion.bytes === "number" &&
-      itemVersion.bytes > OPEN_DESIGN_MAX_REFERENCE_BYTES
-    ) {
-      return t("The reference image is larger than the 2 MiB OpenDesign upload limit.");
-    }
-    return undefined;
-  };
+  const validateLibraryReference = (asset: LibraryAsset, chosenVersionId: string) =>
+    libraryReferenceError(asset, chosenVersionId, enforceOpenDesignLimits, t);
   const draftContextRef = useRef({
     draftKey: draftKeyState,
     taskEpoch,
@@ -918,6 +919,7 @@ export function AssetsPage({
       for (const key of attachedInBatch) if (!liveKeys.has(key)) pendingDistinct++;
       return { count: liveKeys.size + pendingDistinct, liveKeys, attachLimit: ctx.attachLimit };
     };
+    const ownerSignal = getPrivateCacheSignal();
     uploadingRef.current = true;
     setUploading(true);
     const summary: AssetUploadSummary = { uploaded: 0, failed: 0, unknown: 0, reasons: new Set() };
@@ -942,7 +944,7 @@ export function AssetsPage({
           else unsupportedCount++;
           continue;
         }
-        if (!shouldContinue()) break;
+        if (ownerSignal.aborted || !shouldContinue()) break;
         const beforeUpload = currentEffectiveCount();
         if (beforeUpload.count >= beforeUpload.attachLimit) {
           truncated = true;
@@ -985,6 +987,7 @@ export function AssetsPage({
             return { ...current, references: [...current.references, item] };
           });
         } catch (error) {
+          if (ownerSignal.aborted) return;
           if (error instanceof AssetUploadError && error.outcome === "rejected") {
             summary.failed++;
             if (error.reason) summary.reasons.add(error.reason);
@@ -993,7 +996,7 @@ export function AssetsPage({
           } else summary.unknown++;
         }
       }
-      if (!mountedRef.current) return;
+      if (ownerSignal.aborted || !mountedRef.current) return;
       if (summary.uploaded || summary.unknown) refresh();
       if (attempted > 0) {
         toast.showToast(
@@ -1767,14 +1770,4 @@ export function AssetsPage({
       <StudioToastViewport {...toast} />
     </div>
   );
-}
-
-function resumedJobOutcome(job: GenerationJob): string {
-  if (job.state === "completed")
-    return "Original task checked. The result has been saved to your assets.";
-  if (job.savePending)
-    return "Original task checked. The result is ready but could not be saved. Retry saving.";
-  if (resumableJob(job))
-    return "Original task checked. Its result is still not confirmed. You can check again later.";
-  return "Original task checked. It ended without a result. Generate again to create a new request.";
 }

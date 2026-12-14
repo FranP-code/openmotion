@@ -66,7 +66,7 @@ function baseEnv(overrides = {}) {
   };
 }
 
-test("publishes all four image digests and manifests to /api/automation/v1/publications without legacy API key", async () => {
+test("publishes all nine image digests and manifests when the fixture mapping is explicitly enabled", async () => {
   const { dir, digests, manifests } = await createDigestsFixture({
     trailingNewline: true,
   });
@@ -77,7 +77,7 @@ test("publishes all four image digests and manifests to /api/automation/v1/publi
 
     const accepted = await publishCloudTestToOrbit({
       digestsDir: dir,
-      env: baseEnv(),
+      env: baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "true" }),
       getRemoteHead: () => SOURCE_SHA,
       log: () => {},
       writeOutput: async (name, value) => outputs.push([name, value]),
@@ -146,6 +146,31 @@ test("publishes all four image digests and manifests to /api/automation/v1/publi
             digest: digests["worker-render"],
             manifest: manifests["worker-render"],
           },
+          renderBroker: {
+            uri: `ghcr.io/nexu-io/openmotion-render-broker@${digests["render-broker"]}`,
+            digest: digests["render-broker"],
+            manifest: manifests["render-broker"],
+          },
+          renderScheduler: {
+            uri: `ghcr.io/nexu-io/openmotion-render-scheduler@${digests["render-scheduler"]}`,
+            digest: digests["render-scheduler"],
+            manifest: manifests["render-scheduler"],
+          },
+          renderRunner: {
+            uri: `ghcr.io/nexu-io/openmotion-render-runner@${digests["render-runner"]}`,
+            digest: digests["render-runner"],
+            manifest: manifests["render-runner"],
+          },
+          renderExpectation: {
+            uri: `ghcr.io/nexu-io/openmotion-render-expectation@${digests["render-expectation"]}`,
+            digest: digests["render-expectation"],
+            manifest: manifests["render-expectation"],
+          },
+          renderVerifier: {
+            uri: `ghcr.io/nexu-io/openmotion-render-verifier@${digests["render-verifier"]}`,
+            digest: digests["render-verifier"],
+            manifest: manifests["render-verifier"],
+          },
           catalogSync: {
             uri: `ghcr.io/nexu-io/openmotion-catalog-sync@${digests["catalog-sync"]}`,
             digest: digests["catalog-sync"],
@@ -192,6 +217,45 @@ test("publishes all four image digests and manifests to /api/automation/v1/publi
     assert.equal(pending.deploymentId, "dep_pending1");
     assert.ok(pendingSummaries[0].includes("Blocked reason: Diff incomplete"));
     assert.ok(!pendingSummaries[0].includes("Generation:"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("default fixed Test publication matches the four registered image repositories", async () => {
+  const { dir, digests } = await createDigestsFixture();
+  try {
+    const expected = {
+      api: digests.api,
+      workerMedia: digests["worker-media"],
+      workerRender: digests["worker-render"],
+      catalogSync: digests["catalog-sync"],
+    };
+    const { payload } = await buildOpenMotionOrbitPayload(baseEnv(), dir);
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(payload.artifact.images).map(([key, image]) => [key, image.digest]),
+      ),
+      expected,
+    );
+
+    // Disabled fixtures do not become required publication inputs.
+    await rm(join(dir, "render-broker"));
+    for (const flag of ["", "false"]) {
+      const { payload } = await buildOpenMotionOrbitPayload(
+        baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: flag }),
+        dir,
+      );
+      assert.deepEqual(Object.keys(payload.artifact.images), Object.keys(expected));
+    }
+    await assert.rejects(
+      () => buildOpenMotionOrbitPayload(baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "true" }), dir),
+      /ENOENT/,
+    );
+    await assert.rejects(
+      () => buildOpenMotionOrbitPayload(baseEnv({ ORBIT_OPENMOTION_RENDER_FIXTURES: "typo" }), dir),
+      /ORBIT_OPENMOTION_RENDER_FIXTURES/,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -539,7 +603,7 @@ function extractJobBlock(workflowYaml, jobName) {
     : jobsBody.slice(start, start + jobMatch[0].length + nextSiblingJob.index);
 }
 
-test("release and container image workflows wire CI + 4-image gate, manifests, and ORBIT_OPENMOTION_PULL toggle without legacy API key", async () => {
+test("release and container image workflows wire CI + multi-image gate, manifests, and ORBIT_OPENMOTION_PULL toggle without legacy API key", async () => {
   const releaseWorkflow = await readFile(
     new URL("../.github/workflows/deploy-cloud-test.yml", import.meta.url),
     "utf8",
@@ -593,6 +657,10 @@ test("release and container image workflows wire CI + 4-image gate, manifests, a
     releaseWorkflow,
     /ORBIT_OPENMOTION_BUILD_TOKEN:\s*\$\{\{\s*secrets\.ORBIT_OPENMOTION_BUILD_TOKEN\s*\}\}/,
   );
+  assert.match(
+    promoteJob,
+    /ORBIT_OPENMOTION_RENDER_FIXTURES:\s*\$\{\{\s*vars\.ORBIT_OPENMOTION_RENDER_FIXTURES\s*\}\}/,
+  );
   assert.doesNotMatch(releaseWorkflow, /powerformer\./i);
   assert.doesNotMatch(releaseWorkflow, new RegExp(["ORBIT", "API", "KEY"].join("_")));
 
@@ -643,6 +711,7 @@ test("parseDeployPushPaths and matchesWorkflowPath match runtime/workflow inputs
   for (const matchedFile of [
     "repository-media.json",
     "deploy/Dockerfile",
+    "deploy/render-execution/chromium",
     "src/entrypoints/api.ts",
     "packages/design-system/index.ts",
     "docs/transcripts.md",

@@ -88,6 +88,11 @@ export type StaticGameDeployManifest = {
   games: StaticGameManifestEntry[];
 };
 
+/** Canonical root manifest bytes shared by full and targeted static publishing. */
+export function serializeStaticGameDeployManifest(manifest: StaticGameDeployManifest): Buffer {
+  return Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+}
+
 export type StaticGameAuditResult = {
   id: string;
   ok: boolean;

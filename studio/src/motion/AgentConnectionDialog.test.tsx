@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "../legacy-shell/i18n/I18n";
+import { buildCloudIntegrationInfo } from "../../../shared/integration";
 import { ConnectionDialog } from "./ConnectionDialog";
 
 vi.mock("./StudioHost", () => ({ useMvpEditor: () => true }));
@@ -135,4 +136,22 @@ it("updates manual setup with the selected client and explains unsupported cloud
   expect(document.body.textContent).toContain("HTTPS required for ChatGPT Cloud");
   expect(button("Copy connection instruction")).toBeUndefined();
   expect(document.querySelector("a[download]")).toBeNull();
+});
+
+it("shows backup and explicit consent guidance before cloud manual configuration", async () => {
+  const cloud = buildCloudIntegrationInfo({
+    publicOrigin: "https://fixture.example.test",
+    version: "1.2.3",
+    authMode: "oidc",
+    tools: [],
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(cloud)),
+  );
+  await mount();
+  const note = document.querySelector("[data-mcp-manual-migration-note]");
+  expect(note?.textContent).toContain("explicit consent");
+  expect(note?.textContent).toContain("Back up");
+  expect(note?.nextElementSibling?.tagName).toBe("PRE");
 });

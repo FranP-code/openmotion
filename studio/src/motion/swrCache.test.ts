@@ -1,22 +1,36 @@
 // @vitest-environment happy-dom
+import { safeLocalStorage } from "../utils/safeStorage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  connectSwrCache,
   clearAllSwrCache,
   clearPrivateSwrCache,
+  getPrivateCacheEpoch,
+  getPrivateCacheSignal,
+  getPrivateSwrIdentity,
+  subscribeAccountBoundaryChange,
   readSwrCache,
   setPrivateSwrIdentity,
   setSwrCacheEnabledForTests,
   writeSwrCache,
 } from "./swrCache";
 
+const dispatchWindow = window.dispatchEvent.bind(window);
+
 describe("swrCache", () => {
+  let disconnect = () => {};
+
   beforeEach(() => {
+    disconnect = connectSwrCache(true);
     setSwrCacheEnabledForTests(true);
+    clearPrivateSwrCache();
     clearAllSwrCache();
     localStorage.clear();
   });
 
   afterEach(() => {
+    disconnect();
+    clearPrivateSwrCache();
     clearAllSwrCache();
     localStorage.clear();
     setSwrCacheEnabledForTests(null);
@@ -86,5 +100,139 @@ describe("swrCache", () => {
     localStorage.setItem("om:swr:v1:public:corrupt", "{bad-json");
     expect(readSwrCache("public", "corrupt")).toBeNull();
     expect(localStorage.getItem("om:swr:v1:public:corrupt")).toBeNull();
+  });
+
+  it("reconciles a remote account boundary once and preserves the new account storage", () => {
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+    writeSwrCache("private", "catalog", { items: ["old"] });
+    writeSwrCache("public", "catalog", { items: ["public"] });
+    const epoch = getPrivateCacheEpoch();
+    const signal = getPrivateCacheSignal();
+    const remote = vi.fn();
+    const unsubscribe = subscribeAccountBoundaryChange(remote);
+    try {
+      safeLocalStorage()?.removeItem("om:swr:v1:private:fixture-a:workspace:catalog");
+      safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+      const newKey = "om:swr:v1:private:fixture-b:workspace:catalog";
+      safeLocalStorage()?.setItem(
+        newKey,
+        JSON.stringify({
+          v: 1,
+          savedAt: Date.now(),
+          expiresAt: Date.now() + 5000,
+          data: { items: ["new"] },
+        }),
+      );
+      safeLocalStorage()?.setItem(
+        "om:account-change",
+        JSON.stringify({
+          revision: "fixture-change",
+          scope: "fixture-b:workspace",
+          signedOut: false,
+        }),
+      );
+      dispatchWindow(
+        new StorageEvent("storage", {
+          key: "om:swr:v1:private-scope",
+          storageArea: safeLocalStorage(),
+        }),
+      );
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
+      );
+      expect(getPrivateCacheEpoch()).toBe(epoch + 1);
+      expect(signal.aborted).toBe(true);
+      expect(remote).toHaveBeenCalledTimes(1);
+      expect(getPrivateSwrIdentity()).toBe("fixture-b:workspace");
+      expect(readSwrCache("private", "catalog")).toEqual({ items: ["new"] });
+      expect(safeLocalStorage()?.getItem(newKey)).not.toBeNull();
+      expect(readSwrCache("public", "catalog")).toEqual({ items: ["public"] });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("clears resident private snapshots and signals confirmed remote sign-out", () => {
+    setPrivateSwrIdentity({ userId: "fixture", workspaceId: "workspace" });
+    writeSwrCache("private", "catalog", { items: ["fixture"] });
+    const remote = vi.fn();
+    const unsubscribe = subscribeAccountBoundaryChange(remote);
+    try {
+      safeLocalStorage()?.removeItem("om:swr:v1:private-scope");
+      safeLocalStorage()?.setItem(
+        "om:account-change",
+        JSON.stringify({ revision: "fixture-logout", scope: null, signedOut: true }),
+      );
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
+      );
+      expect(remote).toHaveBeenCalledWith(true);
+      expect(getPrivateSwrIdentity()).toBeNull();
+      expect(readSwrCache("private", "catalog")).toBeNull();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("uses the complete remote logout marker before the compatibility scope mirror changes", () => {
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+    const onBoundary = vi.fn();
+    const unsubscribe = subscribeAccountBoundaryChange(onBoundary);
+    try {
+      safeLocalStorage()?.setItem(
+        "om:account-change",
+        JSON.stringify({ revision: "fixture-logout-first", scope: null, signedOut: true }),
+      );
+      dispatchWindow(
+        new StorageEvent("storage", { key: "om:account-change", storageArea: safeLocalStorage() }),
+      );
+      expect(getPrivateSwrIdentity()).toBeNull();
+      expect(onBoundary).toHaveBeenCalledWith(true);
+      safeLocalStorage()?.removeItem("om:swr:v1:private-scope");
+      dispatchWindow(
+        new StorageEvent("storage", {
+          key: "om:swr:v1:private-scope",
+          storageArea: safeLocalStorage(),
+        }),
+      );
+      expect(onBoundary).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("adopts an already-published matching identity without purging shared snapshots or echoing the marker", () => {
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+    const marker = JSON.stringify({
+      revision: "fixture-other-tab",
+      scope: "fixture-b:workspace",
+      signedOut: false,
+    });
+    safeLocalStorage()?.setItem("om:account-change", marker);
+    safeLocalStorage()?.setItem("om:swr:v1:private-scope", "fixture-b:workspace");
+    const key = "om:swr:v1:private:fixture-b:workspace:catalog";
+    safeLocalStorage()?.setItem(
+      key,
+      JSON.stringify({ v: 1, savedAt: Date.now(), expiresAt: Date.now() + 5000, data: "new" }),
+    );
+    expect(setPrivateSwrIdentity({ userId: "fixture-b", workspaceId: "workspace" })).toBe(true);
+    expect(safeLocalStorage()?.getItem("om:account-change")).toBe(marker);
+    expect(readSwrCache("private", "catalog")).toBe("new");
+  });
+
+  it("reconciles local session loss without treating it as a confirmed logout", () => {
+    setPrivateSwrIdentity({ userId: "fixture-a", workspaceId: "workspace" });
+    const onBoundary = vi.fn();
+    const unsubscribe = subscribeAccountBoundaryChange(onBoundary);
+    try {
+      clearPrivateSwrCache("unauthorized");
+      expect(onBoundary).toHaveBeenCalledWith(false);
+      expect(onBoundary).toHaveBeenCalledTimes(1);
+      expect(getPrivateSwrIdentity()).toBeNull();
+      clearPrivateSwrCache("unauthorized");
+      expect(onBoundary).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 });

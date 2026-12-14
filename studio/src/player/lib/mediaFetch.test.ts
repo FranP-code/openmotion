@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaFetchError, mediaUrlSourceOptions, reportMediaFetchFailure } from "./mediaFetch";
+import { captureBrowserException } from "@openmotion/observability/browser";
+
+vi.mock("@openmotion/observability/browser", () => ({ captureBrowserException: vi.fn() }));
 
 const URL_WITH_PATH = "http://127.0.0.1:5190/api/projects/demo/preview/clips/take-1.mp4";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("mediaUrlSourceOptions", () => {
@@ -98,7 +102,7 @@ describe("mediaUrlSourceOptions", () => {
         name: "MediaFetchError",
         message: "thumbnail range fetch failed: network TypeError after 2 retries",
       });
-      for (const reason of unhandled) expect(reason).toBeInstanceOf(MediaFetchError);
+      expect(unhandled).toEqual([]);
     } finally {
       vi.useRealTimers();
       process.removeAllListeners("unhandledRejection");
@@ -134,7 +138,8 @@ describe("mediaUrlSourceOptions", () => {
     const mb = await import("mediabunny");
     const runnerListeners = process.listeners("unhandledRejection");
     process.removeAllListeners("unhandledRejection");
-    process.on("unhandledRejection", () => {});
+    const unhandled: unknown[] = [];
+    process.on("unhandledRejection", reason => unhandled.push(reason));
     try {
       const options = mediaUrlSourceOptions("thumbnail");
       const input = new mb.Input({
@@ -150,9 +155,10 @@ describe("mediaUrlSourceOptions", () => {
       input.dispose();
       options.cancelReads();
       await expect(read).rejects.toBeDefined();
-      // The cancelled read-ahead's own rejection lands a turn later; keep it out of the next test.
+      // Disposed read-ahead must not report an additional global rejection.
       await new Promise(setImmediate);
       await new Promise(setImmediate);
+      expect(unhandled).toEqual([]);
     } finally {
       process.removeAllListeners("unhandledRejection");
       for (const listener of runnerListeners) process.on("unhandledRejection", listener);
@@ -181,7 +187,8 @@ describe("mediaUrlSourceOptions", () => {
     const mb = await import("mediabunny");
     const runnerListeners = process.listeners("unhandledRejection");
     process.removeAllListeners("unhandledRejection");
-    process.on("unhandledRejection", () => {});
+    const unhandled: unknown[] = [];
+    process.on("unhandledRejection", reason => unhandled.push(reason));
     try {
       const input = new mb.Input({
         source: new mb.UrlSource(URL_WITH_PATH, mediaUrlSourceOptions("thumbnail")),
@@ -202,6 +209,8 @@ describe("mediaUrlSourceOptions", () => {
       });
       expect(requests).toHaveLength(3);
       input.dispose();
+      await vi.runAllTimersAsync();
+      expect(unhandled).toEqual([]);
     } finally {
       vi.useRealTimers();
       // mediabunny rethrows the failed read-ahead a turn later; keep it out of the next test.
@@ -611,9 +620,12 @@ describe("mediaUrlSourceOptions", () => {
     expect(failure.retries).toBe(0);
   });
 
-  // mediabunny rethrows a failed read-ahead nobody awaits "so it doesn't get swallowed": that copy is typed too.
-  it("fails a real mediabunny read, and its unawaited read-ahead, with the typed error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 404 })));
+  it.each([400, 404, null])("fails a real mediabunny read (%s) without a second rejection from disposed read-ahead", async status => {
+    const fetcher = status === null
+      ? vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+      : vi.fn().mockResolvedValue(new Response("", { status }));
+    vi.stubGlobal("fetch", fetcher);
+    vi.useFakeTimers();
     const mb = await import("mediabunny");
     const runnerListeners = process.listeners("unhandledRejection");
     const unhandled: unknown[] = [];
@@ -624,14 +636,16 @@ describe("mediaUrlSourceOptions", () => {
         source: new mb.UrlSource(URL_WITH_PATH, mediaUrlSourceOptions("probe")),
         formats: mb.ALL_FORMATS,
       });
-      const error = await input.getDurationFromMetadata().catch((e: unknown) => e);
+      const read = input.getDurationFromMetadata().catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      const error = await read;
       input.dispose();
-      await new Promise(setImmediate);
+      await vi.runAllTimersAsync();
 
-      expect(error).toMatchObject({ name: "MediaFetchError", status: 404, retries: 0 });
-      expect(unhandled.length).toBeGreaterThan(0);
-      for (const reason of unhandled) expect(reason).toBeInstanceOf(MediaFetchError);
+      expect(error).toMatchObject({ name: "MediaFetchError", status, retries: status === null ? 2 : 0 });
+      expect(unhandled).toEqual([]);
     } finally {
+      vi.useRealTimers();
       process.removeAllListeners("unhandledRejection");
       for (const listener of runnerListeners) process.on("unhandledRejection", listener);
     }
@@ -738,10 +752,30 @@ describe("reportMediaFetchFailure", () => {
     failure.setRetries(2);
 
     reportMediaFetchFailure(failure);
+    reportMediaFetchFailure(failure);
     reportMediaFetchFailure(new Error("Video source has no decodable video track"));
+    reportMediaFetchFailure(new DOMException("Media reads cancelled", "AbortError"));
+    expect(captureBrowserException).toHaveBeenCalledTimes(1);
+    expect(captureBrowserException).toHaveBeenCalledWith(failure, { area: "media_read", tags: { media_reader: "thumbnail" } });
 
     expect(warn.mock.calls).toEqual([
       ["[Studio] thumbnail range fetch failed: network TypeError after 2 retries"],
     ]);
+  });
+
+  it.each([400, 404])("preserves handled HTTP %s as a typed Sentry exception", status => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = new MediaFetchError("probe", status, null);
+    reportMediaFetchFailure(failure);
+    expect(captureBrowserException).toHaveBeenCalledOnce();
+    expect(captureBrowserException).toHaveBeenCalledWith(failure, { area: "media_read", tags: { media_reader: "probe" } });
+  });
+
+  it("does not promote intentional thumbnail fallback limits to Sentry errors", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    reportMediaFetchFailure(new MediaFetchError("thumbnail", null, "timeout"));
+    reportMediaFetchFailure(new MediaFetchError("thumbnail", 200, "range-unavailable"));
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(captureBrowserException).not.toHaveBeenCalled();
   });
 });

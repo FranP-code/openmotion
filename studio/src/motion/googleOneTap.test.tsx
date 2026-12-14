@@ -26,7 +26,14 @@ import {
   type GooglePromptMomentNotification,
 } from "../legacy-shell/session/googleOneTap";
 import { WorkspaceGoogleOneTap } from "../legacy-host/WorkspaceGoogleOneTap";
-import { OD_SILENT_SIGNIN_OPT_OUT_KEY } from "../legacy-shell/session/odSilentSignIn";
+import { ApplicationAccountMenu } from "../legacy-shell/chrome/ApplicationChrome";
+import { resetAccountSummaryCacheForTest } from "../legacy-shell/settings/AccountSettings";
+import { setCachedCloudDisklessMode } from "./runtime/cloudRuntime";
+import {
+  OD_SILENT_SIGNIN_OPT_OUT_KEY,
+  OD_SILENT_SIGNIN_TIMEOUT_MS,
+  resetOdSilentSignInForTest,
+} from "../legacy-shell/session/odSilentSignIn";
 
 const tracked: Array<{ event: string; properties: Record<string, unknown> }> = [];
 const syncedIdentities = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -62,6 +69,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   tracked.length = 0;
   resetOneTapStateForTests();
+  resetOdSilentSignInForTest();
+  resetAccountSummaryCacheForTest();
   syncedIdentities.length = 0;
   sessionStorage.clear();
   localStorage.clear();
@@ -78,6 +87,8 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   resetOneTapStateForTests();
+  resetOdSilentSignInForTest();
+  setCachedCloudDisklessMode(null);
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -93,6 +104,7 @@ function mountOneTap(props: Partial<Parameters<typeof MotionGoogleOneTap>[0]> = 
   const fullProps: Parameters<typeof MotionGoogleOneTap>[0] = {
     account: { state: "signed-out", consoleUrl: "https://open-design.ai/cloud", authMode: "oidc" },
     accountError: false,
+    allowAutomaticPrompt: true,
     bfBannerVisible: false,
     refreshAccount: vi.fn(async () => {}),
     pageAgeMs: () => 0,
@@ -103,6 +115,120 @@ function mountOneTap(props: Partial<Parameters<typeof MotionGoogleOneTap>[0]> = 
   });
   return { container, props: fullProps };
 }
+
+function landSilentFrame(href: string) {
+  const frame = document.querySelector<HTMLIFrameElement>(
+    'iframe[title="OpenDesign session sync"]',
+  )!;
+  frame.contentWindow!.history.replaceState(null, "", href);
+  frame.dispatchEvent(new Event("load"));
+}
+
+it.each([
+  ["/studios/game", "slow callback"],
+  ["/studios/game", "delayed session"],
+  ["/studios/game", "login_required"],
+  ["/studios/game", "unknown"],
+  ["/", "fast callback"],
+  ["/", "login_required"],
+] as const)("handles %s with %s in the shared account menu and One Tap", async (path, scenario) => {
+  history.replaceState(null, "", path);
+  setCachedCloudDisklessMode(true);
+  let sessionAvailable = false;
+  const fetchSpy = vi.fn(async (url: string) => {
+    const { pathname } = new URL(url, location.origin);
+    if (pathname === "/motion-api/account/summary") {
+      return sessionAvailable
+        ? Response.json({ authenticated: true, user: { id: "u1", displayName: "Synced User" } })
+        : Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (url === "/auth/one-tap/challenge") {
+      return Response.json({
+        challengeId: "otc_fixture",
+        nonce: "nonce_fixture",
+        clientId: "gid-fixture",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchSpy);
+  const prompt = vi.fn();
+  window.google = { accounts: { id: { initialize: vi.fn(), prompt } } };
+
+  const shell = document.createElement("div");
+  document.body.append(shell);
+  root = createRoot(shell);
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <ApplicationAccountMenu settings={null} openSettings={() => {}} />
+        <WorkspaceGoogleOneTap
+          bfBannerVisible={false}
+          hostChrome={false}
+          showToast={vi.fn()}
+          dismissToast={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(shell.querySelector('[data-testid="od-silent-signin-avatar"]')).not.toBeNull();
+  expect(prompt).not.toHaveBeenCalled();
+
+  if (scenario === "slow callback") {
+    // The successful callback response has not reached the browser by the time the UI stops waiting.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OD_SILENT_SIGNIN_TIMEOUT_MS);
+    });
+    expect(shell.querySelector('[data-testid="od-silent-signin-avatar"]')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalledWith("/auth/one-tap/challenge", expect.anything());
+    await act(async () => {
+      shell.querySelector<HTMLElement>('[aria-label="Account menu"]')!.click();
+    });
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain(
+      "Sign in with OpenDesign",
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+  }
+
+  sessionAvailable = scenario === "fast callback" || scenario === "slow callback";
+  const result =
+    scenario === "login_required"
+      ? "?od_sso=login_required"
+      : scenario === "unknown"
+        ? "?od_sso=miss"
+        : "";
+  await act(async () => {
+    landSilentFrame("/auth/silent-complete" + result);
+  });
+  expect(shell.querySelector('[data-testid="od-silent-signin-avatar"]')).toBeNull();
+
+  if (scenario === "delayed session") {
+    expect(shell.querySelector(".om-default-avatar-icon")).not.toBeNull();
+    const requested = fetchSpy.mock.calls.map(([url]) => new URL(url, location.origin).pathname);
+    expect(requested.some((pathname) => pathname === "/motion-api/account/summary")).toBe(true);
+    sessionAvailable = true;
+  }
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(MOTION_ONETAP_DELAY_MS + 1000);
+  });
+
+  if (scenario === "login_required") {
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(tracked.filter(({ event }) => event === "onetap_prompt_attempt")).toHaveLength(1);
+  } else {
+    expect(fetchSpy).not.toHaveBeenCalledWith("/auth/one-tap/challenge", expect.anything());
+    expect(prompt).not.toHaveBeenCalled();
+    expect(tracked.some(({ event }) => event === "onetap_prompt_attempt")).toBe(false);
+  }
+  if (sessionAvailable) {
+    expect(shell.querySelector(".om-default-avatar-icon")).toBeNull();
+    expect(shell.querySelector(".om-avatar")?.textContent).toContain("S");
+  }
+  expect(location.pathname).toBe(path);
+});
 
 it("skips Google One Tap completely inside the Electron desktop app", async () => {
   window.__OPENMOTION_HOST__ = {
@@ -143,7 +269,7 @@ it("prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
         challengeId: "otc_web_1",
         nonce: "nonce_web_1",
         clientId: "gid-client-1",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     if (url === "/auth/one-tap") {
@@ -252,6 +378,7 @@ it("prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
           authMode: "oidc",
         }}
         accountError={false}
+        allowAutomaticPrompt
         bfBannerVisible={false}
         refreshAccount={refreshAccount}
         navigateToPricing={navigateToPricing}
@@ -300,9 +427,11 @@ it("prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
   // Verify every emitted event passes tracking registry validation
   const eventNames = tracked.map((item) => item.event);
   expect(eventNames).toEqual([
+    "onetap_request_result",
     "onetap_prompt_attempt",
     "onetap_prompt_observed",
     "onetap_credential_received",
+    "onetap_request_result",
     "onetap_login_success",
   ]);
   for (const row of tracked) {
@@ -322,8 +451,8 @@ it("prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
       }),
     ).toBe(true);
   }
-  expect(tracked[1].properties).toMatchObject({ outcome: "dismissed", reason: "unknown" });
-  expect(tracked[3].properties).toMatchObject({
+  expect(tracked[2].properties).toMatchObject({ outcome: "dismissed", reason: "unknown" });
+  expect(tracked[5].properties).toMatchObject({
     surface: "motion_web",
     is_new_user: true,
     plan_tier: "free",
@@ -343,7 +472,7 @@ it("prompts as soon as the challenge and GIS are ready when the page is already 
       challengeId: "otc_late",
       nonce: "nonce_late",
       clientId: "gid-late",
-      expiresAt: "2026-11-24T12:00:00.000Z",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     }),
   );
   vi.stubGlobal("fetch", fetchSpy);
@@ -398,7 +527,14 @@ it("never requests the Google GIS script when the challenge is unavailable or re
     );
     expect(document.querySelector(`script[src="${GOOGLE_GIS_SCRIPT_URL}"]`)).toBeNull();
     expect(document.getElementById(ONETAP_ANCHOR_ID)).toBeNull();
-    expect(tracked.some((entry) => entry.event === "onetap_prompt_observed")).toBe(false);
+    expect(
+      tracked.find((entry) => entry.event === "onetap_prompt_observed")?.properties,
+    ).toMatchObject({
+      outcome: "challenge_failed",
+      stage: "challenge",
+      failure_reason: "http_error",
+    });
+    expect(tracked.some((entry) => entry.event === "onetap_login_failed")).toBe(false);
 
     act(() => root?.unmount());
     root = undefined;
@@ -415,7 +551,7 @@ it("omits prompt_parent_id on mobile viewports (< 768px) and reports script_load
         challengeId: "otc_mob",
         nonce: "nonce_mob",
         clientId: "gid-mob",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       }),
     ),
   );
@@ -431,7 +567,7 @@ it("omits prompt_parent_id on mobile viewports (< 768px) and reports script_load
     await vi.advanceTimersByTimeAsync(GOOGLE_GIS_LOAD_TIMEOUT_MS - 1);
     await Promise.resolve();
   });
-  expect(tracked).toHaveLength(0);
+  expect(tracked.map((row) => row.event)).toEqual(["onetap_request_result"]);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1);
@@ -439,9 +575,9 @@ it("omits prompt_parent_id on mobile viewports (< 768px) and reports script_load
   });
 
   expect(document.getElementById(ONETAP_ANCHOR_ID)).toBeNull();
-  expect(tracked).toHaveLength(1);
-  expect(tracked[0].event).toBe("onetap_prompt_observed");
-  expect(tracked[0].properties).toMatchObject({
+  expect(tracked).toHaveLength(2);
+  expect(tracked[1].event).toBe("onetap_prompt_observed");
+  expect(tracked[1].properties).toMatchObject({
     surface: "motion_web",
     outcome: "script_load_failed",
     reason: "script_load_failed",
@@ -471,7 +607,7 @@ it("suppresses once after confirmed logout, cancels queued prompts, and discards
         challengeId: "otc_late",
         nonce: "nonce_late",
         clientId: "gid-late",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     throw new Error(`Should not exchange after logout: ${url}`);
@@ -545,7 +681,7 @@ it("reports onetap_login_failed and invokes onError without clearing drafts when
           challengeId: "otc_ban",
           nonce: "nonce_ban",
           clientId: "gid-ban",
-          expiresAt: "2026-11-24T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         });
       }
       return Response.json(
@@ -638,7 +774,7 @@ it("consumes cross-origin od_onetap_suppress=1 on first landing, cleans the URL,
       challengeId: "otc_after_refresh",
       nonce: "nonce_after_refresh",
       clientId: "gid-refresh",
-      expiresAt: "2026-11-24T12:00:00.000Z",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     }),
   );
   vi.stubGlobal("fetch", fetchSpy);
@@ -667,6 +803,7 @@ it("consumes cross-origin od_onetap_suppress=1 on first landing, cleans the URL,
 });
 
 it("degrades silently on pre-display challenge failure, shows localized failure alert + Go-to-Login CTA on post-click failure, and preserves drafts/filters (ERR-06/07)", async () => {
+  setCachedCloudDisklessMode(true);
   let challengeSeq = 0;
   let capturedInit: GoogleAccountsIdInitializeConfig | null = null;
   window.google = {
@@ -701,7 +838,7 @@ it("degrades silently on pre-display challenge failure, shows localized failure 
         challengeId: `otc_ui_retry_${challengeSeq}`,
         nonce: `nonce_ui_retry_${challengeSeq}`,
         clientId: "gid-ui-retry",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     if (url === "/auth/one-tap") {
@@ -764,6 +901,9 @@ it("degrades silently on pre-display challenge failure, shows localized failure 
     await Promise.resolve();
   });
   expect(accountSummaryFetches).toBeGreaterThanOrEqual(1);
+  await act(async () => {
+    landSilentFrame("/auth/silent-complete?od_sso=login_required");
+  });
 
   // 1. Pre-display challenge 503 MUST degrade silently without rendering any alert (ERR-06)
   await act(async () => {
@@ -809,6 +949,12 @@ it("degrades silently on pre-display challenge failure, shows localized failure 
   // 3. Post-click ACCOUNT_BANNED -> displays banned copy (ERR-06)
   exchangeMode = "banned";
   await act(async () => {
+    retryMotionOneTap();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => {
     capturedInit!.callback({ credential: "jwt_banned", select_by: "user" });
     await Promise.resolve();
     await Promise.resolve();
@@ -851,7 +997,7 @@ it("restores One Tap eligibility immediately on manual page reload after in-page
         challengeId: "otc_reload_ok",
         nonce: "nonce_reload_ok",
         clientId: "gid-reload",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     throw new Error(`Unexpected fetch: ${url}`);
@@ -930,7 +1076,7 @@ it("supports cross-tab logout cancellation and in-place retry with a fresh chall
         challengeId: `otc_retry_${challengeSeq}`,
         nonce: `nonce_retry_${challengeSeq}`,
         clientId: "gid-retry",
-        expiresAt: "2026-11-24T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       });
     }
     if (url === "/auth/one-tap") {
@@ -1025,7 +1171,7 @@ it("stays hidden after a manual Studio sign-out, across refreshes, until the use
       challengeId: "otc_opt_out",
       nonce: "nonce_opt_out",
       clientId: "gid-opt-out",
-      expiresAt: "2026-11-24T12:00:00.000Z",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     }),
   );
   vi.stubGlobal("fetch", fetchSpy);

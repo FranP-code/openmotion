@@ -5,7 +5,15 @@ import type {
   MediaStudio,
   TechniqueStudio,
 } from "../../../../shared/studio-catalog";
-import { Suspense, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import type { Modality } from "../../../../shared/gateway";
 import { Popover } from "../../components/ui/Popover";
 import type { PortalContainer } from "../../components/ui/Menu";
@@ -32,6 +40,14 @@ import type { ScenarioId } from "../../../../shared/scenarios";
 import { preloadStudioRoute, preloadWorkspacePage } from "../router/lazyPages";
 import { useCloudFeatureEnabled } from "../runtime/cloudFeatures";
 
+import { EXTERNAL_PRODUCT_LINKS, externalProductHref } from "../externalProductLinks";
+import "./externalProductNav.css";
+import {
+  HappyWanMark,
+  NanoBananaMark,
+} from "../../../../packages/design-system/react/ExternalProductMarks";
+import { isDesktopApp, openExternalUrl } from "@/shell/host";
+import { useHostedMotion } from "../../utils/motionDom";
 import {
   AudioNavMenu,
   ImageMegaMenu,
@@ -90,7 +106,7 @@ export function CreativeNavigation({
   overflowActions?: (close: () => void) => ReactNode;
   portalContainer?: PortalContainer;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState<Modality | "mcp" | "workflows" | null>(null);
   const [popupHost, setPopupHost] = useState<HTMLElement>();
   const navId = useId();
@@ -100,6 +116,7 @@ export function CreativeNavigation({
   const track = (element: Parameters<typeof reportCreativeClick>[2], target: CreativeTarget) =>
     reportCreativeClick(trackPage, "creative_nav", element, target);
 
+  const hostedMotion = useHostedMotion();
   const [visibleCount, setVisibleCount] = useState(Infinity);
   const [moreOpen, setMoreOpen] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
@@ -181,8 +198,11 @@ export function CreativeNavigation({
       onActivate: () => onOpenPage("mcp"),
     },
   ];
+  // A host shell owns cross-product links and leaves the mounted rail less width.
+  const externalLinks = hostedMotion ? [] : EXTERNAL_PRODUCT_LINKS;
   const splitStart = 1;
-  const superAgentIndex = splitStart + menuDestinations.length;
+  const externalStart = splitStart + menuDestinations.length;
+  const superAgentIndex = externalStart + externalLinks.length;
   const studioStart = superAgentIndex + 1;
   const count = studioStart + visibleStudios.length;
   const hasMore = visibleCount < count || Boolean(overflowActions);
@@ -385,6 +405,48 @@ export function CreativeNavigation({
         (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) ||
         studio.id === specialty?.id;
 
+  function externalItem(index: number, inPanel: boolean) {
+    const link = externalLinks[index - externalStart];
+    const href = externalProductHref(link, locale);
+    const title = t("Open {value0} in a new tab", { value0: link.label });
+    const hintId = `${navId}-ext-${link.id}${inPanel ? "-more" : ""}`;
+    const handleActivate = (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.type === "auxclick" && event.button !== 1) return;
+      track("open_external", { navTarget: link.id, inOverflow: inPanel });
+      if (isDesktopApp() && (event.button === 0 || event.button === 1)) {
+        event.preventDefault();
+        void openExternalUrl(href);
+      }
+      setOpen(null);
+      if (inPanel) setMoreOpen(false);
+    };
+    return (
+      <a
+        className="om-nav-item om-nav-external-link"
+        data-external-product={link.id}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={link.label}
+        aria-describedby={hintId}
+        title={title}
+        onClick={handleActivate}
+        onAuxClick={handleActivate}
+      >
+        <span className="om-nav-external-mark" aria-hidden="true">
+          {link.id === "nano3" ? <NanoBananaMark /> : <HappyWanMark />}
+        </span>
+        <span>{link.label}</span>
+        <span className="sr-only" id={hintId}>
+          {title}
+        </span>
+        <span className="om-nav-external-arrow" aria-hidden="true">
+          <RemixIcon name="arrow-right-up-line" size={12} />
+        </span>
+      </a>
+    );
+  }
+
   function item(index: number, inPanel = false) {
     if (index === 0)
       return (
@@ -424,7 +486,8 @@ export function CreativeNavigation({
           <span>{t("Super Agent")}</span>
         </Button>
       );
-    if (index < superAgentIndex) return splitItem(index, inPanel);
+    if (index < externalStart) return splitItem(index, inPanel);
+    if (index < superAgentIndex) return externalItem(index, inPanel);
     const studio = visibleStudios[index - studioStart];
     const isCurrent = isStudioCurrent(studio);
     const badge = "navBadge" in studio ? studio.navBadge : undefined;
@@ -466,7 +529,8 @@ export function CreativeNavigation({
   const hasHiddenActive = hidden.some((index) => {
     if (index === 0) return currentPage === "explore";
     if (index === superAgentIndex) return currentPage === "agent";
-    if (index < superAgentIndex) return Boolean(menuDestinations[index - splitStart]?.current);
+    if (index < externalStart) return Boolean(menuDestinations[index - splitStart]?.current);
+    if (index < superAgentIndex) return false;
     const studio = visibleStudios[index - studioStart];
     return Boolean(studio && isStudioCurrent(studio));
   });

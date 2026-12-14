@@ -74,6 +74,36 @@ spec:
                   name: openmotion-config
                   key: GAME_PLAY_PUBLIC_ORIGIN
                   optional: true
+            - name: PRISM_CONTENT_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_CONTENT_ENV
+                  optional: true
+            - name: PRISM_PUBLIC_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_PUBLIC_ORIGIN
+                  optional: true
+            - name: PRISM_GAME_CATALOG_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_GAME_CATALOG_ENABLED
+                  optional: true
+            - name: PRISM_INTERNAL_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_INTERNAL_ORIGIN
+                  optional: true
+            - name: PRISM_GAME_CACHE_DIR
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PRISM_GAME_CACHE_DIR
+                  optional: true
             - name: APP_REDIRECT_FROM_HOSTS
               valueFrom:
                 configMapKeyRef:
@@ -403,6 +433,42 @@ spec:
                   name: openmotion-config
                   key: OPENMOTION_TRACERT_ENDPOINT
                   optional: true
+            - name: CUTOVER_PHASE
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_PHASE
+                  optional: true
+            - name: CUTOVER_SCHEDULED_START_AT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_SCHEDULED_START_AT
+                  optional: true
+            - name: CUTOVER_ESTIMATED_DURATION_MINUTES
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_ESTIMATED_DURATION_MINUTES
+                  optional: true
+            - name: CUTOVER_MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_MESSAGE
+                  optional: true
+            - name: CUTOVER_TARGET_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_TARGET_URL
+                  optional: true
+            - name: CUTOVER_RELOAD_JITTER_MAX_SEC
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: CUTOVER_RELOAD_JITTER_MAX_SEC
+                  optional: true
           livenessProbe:
             httpGet:
               path: /api/health/live
@@ -429,10 +495,15 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: prism-game-cache
+              mountPath: /var/cache/openmotion-games
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: prism-game-cache
+          emptyDir:
+            sizeLimit: 4Gi
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

@@ -14,16 +14,7 @@
  *   strictly restricted to `isUrlInAllowedDomainScope`.
  */
 
-import { randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { readTelemetryStateFile, writeTelemetryStateFile } from "./telemetry-state-file.ts";
 import path from "node:path";
 import { isUrlInAllowedDomainScope } from "../../shared/desktop-builtin-rules.ts";
 import type { HostPlatform, HostReleaseChannel } from "../../shared/desktop-contract.ts";
@@ -90,15 +81,7 @@ function sanitizeShortToken(raw: string | undefined): string | undefined {
   return SAFE_SHORT_TOKEN_RE.test(trimmed) ? trimmed : undefined;
 }
 
-function assertNotSymlink(targetPath: string): void {
-  if (!existsSync(targetPath)) return;
-  if (lstatSync(targetPath).isSymbolicLink()) {
-    throw new Error(`Refusing to access symlinked telemetry path: ${targetPath}`);
-  }
-}
-
 export class DesktopTelemetryCollector {
-  private readonly dirPath: string;
   private readonly filePath: string;
   private readonly channel: HostReleaseChannel;
   private readonly platform: HostPlatform;
@@ -110,10 +93,10 @@ export class DesktopTelemetryCollector {
   private readonly flushEndpointUrl?: string;
   private readonly fetchImpl?: typeof fetch;
   private state: PersistedTelemetryState;
+  private readonly environmentLocked: boolean;
 
   constructor(options: DesktopTelemetryCollectorOptions) {
-    this.dirPath = path.join(options.dataDir, "telemetry");
-    this.filePath = path.join(this.dirPath, TELEMETRY_FILE_NAME);
+    this.filePath = path.join(options.dataDir, "telemetry", TELEMETRY_FILE_NAME);
     this.channel = options.channel;
     this.platform = options.platform;
     this.arch = options.arch;
@@ -125,9 +108,10 @@ export class DesktopTelemetryCollector {
     this.fetchImpl = options.fetchImpl;
 
     const env = options.env ?? process.env;
-    const defaultEnabled = !isTelemetryOptedOutByEnv(env);
+    this.environmentLocked = isTelemetryOptedOutByEnv(env);
+    const defaultEnabled = !this.environmentLocked;
     this.state = this.loadState(defaultEnabled);
-    if (isTelemetryOptedOutByEnv(env)) {
+    if (this.environmentLocked) {
       this.state.enabled = false;
     }
   }
@@ -145,13 +129,8 @@ export class DesktopTelemetryCollector {
 
   private loadState(defaultEnabled: boolean): PersistedTelemetryState {
     try {
-      assertNotSymlink(this.dirPath);
-      assertNotSymlink(this.filePath);
-      if (!existsSync(this.filePath)) {
-        return this.emptyState(defaultEnabled);
-      }
       const parsed = JSON.parse(
-        readFileSync(this.filePath, "utf8"),
+        readTelemetryStateFile(this.filePath),
       ) as Partial<PersistedTelemetryState>;
       if (
         parsed &&
@@ -179,24 +158,7 @@ export class DesktopTelemetryCollector {
 
   private persistState(): void {
     try {
-      assertNotSymlink(this.dirPath);
-      mkdirSync(this.dirPath, { recursive: true, mode: 0o700 });
-      assertNotSymlink(this.dirPath);
-      assertNotSymlink(this.filePath);
-      const tmpPath = path.join(
-        this.dirPath,
-        `.${TELEMETRY_FILE_NAME}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
-      );
-      writeFileSync(tmpPath, `${JSON.stringify(this.state, null, 2)}\n`, {
-        encoding: "utf8",
-        mode: 0o600,
-      });
-      try {
-        chmodSync(tmpPath, 0o600);
-      } catch {
-        // Ignore on filesystems without POSIX permissions.
-      }
-      renameSync(tmpPath, this.filePath);
+      writeTelemetryStateFile(this.filePath, this.state);
     } catch {
       // Telemetry persistence must never interrupt primary desktop workflows.
     }
@@ -207,6 +169,7 @@ export class DesktopTelemetryCollector {
   }
 
   setEnabled(enabled: boolean): DesktopTelemetrySummary {
+    if (this.environmentLocked) return this.getSummary();
     this.state.enabled = Boolean(enabled);
     this.state.updatedAt = this.now().toISOString();
     this.persistState();
@@ -306,6 +269,7 @@ export class DesktopTelemetryCollector {
     return {
       schemaVersion: TELEMETRY_SCHEMA_VERSION,
       enabled: this.state.enabled,
+      locked: this.environmentLocked,
       channel: this.channel,
       platform: this.platform,
       arch: this.arch,

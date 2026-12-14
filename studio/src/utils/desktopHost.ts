@@ -93,9 +93,14 @@ export function isChromeInsets(value: unknown): value is DesktopChromeInsets {
 }
 
 export function getDesktopHostBridge(): UniversalHostBridge | undefined {
-  if (typeof window === 'undefined') return undefined;
-  const candidate = window.__OPENMOTION_HOST__;
-  return isUniversalHostBridge(candidate) ? candidate : undefined;
+  try {
+    if (typeof window === 'undefined') return undefined;
+    const candidate = window.__OPENMOTION_HOST__;
+    return isUniversalHostBridge(candidate) ? candidate : undefined;
+  } catch {
+    // fail-open: restricted global access is not evidence of a desktop host.
+    return undefined;
+  }
 }
 
 export function isDesktopApp(): boolean {

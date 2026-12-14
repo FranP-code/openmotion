@@ -24,11 +24,7 @@ const titleHost = createFakeHost({ product: "motion" });
 const dispatchGameMessage = window.dispatchEvent.bind(window);
 import { setCloudFeatureOverridesForTest } from "../motion/runtime/cloudFeatures";
 import { setCachedCloudDisklessMode } from "../motion/runtime/cloudRuntime";
-import {
-  buildCursorMcpInstallDeeplink,
-  buildVsCodeMcpInstallDeeplink,
-  cloudSetupClients,
-} from "../motion/mcpClients";
+import { buildLocalCursorMcpInstallDeeplink, cloudSetupClients } from "../motion/mcpClients";
 import * as reporting from "../motion/shell/reporting";
 import { SuperAgentPromptPage } from "./SuperAgentPromptPage";
 import {
@@ -159,22 +155,9 @@ async function flush() {
 }
 
 describe("OpenGame Stage 1 — Cursor HTTP fix & client prompt builders", () => {
-  it("fixes Cursor one-click MCP install deeplink for Streamable HTTP cloud endpoints", () => {
-    const uri = buildCursorMcpInstallDeeplink(cloudInfo);
-    expect(uri).not.toBeNull();
-    expect(uri).toMatch(
-      /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=openmotion&config=/,
-    );
-    const encoded = new URL(uri!).searchParams.get("config");
-    expect(encoded).toBeTruthy();
-    const decoded = JSON.parse(atob(encoded!));
-    expect(decoded).toEqual({ url: "https://preview.example.test/mcp" });
-  });
-
-  it("builds a VS Code Streamable HTTP one-click install link", () => {
-    const uri = buildVsCodeMcpInstallDeeplink("https://preview.example.test/mcp");
-    expect(uri).toMatch(/^vscode:mcp\/install\?/);
-    expect(decodeURIComponent(uri)).toContain("https://preview.example.test/mcp");
+  it("never creates a direct cloud Cursor install URI when host conflicts cannot be inspected", () => {
+    expect(buildLocalCursorMcpInstallDeeplink(cloudInfo)).toBeNull();
+    expect(buildLocalCursorMcpInstallDeeplink(null)).toBeNull();
   });
 
   it("degrades prompts longer than 3,200 chars to empty-session client URIs", () => {
@@ -230,6 +213,7 @@ describe("OpenGame Stage 1 — Cursor HTTP fix & client prompt builders", () => 
         } else {
           expect(prompt).toContain(ask);
         }
+        expect(prompt.length).toBeLessThanOrEqual(MAX_PROTOCOL_PROMPT_CHARS);
         const action = buildClientLaunchAction("codex", prompt);
         expect(action?.degradedToEmptySession).toBe(false);
         expect(new URL(action!.uri).searchParams.get("prompt")).toBe(prompt);
@@ -264,6 +248,8 @@ describe("OpenGame Stage 1 — Cursor HTTP fix & client prompt builders", () => 
     expect(connect).toContain("信任");
     expect(connect).toContain("https://staging.example.test/mcp-setup");
     expect(connect).not.toContain("apps.open-design.ai");
+    expect(connect).toContain("获得用户明确同意");
+    expect(connect).toContain("确认备份可恢复");
     for (const locale of ["en", "zh-CN"] as const) {
       const prompt = buildGameConnectPrompt({
         mcpUrl: "https://staging.example.test/nested/mcp/",
@@ -287,6 +273,8 @@ describe("OpenGame Stage 1 — Cursor HTTP fix & client prompt builders", () => 
       locale: "en",
     });
     expect(newGame).toContain("Playable Ad");
+    expect(newGame).toContain("explicit user consent");
+    expect(newGame).toContain("verifying a restorable backup");
     expect(newGame).toContain("opendesign://workflow/game/start");
   });
 });
@@ -351,11 +339,21 @@ describe("OpenGame Stage 1 — Unified Multi-Client Modal", () => {
       document.querySelector('[data-testid="game-modal-copy-only-cta"]')?.textContent,
     ).toContain("Copy Prompt Only");
 
-    // Cursor shows fixed HTTP one-click install button
+    // Cursor keeps the safe Agent prompt and manual JSON, not an unguarded install action.
     await act(async () =>
       document.querySelector<HTMLButtonElement>('[data-client-id="cursor"]')!.click(),
     );
-    expect(document.querySelector('[data-testid="cursor-one-click-install-btn"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="cursor-one-click-install-btn"]')).toBeNull();
+    expect(document.querySelector('[data-testid="cursor-http-install-banner"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-modal-primary-cta"]')?.textContent).toContain(
+      "Copy & Open in Cursor",
+    );
+    expect(document.querySelector(".om-game-launch-setup-body")?.textContent).toContain(
+      "explicit consent",
+    );
+    expect(document.querySelector(".om-game-launch-code")?.textContent).toContain(
+      "https://preview.example.test/mcp",
+    );
 
     // DeepSeek Harness shows collapsible PAT config & PAT settings shortcut
     await act(async () =>
@@ -391,14 +389,15 @@ describe("OpenGame Stage 1 — Unified Multi-Client Modal", () => {
     expect(desktopWarning).not.toBeNull();
     expect(desktopWarning?.textContent).not.toContain("Stage 1");
 
-    // Other MCP clients shows VS Code install link
+    // Other clients retain manual configuration, not an unguarded VS Code install link.
     await act(async () =>
       document.querySelector<HTMLButtonElement>('[data-client-id="mcp"]')!.click(),
     );
-    expect(
-      document.querySelector<HTMLAnchorElement>('[data-testid="vscode-one-click-install-link"]')
-        ?.href,
-    ).toMatch(/^vscode:mcp\/install\?/);
+    expect(document.querySelector('[data-testid="vscode-one-click-install-link"]')).toBeNull();
+    expect(document.querySelector('a[href^="vscode:mcp/install"]')).toBeNull();
+    expect(document.querySelector(".om-game-launch-setup-body")?.textContent).toContain(
+      "explicit consent",
+    );
   });
 
   it("falls back to a read-only select-all textarea when Clipboard API is blocked", async () => {
@@ -514,7 +513,7 @@ describe("OpenGame Stage 1 — Game Studio Market, Guest Zero-Error & Independen
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (input.toString() === gameCatalogPath) {
+        if (input.toString().split("?")[0] === gameCatalogPath) {
           return Response.json({
             games: [{ ...sampleOfficialTemplate, bundleUrl: null }],
             playOrigin: "https://play.example.test",
@@ -554,7 +553,7 @@ describe("OpenGame Stage 1 — Game Studio Market, Guest Zero-Error & Independen
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === "string" ? input : input.toString();
         calls.push({ url, method: init?.method ?? "GET" });
-        if (url === gameCatalogPath) {
+        if (url.split("?")[0] === gameCatalogPath) {
           return Response.json({
             games: [sampleOfficialTemplate],
             playOrigin: "https://play.example.test",
@@ -1404,7 +1403,7 @@ describe("OpenGame Stage 1 — Analytics Schema & Domain Hygiene", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        if (input.endsWith(gameCatalogPath)) {
+        if (input.split("?")[0].endsWith(gameCatalogPath)) {
           return Response.json({ games: [sameOriginTemplate], playOrigin: null });
         }
         if (input.includes(gameTemplatePath("missing-template") + "/play/")) {

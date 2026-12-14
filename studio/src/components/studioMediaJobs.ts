@@ -1,3 +1,4 @@
+import { getPrivateCacheSignal } from "../motion/swrCache";
 import type {
   BackgroundRemovalProgress,
   BackgroundRemovalResult,
@@ -44,8 +45,9 @@ export function waitForMediaJob(
   onProgress?: (progress: BackgroundRemovalProgress) => void,
   signal?: AbortSignal,
 ): Promise<BackgroundRemovalResult> {
+  signal = signal ? AbortSignal.any([signal, getPrivateCacheSignal()]) : getPrivateCacheSignal();
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
+    if (signal.aborted) {
       reject(new DOMException("Background removal was cancelled", "AbortError"));
       return;
     }
@@ -75,6 +77,7 @@ export function waitForMediaJob(
 
     // fallow-ignore-next-line complexity
     events.addEventListener("progress", (event) => {
+      if (settled || signal?.aborted) return;
       const progress = parseProgressEvent(event);
       if (progress instanceof Error) {
         finishReject(progress);

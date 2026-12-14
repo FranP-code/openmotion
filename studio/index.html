@@ -62,6 +62,20 @@
       const chromeColor = document.querySelector('meta[name="theme-color"]');
       if (chromeColor) chromeColor.content = chromeColor.dataset[theme];
     </script>
+    <script>
+      // Capture raw pre-hydration landing URL & referrer before SPA routing mutates location.search.
+      // Normalization, 21-key tiered validation (512/256/150), and persistence are owned solely by webAttribution.ts.
+      (function () {
+        try {
+          if (navigator.doNotTrack === "1") return;
+          window.__OM_INITIAL_LANDING__ = {
+            search: location.search || "",
+            pathname: location.pathname || "/",
+            referrer: document.referrer || "",
+          };
+        } catch (e) {}
+      })();
+    </script>
     <link rel="stylesheet" href="/design-system/tokens.css" />
     <link rel="stylesheet" href="/design-system/fonts.css" />
     <link rel="stylesheet" href="/design-system/loading.css" />

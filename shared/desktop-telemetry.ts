@@ -71,6 +71,7 @@ export type DesktopTelemetryCategoryCounters = {
 export type DesktopTelemetrySummary = {
   schemaVersion: 1;
   enabled: boolean;
+  locked?: boolean;
   channel: HostReleaseChannel;
   platform: HostPlatform;
   arch: string;

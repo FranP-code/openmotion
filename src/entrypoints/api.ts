@@ -1,3 +1,12 @@
+export { serveStaticAsset } from "./static-assets.ts";
+import {
+  resolveSafeSubpath,
+  readStaticResponse,
+  serveStaticAsset,
+  DEFAULT_RUNTIME_ROOT,
+} from "./static-assets.ts";
+import { parseRenderFixtures } from "../render-execution/fixtures.ts";
+import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { projectSourceReadUrl } from "../../shared/project-source-url.ts";
 import { formatFileVersion } from "../studio/etag.ts";
 import { readMcpProjectFile, type ProjectFileQuery } from "../mcp/project-file-read.ts";
@@ -14,19 +23,19 @@ import {
   type CatalogFilmstripBakeStatePort,
 } from "../services/catalog-filmstrip-autobake.ts";
 import { PrismMotionCatalog } from "../services/prism-motion-catalog.ts";
+import { PrismGameCatalog } from "../services/prism-game-catalog.ts";
 import { commitCaptionCommand } from "../mcp/caption-mutations.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { HeadBucketCommand } from "@aws-sdk/client-s3";
 import { serve, type ServerType } from "@hono/node-server";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Redis } from "ioredis";
 import {
@@ -36,7 +45,7 @@ import {
   catalogStyleCover,
   readBrandCatalog,
 } from "../../gateway/brand-catalog.ts";
-import { publicDesignFiles, resolveDesignSystemFile } from "../../packages/design-system/index.js";
+import { publicDesignFiles } from "../../packages/design-system/index.js";
 import {
   buildBrowserObservabilityConfig,
   injectRuntimeConfigIntoHtml,
@@ -73,6 +82,7 @@ import {
   InMemoryAuthCache,
   OidcService,
   amrIdentityClientFromAppConfig,
+  authNoStore,
   buildOAuth21Config,
   createAuthMiddleware,
   createAuthRoutes,
@@ -87,6 +97,7 @@ import {
   type AuthStore,
 } from "../auth/index.ts";
 import { resolveOptionalTrackingAuth } from "../auth/middleware.ts";
+import { resolveBrowserAuthHost } from "../auth/hosts.ts";
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
   buildPreviewAuthContext,
@@ -116,7 +127,14 @@ import { asInsert, asUpdate } from "../db/helpers.ts";
 import { jobs } from "../db/schema/jobs.ts";
 import { projects } from "../db/schema/projects.ts";
 import { getConfig, type AppConfig } from "../infra/config.ts";
+import {
+  buildCutoverStatus,
+  createCutoverWritePauseMiddleware,
+  respondCutoverStatus,
+} from "../infra/cutover.ts";
+import { CURRENT_APP_GENERATION, CUTOVER_GENERATION_HEADER } from "../../shared/cutover-status.ts";
 import { createLogger, type Logger } from "../infra/logger.ts";
+import { requestLogFields } from "../infra/http-request-log.ts";
 import { QueueService } from "../infra/queues.ts";
 import {
   workspaceCatalogChannel,
@@ -144,7 +162,7 @@ import { createArchivesRouter } from "../routes/archives.ts";
 import { createAssetRoutes } from "../routes/assets.ts";
 import { createCatalogRoutes } from "../routes/catalog.ts";
 import { createExportRoutes } from "../routes/exports.ts";
-import { createGameCatalogRoutes } from "../routes/games.ts";
+import { createGameCatalogRoutes, createIsolatedLegacyGamePlayRoutes } from "../routes/games.ts";
 import { createModelRoutes, type MediaJobPort } from "../routes/models.ts";
 import { createOnboardingRoutes } from "../routes/onboarding.ts";
 import { renderCloudInstallGuide } from "../services/cloud-onboarding.ts";
@@ -180,11 +198,11 @@ import {
   type StudioEventBusPort,
   type StudioQueuesPort,
 } from "../studio/index.ts";
-
-const DEFAULT_RUNTIME_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MAX_ACTIVE_MEDIA_GENERATIONS = 20;
 const WELCOME_CACHE_LIMIT = 10_000;
 const PREVIEW_PROJECT_PATH_RE = /^\/api\/projects\/([^/]+)\/preview(?:\/.*)?$/;
+const PREVIEW_GAME_PLAY_PATH_RE = /^\/(?:motion-api|api)\/games\/([^/]+)\/play(?:\/.*)?$/;
+const LEGACY_STATIC_GAME_PLAY_PATH_RE = /^\/games\/([^/]+)(?:\/.*)?$/;
 const PREVIEW_FONT_VIEWER_ID = "00000000-0000-4000-8000-000000000000";
 
 export function resolveApiCorsAllowedOrigins(
@@ -333,33 +351,6 @@ function applyIsolatedPreviewHeaders(
   }
 }
 
-const STATIC_MIME_TYPES: Readonly<Record<string, string>> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".cjs": "application/octet-stream",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".map": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".avif": "image/avif",
-  ".gif": "image/gif",
-  ".ico": "image/x-icon",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-  ".otf": "font/otf",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".m4a": "audio/mp4",
-  ".txt": "text/plain; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
-};
-
 const ACTIVE_JOB_STATES = ["queued", "running", "cancelling"] as const;
 
 export type ApiQueuesPort = StudioQueuesPort &
@@ -397,6 +388,8 @@ export interface CreateApiAppDeps {
   readonly runtimeRoot?: string;
   readonly fontsDir?: string;
   readonly gameCatalog?: GameCatalogService;
+  readonly prismGameCatalog?: PrismGameCatalog;
+  readonly prismGameFetcher?: typeof fetch;
   readonly gameAssetSearch?: GameAssetSearchService;
   readonly gameAssetSearchFetcher?: typeof fetch;
   readonly checkDbHealth?: () => Promise<boolean>;
@@ -432,169 +425,6 @@ export interface ApiServerHandle {
   readonly port: number;
   readonly host: string;
   close(reason?: string): Promise<boolean>;
-}
-
-// ---------------------------------------------------------------------------
-// Read-Only Static Asset Helpers (Design System, Studio SPA, MCP UI, GSAP)
-// ---------------------------------------------------------------------------
-
-function resolveSafeSubpath(rootDir: string, relativePath: string): string | null {
-  const cleaned = relativePath.replace(/^\/+/, "");
-  if (!cleaned || cleaned.includes("\\") || /[\x00-\x1f]/.test(cleaned)) {
-    return null;
-  }
-  const parts = cleaned.split("/");
-  if (parts.some((p) => !p || p === "." || p === "..")) {
-    return null;
-  }
-  const resolvedRoot = path.resolve(rootDir);
-  const resolvedTarget = path.resolve(resolvedRoot, cleaned);
-  if (resolvedTarget !== resolvedRoot && !resolvedTarget.startsWith(resolvedRoot + path.sep)) {
-    return null;
-  }
-  return resolvedTarget;
-}
-
-function matchesIfNoneMatch(headerValue: string | null | undefined, etag: string): boolean {
-  if (!headerValue) return false;
-  const trimmed = headerValue.trim();
-  if (trimmed === "*") return true;
-  const normalizedTarget = etag.replace(/^W\//i, "");
-  return trimmed.split(",").some((candidate) => {
-    const token = candidate.trim();
-    return token === etag || token.replace(/^W\//i, "") === normalizedTarget;
-  });
-}
-
-async function readStaticResponse(
-  filePath: string,
-  options: {
-    cacheControl?: string;
-    corsAll?: boolean;
-    headOnly?: boolean;
-    etag?: boolean;
-    ifNoneMatch?: string | null;
-  } = {},
-): Promise<Response | null> {
-  const mimeType = STATIC_MIME_TYPES[path.extname(filePath).toLowerCase()];
-  if (!mimeType) return null;
-  try {
-    const bytes = await readFile(filePath);
-    const headers = new Headers({
-      "Content-Type": mimeType,
-      "Content-Length": String(bytes.byteLength),
-      "X-Content-Type-Options": "nosniff",
-    });
-    if (options.cacheControl) headers.set("Cache-Control", options.cacheControl);
-    if (options.corsAll) headers.set("Access-Control-Allow-Origin", "*");
-    if (options.etag) {
-      const etag = `"sha256:${createHash("sha256").update(bytes).digest("hex")}"`;
-      headers.set("ETag", etag);
-      if (matchesIfNoneMatch(options.ifNoneMatch, etag)) {
-        headers.delete("Content-Type");
-        headers.delete("Content-Length");
-        return new Response(null, { status: 304, headers });
-      }
-    }
-    return new Response(options.headOnly ? null : new Uint8Array(bytes), {
-      status: 200,
-      headers,
-    });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/**
- * Pure read-only static handler for `/design-system/*`, `/web/design-system/*`,
- * `/favicon.svg`, `/editor-assets/*`, `/guide-assets/*`, `/web/catalog/*`,
- * `/web/inline-video.html`, `/mcp-ui/template-recommendations/*`, and `/api/vendor/gsap/*`.
- */
-export async function serveStaticAsset(
-  pathname: string,
-  runtimeRoot = DEFAULT_RUNTIME_ROOT,
-  headOnly = false,
-  options: { allowSourcemaps?: boolean; ifNoneMatch?: string | null } = {},
-): Promise<Response | null> {
-  if (options.allowSourcemaps === false && pathname.toLowerCase().endsWith(".map")) {
-    return null;
-  }
-
-  // 1. Design system package assets (supports both `/design-system/*` and `/web/design-system/*`).
-  const designFile = resolveDesignSystemFile(pathname);
-  if (designFile) {
-    const target = resolveSafeSubpath(path.join(runtimeRoot, "packages/design-system"), designFile);
-    if (!target) return null;
-    const isFont = /\.(?:ttf|woff2?)$/i.test(designFile);
-    return readStaticResponse(target, {
-      corsAll: isFont,
-      cacheControl: isFont
-        ? "public, max-age=86400, stale-while-revalidate=604800"
-        : "public, max-age=3600, stale-while-revalidate=86400",
-      etag: true,
-      ifNoneMatch: options.ifNoneMatch,
-      headOnly,
-    });
-  }
-
-  // 2. Favicon
-  if (pathname === "/favicon.svg") {
-    return readStaticResponse(path.join(runtimeRoot, "packages/design-system/brand/favicon.svg"), {
-      cacheControl: "public, max-age=3600, stale-while-revalidate=86400",
-      etag: true,
-      ifNoneMatch: options.ifNoneMatch,
-      headOnly,
-    });
-  }
-
-  // 3. Built Studio assets
-  if (
-    /^\/editor-assets\/[a-zA-Z0-9_.-]+$/.test(pathname) ||
-    /^\/guide-assets\/viewer\.(js|css)$/.test(pathname)
-  ) {
-    const target = resolveSafeSubpath(path.join(runtimeRoot, "studio/build"), pathname);
-    if (!target) return null;
-    const response = await readStaticResponse(target, {
-      cacheControl: "public, max-age=31536000, immutable",
-      headOnly,
-    });
-    if (response) return response;
-    return new Response("Studio bundle asset not found. Run npm run build:studio.", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
-  }
-
-  // 4. Web catalog static metadata & covers + inline-video player assets
-  if (
-    /^\/web\/catalog\/(?:hyperframes|template-frames|provenance|covers)\.json$/.test(pathname) ||
-    /^\/web\/catalog\/(?:template-frames|covers)\/[a-f0-9]{24}\.(?:jpg|webp)$/.test(pathname) ||
-    pathname === "/web/inline-video.html" ||
-    pathname === "/web/inline-video.css" ||
-    pathname === "/web/inline-video.js" ||
-    pathname === "/web/inline-video-notices.txt" ||
-    pathname === "/web/final-video-component.js"
-  ) {
-    const target = resolveSafeSubpath(runtimeRoot, pathname);
-    if (!target) return null;
-    return readStaticResponse(target, { cacheControl: "public, max-age=300", headOnly });
-  }
-
-  // 5. MCP Apps template-recommendations bundle
-  if (pathname.startsWith("/mcp-ui/template-recommendations/")) {
-    const sub = pathname.slice("/mcp-ui/template-recommendations/".length);
-    if (/^(?:build|assets|project-previews)\//.test(sub) || sub === "inline.fragment.html") {
-      const target = resolveSafeSubpath(
-        path.join(runtimeRoot, "mcp-ui/template-recommendations"),
-        sub,
-      );
-      if (!target) return null;
-      return readStaticResponse(target, { cacheControl: "public, max-age=3600", headOnly });
-    }
-  }
-
-  return null;
 }
 
 async function readGsapFile(runtimeRoot: string, fileName = "gsap.min.js"): Promise<Buffer | null> {
@@ -2656,12 +2486,26 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   const welcomeBootstrap =
     deps.welcomeBootstrap ?? new WelcomeBootstrapService({ db, catalog, logger });
+  const prismGameCatalog =
+    deps.prismGameCatalog ??
+    (config.PRISM_GAME_CATALOG_ENABLED && config.PRISM_CONTENT_ENV
+      ? new PrismGameCatalog(config.PRISM_CONTENT_ENV, {
+          publicOrigin: config.PRISM_PUBLIC_ORIGIN,
+          internalOrigin: config.PRISM_INTERNAL_ORIGIN,
+          cacheDir: config.PRISM_GAME_CACHE_DIR,
+          fetchImpl: deps.prismGameFetcher,
+          onRefreshError: (error) => logger.warn("Prism game catalog refresh failed", { error }),
+        })
+      : undefined);
+
   const gameCatalog =
     deps.gameCatalog ??
     new GameCatalogService({
       runtimeRoot,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       gamePlayPublicOrigin: config.GAME_PLAY_PUBLIC_ORIGIN,
+      previewPublicOrigin: config.PREVIEW_PUBLIC_ORIGIN,
+      prismCatalog: prismGameCatalog,
     });
   const gameAssetSearch =
     deps.gameAssetSearch ??
@@ -2851,10 +2695,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const previewHostIsolationEnabled = Boolean(
     previewOriginUrl && previewOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
   );
+  const gamePlayHostIsolationEnabled = Boolean(
+    gamePlayOriginUrl && gamePlayOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
+  );
   const corsAllowedOrigins = resolveApiCorsAllowedOrigins(config);
   const corsAllowedOriginSet = new Set(corsAllowedOrigins);
   const previewTokenSecret = resolvePreviewTokenSecret(config);
   const previewHostRequests = new WeakSet<Request>();
+  const isolatedGamePlayRequests = new WeakSet<Request>();
 
   const authWithWelcome = async (c: Context<AuthEnv>, next: () => Promise<void>) => {
     if (previewHostRequests.has(c.req.raw)) {
@@ -2900,29 +2748,31 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json({ code: "INTERNAL_ERROR", error: "Internal server error" }, 500);
   });
 
-  // Structured audit/access log for API, Auth, OAuth & MCP traffic (spec §验收 2).
+  // Observe the final Hono response, including auth failures and unmatched routes.
   app.use("*", async (c, next) => {
+    // Preserve the existing probe exclusion; monitor traffic is counted separately.
+    if (c.req.path.startsWith("/api/health")) {
+      await next();
+      return;
+    }
+    const startedAt = Date.now();
+    await next();
+    const auth = c.get("auth");
+    const durationMs = Date.now() - startedAt;
     const path = c.req.path;
-    const isAuditedRoute =
+    // Preserve existing audit fields only within their previous coverage.
+    const legacyAudited =
       path.startsWith("/motion-api/") ||
       path.startsWith("/api/") ||
       path === "/mcp" ||
       path.startsWith("/mcp/") ||
       path.startsWith("/auth/") ||
       path.startsWith("/oauth/");
-    if (!isAuditedRoute || path.startsWith("/api/health")) {
-      await next();
-      return;
-    }
-    const startedAt = Date.now();
-    await next();
-    const auth = c.get("auth") as AuthContext | undefined;
     logger.info("HTTP request completed", {
-      method: c.req.method,
-      path: routePath(c),
-      status: c.res.status,
-      durationMs: Date.now() - startedAt,
-      ...(auth
+      ...requestLogFields(c, auth?.authMethod),
+      durationMs,
+      duration_ms: durationMs,
+      ...(legacyAudited && auth
         ? {
             userId: auth.userId,
             workspaceId: auth.workspaceId,
@@ -2933,6 +2783,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : {}),
     });
   });
+
+  // Cover responses that short-circuit before the auth router (legacy host redirects and isolated hosts).
+  app.use("/auth/*", authNoStore);
 
   // -------------------------------------------------------------------------
   // 0a. Legacy Host 301 Redirect Middleware (`APP_REDIRECT_FROM_HOSTS`, e.g. `app.` -> `apps.`)
@@ -2960,7 +2813,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
           status: method === "GET" || method === "HEAD" ? 301 : 308,
           headers: {
             Location: destination.href,
-            "Cache-Control": "public, max-age=300",
+            // The normalized path may be an auth endpoint even when the original path did not match /auth/*.
+            "Cache-Control":
+              destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")
+                ? "no-store"
+                : "public, max-age=300",
             Vary: "Host",
           },
         });
@@ -2970,20 +2827,30 @@ export function createApiApp(deps: CreateApiAppDeps): {
   }
 
   // -------------------------------------------------------------------------
-  // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
-  //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
-  //    Never reads or sets session cookies; blocks all API/Auth/MCP/mutating routes.
+  // 0. Cookie-less Preview & Game Play Subdomain Isolation Middleware (c5)
+  //    Active whenever PREVIEW_PUBLIC_ORIGIN or GAME_PLAY_PUBLIC_ORIGIN is configured
+  //    on a distinct host. Never reads or sets session cookies; blocks all API/Auth/MCP/mutating routes.
   // -------------------------------------------------------------------------
   app.use("*", async (c, next) => {
-    if (!previewHostIsolationEnabled || !previewOriginUrl) {
+    if (!previewHostIsolationEnabled && !gamePlayHostIsolationEnabled) {
       await next();
       return;
     }
 
     const incomingHost = resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
-    if (
-      normalizeHostForOrigin(incomingHost, previewOriginUrl) !== previewOriginUrl.host.toLowerCase()
-    ) {
+    const isPreviewHost = Boolean(
+      previewHostIsolationEnabled &&
+      previewOriginUrl &&
+      normalizeHostForOrigin(incomingHost, previewOriginUrl) ===
+        previewOriginUrl.host.toLowerCase(),
+    );
+    const isGamePlayHost = Boolean(
+      gamePlayHostIsolationEnabled &&
+      gamePlayOriginUrl &&
+      normalizeHostForOrigin(incomingHost, gamePlayOriginUrl) ===
+        gamePlayOriginUrl.host.toLowerCase(),
+    );
+    if (!isPreviewHost && !isGamePlayHost) {
       await next();
       return;
     }
@@ -3004,6 +2871,44 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return rejectIsolated(`Method ${method} is blocked on the isolated preview origin.`);
     }
 
+    const gamePlayMatch =
+      (gameCatalog.isPrismBacked ? PREVIEW_GAME_PLAY_PATH_RE.exec(pathname) : null) ??
+      (isGamePlayHost ? LEGACY_STATIC_GAME_PLAY_PATH_RE.exec(pathname) : null);
+
+    if (isGamePlayHost && !isPreviewHost) {
+      const isLiveProbe = pathname === "/api/health/live";
+      if (!isLiveProbe && !gamePlayMatch) {
+        return rejectIsolated(`Route ${pathname} is blocked on the isolated game play origin.`);
+      }
+      if (method === "OPTIONS") {
+        return applyIsolatedPreviewHeaders(
+          new Response(null, {
+            status: 204,
+            headers: {
+              "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+              "Access-Control-Allow-Headers": "Range, If-None-Match",
+              "Access-Control-Max-Age": "600",
+            },
+          }),
+          appOriginUrl.origin,
+          corsAllowedOriginSet,
+          requestOrigin,
+        );
+      }
+      if (gamePlayMatch) {
+        isolatedGamePlayRequests.add(c.req.raw);
+        previewHostRequests.add(c.req.raw);
+      }
+      await next();
+      c.res = applyIsolatedPreviewHeaders(
+        c.res,
+        appOriginUrl.origin,
+        corsAllowedOriginSet,
+        requestOrigin,
+      );
+      return;
+    }
+
     const isPublicPreviewAsset =
       pathname === "/api/health/live" ||
       pathname === "/api/runtime.js" ||
@@ -3015,7 +2920,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const isReadOnlyFontAsset = pathname === "/api/fonts" || pathname.startsWith("/api/fonts/");
     const projectPreviewMatch = PREVIEW_PROJECT_PATH_RE.exec(pathname);
 
-    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch) {
+    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch && !gamePlayMatch) {
       return rejectIsolated(`Route ${pathname} is blocked on the isolated preview origin.`);
     }
 
@@ -3035,7 +2940,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
       );
     }
 
-    if (projectPreviewMatch) {
+    if (gamePlayMatch) {
+      isolatedGamePlayRequests.add(c.req.raw);
+      previewHostRequests.add(c.req.raw);
+    } else if (projectPreviewMatch && previewOriginUrl) {
       let projectId: string;
       try {
         projectId = decodeURIComponent(projectPreviewMatch[1]);
@@ -3169,7 +3077,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     );
   });
 
-  app.get("/api/health/ready", async (c) => {
+  app.get(httpPaths.ready, async (c) => {
     const report = await checkReadiness();
     return c.json(report, report.ok ? 200 : 503);
   });
@@ -3195,6 +3103,27 @@ export function createApiApp(deps: CreateApiAppDeps): {
       report.ok ? 200 : 503,
     );
   });
+
+  // -------------------------------------------------------------------------
+  // 1b. Cutover Status Endpoint & Entry-Level Write-Pause Switch
+  // -------------------------------------------------------------------------
+
+  const getCutoverStatus = () => buildCutoverStatus(config, CURRENT_APP_GENERATION);
+
+  app.use("*", async (c, next) => {
+    c.header(CUTOVER_GENERATION_HEADER, CURRENT_APP_GENERATION);
+    await next();
+    try {
+      c.res.headers.set(CUTOVER_GENERATION_HEADER, CURRENT_APP_GENERATION);
+    } catch {
+      // fail-open: ignore immutable upstream responses.
+    }
+  });
+
+  app.get("/api/cutover-status", (c) => respondCutoverStatus(c, getCutoverStatus()));
+  app.get("/motion-api/cutover-status", (c) => respondCutoverStatus(c, getCutoverStatus()));
+
+  app.use("*", createCutoverWritePauseMiddleware(getCutoverStatus));
 
   // -------------------------------------------------------------------------
   // 2. Auth & OAuth 2.1 Routes (`/auth/*`, `/.well-known/*`, `/oauth/*`, `/motion-api/tokens*`)
@@ -3281,9 +3210,21 @@ export function createApiApp(deps: CreateApiAppDeps): {
   //     through to Section 8 (`501 FEATURE_DEFERRED_P2`).
   // -------------------------------------------------------------------------
 
-  const gameCatalogRoutes = createGameCatalogRoutes({ gameCatalog, logger });
+  const gameCatalogRoutes = createGameCatalogRoutes({
+    gameCatalog,
+    logger,
+    isIsolatedGamePlayRequest: (request) => isolatedGamePlayRequests.has(request),
+  });
   app.route("/api/games", gameCatalogRoutes);
   app.route("/motion-api/games", gameCatalogRoutes);
+  app.route(
+    "/games",
+    createIsolatedLegacyGamePlayRoutes({
+      gameCatalog,
+      logger,
+      isIsolatedGamePlayRequest: (request) => isolatedGamePlayRequests.has(request),
+    }),
+  );
 
   // -------------------------------------------------------------------------
   // 6. Authenticated Cloud Integration, Runtime, Connect & Telemetry Endpoints
@@ -3292,7 +3233,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const buildIntegrationPayload = (auth?: AuthContext) =>
     buildCloudIntegrationInfo({
       publicOrigin: config.APP_PUBLIC_ORIGIN,
-      gamePlayOrigin: config.GAME_PLAY_PUBLIC_ORIGIN,
+      gamePlayOrigin: gameCatalog.playOrigin ?? config.GAME_PLAY_PUBLIC_ORIGIN,
       version: VERSION,
       ...(auth ? { workspaceId: auth.workspaceId } : {}),
       authMode: config.AUTH_MODE,
@@ -3430,12 +3371,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return c.json({ error: "Same-origin browser fetch required" }, 403);
     }
     const originHeader = c.req.header("origin");
-    if (originHeader) {
-      const requestOrigin = new URL(c.req.url).origin;
-      const expectedOrigin = config.APP_PUBLIC_ORIGIN
-        ? new URL(config.APP_PUBLIC_ORIGIN).origin
-        : requestOrigin;
-      if (originHeader !== expectedOrigin && originHeader !== requestOrigin) {
+    const browserHost = resolveBrowserAuthHost(config, c.req.raw);
+    if (!browserHost) return c.json({ error: "Untrusted browser host" }, 403);
+    if (originHeader && originHeader !== browserHost.origin) {
+      // Retain the single-host local-development fallback. Multi-host deployments
+      // must use the configured external HTTPS origin even after ingress terminates TLS.
+      if (config.OIDC_TRUSTED_HOSTS || originHeader !== new URL(c.req.url).origin) {
         return c.json({ error: "Cross-origin tracking rejected" }, 403);
       }
     }
@@ -3472,12 +3413,34 @@ export function createApiApp(deps: CreateApiAppDeps): {
       c.req.header("user-agent"),
       c.req.header("accept-language"),
     );
-    const acceptedCount = cloudTracking.acceptBrowserBatch(body, {
-      userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
-      deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,
-      ...browserClient,
-    });
-    return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);
+    const rawAttribution =
+      body && typeof body === "object" && !Array.isArray(body)
+        ? (body as { attribution?: unknown }).attribution
+        : undefined;
+    const rawSiteHost = config.OIDC_TRUSTED_HOSTS
+      ? new URL(browserHost.origin).host
+      : resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS);
+    const nativeAcceptedEventIds: string[] = [];
+    const acceptedCount = cloudTracking.acceptBrowserBatch(
+      body,
+      {
+        userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
+        deviceId: typeof rawDeviceId === "string" ? rawDeviceId : null,
+        attribution: rawAttribution,
+        siteHost: rawSiteHost,
+        ...browserClient,
+      },
+      nativeAcceptedEventIds,
+    );
+    return c.json(
+      {
+        ok: true,
+        accepted: acceptedCount > 0,
+        acceptedCount,
+        ...(browserClient.electron ? { nativeAcceptedEventIds } : {}),
+      },
+      202,
+    );
   });
   const trackingPreferencesPayload = () => {
     const enabled = cloudTracking.isEnabled();
@@ -3676,7 +3639,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     createSessionsRouter({ workspace, catalog, exports: exportsService, cloudTracking }),
   );
   app.route("/", createArchivesRouter({ archives }));
-  app.route("/motion-api/assets", createAssetRoutes({ assetService: assets }));
+  app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route("/motion-api", createExportRoutes({ exportService: exportsService }));
   app.route(
     "/motion-api/models",
@@ -4172,7 +4135,10 @@ export async function startApiServer(
   const eventBus = new RedisEventBus(config.REDIS_URL);
   shutdown.register("redis-event-bus", () => eventBus.close());
 
-  const queues = new QueueService(config.REDIS_URL);
+  const queues = new QueueService(
+    config.REDIS_URL,
+    parseRenderFixtures(config.RENDER_FIXTURE_INPUTS),
+  );
   shutdown.register("bullmq-queues", () => queues.close());
 
   const hotTextCache = new HotTextCache(redisCache, config.REDIS_CACHE_TTL_SEC);

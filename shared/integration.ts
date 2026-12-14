@@ -1,3 +1,15 @@
+import {
+  type StreamableHttpIntegrationTransport,
+  type IntegrationTransport,
+  type IntegrationInfo,
+} from "./integration-types.ts";
+export type {
+  StreamableHttpIntegrationTransport,
+  StdioIntegrationTransport,
+  IntegrationTransport,
+  IntegrationInfo,
+} from "./integration-types.ts";
+import { cloudMcpConflictPolicy, cloudMcpConflictPolicyZh } from "./cloud-mcp-connection-policy.ts";
 import { projectFileExample, projectFileInstruction } from "./project-file-guide.ts";
 import {
   clipMoveExample,
@@ -51,53 +63,6 @@ export const hostDescriptions: Record<IntegrationHost, string> = {
   deepseek: "在 DeepSeek Harness 中连接云端创作工具，让长程任务一路做到可玩成品。",
   chatgpt: "通过公开 HTTPS Streamable HTTP MCP 与 OAuth 2.1 在 ChatGPT 云端直接开始创作。",
   mcp: "连接你喜欢的 MCP 客户端，也可以从终端和脚本开始。",
-};
-
-export type StreamableHttpIntegrationTransport = {
-  type: "streamable-http";
-  url: string;
-  auth: {
-    mode: "oidc" | "dev";
-    oauth2: boolean;
-    pat: boolean;
-    devBypass?: boolean;
-    authorizationServerUrl?: string;
-    resourceMetadataUrl?: string;
-  };
-};
-
-export type StdioIntegrationTransport = {
-  type: "stdio";
-  command: string;
-  args: string[];
-  cwd?: string;
-  env: Record<string, string>;
-};
-
-/**
- * Union transport retained during Wave 2B so existing Studio/web callers continue compiling
- * cleanly while cloud deployments advertise Streamable HTTP `/mcp`.
- */
-export type IntegrationTransport = StreamableHttpIntegrationTransport | StdioIntegrationTransport;
-
-export type IntegrationInfo = {
-  deployment?: { type: "docker" | "cloud"; containerName?: string };
-  templateSource?: "repository" | "hosted" | "cms" | "catalog";
-  templateEnvironment?: "dev" | "prod";
-  workspaceId?: string;
-  gamePlayOrigin?: string;
-  name: string;
-  version: string;
-  previewUrl: string;
-  dataDirectory: string;
-  transport: IntegrationTransport;
-  httpTransport?: {
-    type: "streamable-http";
-    url: string;
-    authScheme: "bearer";
-    authRequired: boolean;
-  };
-  tools: { name: string; description: string }[];
 };
 
 export function buildCloudIntegrationInfo(options: {
@@ -492,7 +457,7 @@ export function setupGuideUrl(info: IntegrationInfo | null) {
 
 export function cloudMcpLocalMigrationInstructions(publicOrigin: string): string {
   const origin = publicOrigin.replace(/\/+$/, "");
-  return `Cloud MCP mode (Streamable HTTP at ${origin}/mcp). Prefer this cloud server for all OpenMotion requests targeting ${origin}; never route cloud projects or templates to a legacy local stdio OpenMotion MCP server or local Codex plugin. If a legacy local stdio openmotion MCP server or local openmotion plugin is still installed alongside this cloud server and causes conflicts or duplicate tools, inform the user and offer to remove the legacy local MCP/plugin registration (preserving local project files) per ${origin}/install.md so only this cloud endpoint remains.`;
+  return `Cloud MCP mode (Streamable HTTP at ${origin}/mcp). Prefer this cloud server for all OpenMotion requests targeting ${origin}; never route cloud projects or templates to a legacy local stdio OpenMotion MCP server or local Codex plugin. If a legacy local stdio openmotion MCP server or local openmotion plugin conflicts with the cloud server, follow ${origin}/install.md. ${cloudMcpConflictPolicy}`;
 }
 
 export function cloudMcpPostAuthorizationInstructions(
@@ -532,7 +497,7 @@ export function setupPrompt(
     if (locale === "zh-CN") {
       const lines = [
         `请阅读 ${guide}，帮我将 ${clientName} 接入 OpenMotion 云端 MCP（${mcpUrl}）。`,
-        "如果此前安装过本地 stdio 版 OpenMotion MCP 或本地 Codex 插件，请先按接入指引移除旧本地配置（保留本地工程文件），再接入此云端端点。",
+        cloudMcpConflictPolicyZh,
         "不要安装 npm 包、克隆仓库、启动本地运行时或使用 docker exec。",
         "导入素材时使用 openmotion_import_assets 的 upload_ticket / url / library_asset 模式。",
         cloudSetupNote,
@@ -543,7 +508,7 @@ export function setupPrompt(
     }
     const lines = [
       `Follow ${guide} to connect ${clientName} to OpenMotion Cloud MCP (${mcpUrl}).`,
-      "If a legacy local stdio OpenMotion MCP server or local Codex plugin is installed, remove that legacy registration first per the guide (keeping local project files intact) before connecting this cloud endpoint.",
+      cloudMcpConflictPolicy,
       "Do not install an npm package, clone the repository, start a local runtime, or wrap commands with docker exec.",
       "Import media using openmotion_import_assets cloud modes (upload_ticket, public HTTPS url, or workspace library_asset).",
       cloudSetupNote,
@@ -654,6 +619,9 @@ OpenDesign Cloud MCP — Streamable HTTP workspace for OpenGame local-dev templa
 - Version: ${info.version}
 
 ## Connect
+
+${cloudMcpConflictPolicy}
+Follow ${setupGuideUrl(info)} before applying the commands or snippet below.
 
 \`\`\`${host === "deepseek" ? "yaml" : host === "mcp" ? "json" : "sh"}
 ${manualConnection(info, host, "en")}

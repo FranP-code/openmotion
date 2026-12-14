@@ -121,6 +121,11 @@ jobs:
       - name: Install locked Motion dependencies
         if: steps.scope.outputs.full == 'true'
         run: npm ci --no-audit --no-fund
+      - name: Verify the checked-in HTTP contract
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          npm run openapi:check
+          node --test tests/openapi-shadow.test.mjs
       - name: Check source and Studio types
         if: steps.scope.outputs.full == 'true'
         run: |
@@ -199,6 +204,9 @@ jobs:
       - name: Studio regression
         if: steps.scope.outputs.full == 'true'
         run: npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2
+      - name: Cross-tab private cache retirement in Chromium
+        if: steps.scope.outputs.full == 'true' && matrix.shard == 1
+        run: node studio/tests/e2e/private-cache-account-boundary.mjs
 
   cloud:
     name: Cloud backend, security scan & container checks
@@ -247,6 +255,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Isolated preview Retry hit target in Chromium
+        if: steps.scope.outputs.full == 'true'
+        run: bash studio/tests/e2e/run-preview-retry-hit-target.sh
       - name: Run cloud backend and integration test suite
         if: steps.scope.outputs.full == 'true'
         run: |
@@ -286,6 +297,12 @@ jobs:
           docker buildx build --check -f deploy/Dockerfile --target api .
           docker buildx build --check -f deploy/Dockerfile --target worker-media .
           docker buildx build --check -f deploy/Dockerfile --target worker-render .
+          docker buildx build --check -f deploy/Dockerfile --target render-broker .
+          docker buildx build --check -f deploy/Dockerfile --target render-scheduler .
+          docker buildx build --check -f deploy/Dockerfile --target render-runner .
+          docker buildx build --check -f deploy/Dockerfile --target render-expectation .
+          docker buildx build --check -f deploy/Dockerfile --target render-verifier .
+          node scripts/patch-isolated-render-engine.mjs --check
           docker buildx build --check -f deploy/Dockerfile --target catalog-sync .
       - name: Check presentation documentation
         if: steps.scope.outputs.full != 'true'

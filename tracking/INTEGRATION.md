@@ -75,6 +75,41 @@ category. Use `assetToolAction` from `tracking/events.ts` at the existing wrappe
 boundary; never report raw input actions. Read usage, success-rate and latency
 queries use finished events as described in [coverage](README.md#implemented-signals-and-limits).
 
+## Desktop lifecycle signals
+
+The Electron preload's `__OPENMOTION_HOST__` identifies the desktop renderer.
+Its same-origin batch carries a closed desktop marker; the API corroborates it
+with the Electron user-agent token and derives `client_type=desktop` and
+`runtime=electron`. This is attribution, not an authentication mechanism.
+The browser Connect Script remains web/browser.
+
+Native lifecycle packets use the explicit registry in `desktop-events.ts`:
+- `desktop_launch_result`: the first startup outcome for a shell launch.
+- `desktop_auth_handoff_result`: the final browser handoff result or transition
+  to the in-window fallback; fallback is not successful authentication.
+- `desktop_crash_event`: a renderer/child/uncaught crash observation or an
+  unclean prior session, deferred until the next launch.
+
+The three native names have desktop-only admission, separate from the ordinary
+Studio event allowlist and its existing volume budget.
+The main process holds a bounded, origin-scoped outbox with stable event IDs.
+Only the authorized top-level Studio bridge may read and acknowledge packets;
+the renderer forwards them using the existing rate-limited, same-origin
+PostHog route. Acknowledgements confirm each native UUID accepted (including replay duplicates)
+by the API queue, not PostHog indexing.
+Native packets use anonymous browser-device attribution rather than the account
+or landing campaign that happens to be active at replay time. No direct main-process collector
+URL or embedded capture key is needed. Delivery requires a reachable compatible
+Studio; ordinary unsent packets expire after the browser event freshness window.
+Sentry remains the independent crash diagnostic path.
+
+Desktop Privacy settings use the persisted shell preference rather than
+overwriting it with the deployment's browser default. Before learning that
+preference, the desktop renderer does not initialize either analytics sink.
+Disablement clears the outbox and pending renderer collection, including automatic
+remote diagnostic delivery (local records stay available for explicit export);
+environment opt-out cannot be overridden.
+
 ## Register and call an event
 
 This **proposed** Studio-save example demonstrates the API; it does not add save
@@ -97,7 +132,7 @@ studio_save_result: {
 ```
 
 Keep the registry's existing `as const satisfies` declaration. Register the actual
-producer (`studio`, `mcp` or `worker`) on the event; only include `studio` for an
+producer (`studio`, `mcp`, `api` or `worker`) on the event; only include `studio` for an
 event that browsers may submit. The registry supplies both TypeScript types and
 runtime validation; unknown properties are rejected, not silently removed. A new
 Studio event automatically enters `studioEvents` without another list edit.

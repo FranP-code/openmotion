@@ -1,5 +1,15 @@
 import type { WebLoginStage } from "../../tracking/tool-fields.ts";
 import {
+  ATTRIBUTION_KEYS,
+  OD_ATTRIBUTION_KEYS,
+  sanitizeAttributionValue,
+} from "../../tracking/attribution.ts";
+
+const OIDC_FORWARDABLE_ATTRIBUTION_KEYS: readonly string[] = [
+  ...ATTRIBUTION_KEYS,
+  ...OD_ATTRIBUTION_KEYS,
+];
+import {
   createRemoteJWKSet,
   decodeProtectedHeader,
   jwtVerify,
@@ -9,7 +19,7 @@ import {
 import { isUuid } from "../../shared/project-validation.ts";
 import type { AuthContext, PatScope } from "../contracts/auth.ts";
 import { CloudError } from "../contracts/errors.ts";
-import type { AppConfig } from "../infra/config.ts";
+import type { AppConfig, OidcTrustedHost } from "../infra/config.ts";
 import type { AmrIdentityClient } from "./amr-identity.ts";
 import {
   assertSafeReturnTo,
@@ -65,6 +75,8 @@ export interface OidcClientConfig {
   clientId: string;
   clientSecret?: string;
   callbackUrl: string;
+  postLogoutRedirectUri?: string;
+  transactionNamespace?: string;
   scopes: string;
   audience?: string;
   claimSub: string;
@@ -76,7 +88,10 @@ export interface OidcClientConfig {
   fetcher?: typeof fetch;
 }
 
-export function oidcConfigFromAppConfig(config: AppConfig): OidcClientConfig {
+export function oidcConfigFromAppConfig(
+  config: AppConfig,
+  host?: OidcTrustedHost,
+): OidcClientConfig {
   if (!config.OIDC_ISSUER || !config.OIDC_CLIENT_ID) {
     throw new CloudError("SERVICE_UNAVAILABLE", "OIDC_ISSUER and OIDC_CLIENT_ID are required", {
       status: 500,
@@ -85,9 +100,17 @@ export function oidcConfigFromAppConfig(config: AppConfig): OidcClientConfig {
   const baseOrigin = config.APP_PUBLIC_ORIGIN.replace(/\/$/, "");
   return {
     issuer: config.OIDC_ISSUER.replace(/\/$/, ""),
-    clientId: config.OIDC_CLIENT_ID,
-    clientSecret: config.OIDC_CLIENT_SECRET,
-    callbackUrl: config.OIDC_CALLBACK_URL ?? `${baseOrigin}/auth/callback`,
+    clientId: host?.clientId ?? config.OIDC_CLIENT_ID,
+    clientSecret: host ? host.clientSecret : config.OIDC_CLIENT_SECRET,
+    callbackUrl: host?.callbackUrl ?? config.OIDC_CALLBACK_URL ?? `${baseOrigin}/auth/callback`,
+    ...(host
+      ? {
+          postLogoutRedirectUri: host.postLogoutRedirectUri,
+          transactionNamespace: sha256Hex(
+            JSON.stringify([host.origin, host.clientId, host.callbackUrl]),
+          ),
+        }
+      : {}),
     scopes: config.OIDC_SCOPES,
     claimSub: config.OIDC_CLAIM_SUB,
     claimEmail: config.OIDC_CLAIM_EMAIL,
@@ -145,6 +168,12 @@ export class OidcService {
     if (cfg.jwks) {
       this.cachedJwks = cfg.jwks;
     }
+  }
+
+  private transactionKey(state: string): string {
+    return this.cfg.transactionNamespace
+      ? `om:oidc:host-tx:${this.cfg.transactionNamespace}:${state}`
+      : oidcTxCacheKey(state);
   }
 
   async discover(): Promise<OidcDiscoveryDocument> {
@@ -256,7 +285,11 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null; statePrefix?: string } = {},
+    options: {
+      prompt?: string | null;
+      statePrefix?: string;
+      attribution?: Record<string, string | undefined> | null;
+    } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
@@ -276,7 +309,7 @@ export class OidcService {
       txSecretHash: sha256Hex(txCookieValue),
       createdAt: Date.now(),
     };
-    await this.cache.set(oidcTxCacheKey(state), JSON.stringify(txRecord), OIDC_TX_TTL_SEC);
+    await this.cache.set(this.transactionKey(state), JSON.stringify(txRecord), OIDC_TX_TTL_SEC);
 
     const authUrl = new URL(doc.authorization_endpoint);
     authUrl.searchParams.set("response_type", "code");
@@ -291,6 +324,13 @@ export class OidcService {
     // signs the user in silently, otherwise it returns `login_required` (see OIDC_CANCELLED_ERRORS).
     if (options.prompt && ["none", "login", "select_account", "consent"].includes(options.prompt)) {
       authUrl.searchParams.set("prompt", options.prompt);
+    }
+    if (options.attribution) {
+      for (const key of OIDC_FORWARDABLE_ATTRIBUTION_KEYS) {
+        if (authUrl.searchParams.has(key)) continue;
+        const val = sanitizeAttributionValue(key, options.attribution[key]);
+        if (val) authUrl.searchParams.set(key, val);
+      }
     }
 
     return {
@@ -319,7 +359,7 @@ export class OidcService {
     iss?: string | null;
     error: string;
   }): Promise<{ returnTo: string; verified: boolean }> {
-    const key = input.state ? oidcTxCacheKey(input.state) : null;
+    const key = input.state ? this.transactionKey(input.state) : null;
     const rawTx = key ? await this.cache.get(key) : null;
     if (key) {
       await this.cache.del(key); // Single-use transaction — never allow replay after error callback
@@ -377,7 +417,7 @@ export class OidcService {
   }> {
     if (input.error) {
       if (input.state) {
-        await this.cache.del(oidcTxCacheKey(input.state));
+        await this.cache.del(this.transactionKey(input.state));
       }
       throw new CloudError("UNAUTHORIZED", `OIDC authorization failed: ${input.error}`, {
         status: 401,
@@ -390,7 +430,7 @@ export class OidcService {
       });
     }
 
-    const key = oidcTxCacheKey(input.state);
+    const key = this.transactionKey(input.state);
     const rawTx = await this.cache.get(key);
     await this.cache.del(key); // Single-use transaction
     if (!rawTx) {
@@ -528,6 +568,9 @@ export class OidcService {
       const url = new URL(doc.end_session_endpoint);
       url.searchParams.set("id_token_hint", idToken);
       url.searchParams.set("client_id", this.cfg.clientId);
+      if (this.cfg.postLogoutRedirectUri) {
+        url.searchParams.set("post_logout_redirect_uri", this.cfg.postLogoutRedirectUri);
+      }
       const res = await this.fetcher(url.toString(), {
         method: "GET",
         redirect: "manual",

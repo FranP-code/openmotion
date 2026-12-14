@@ -171,7 +171,10 @@ describe("MCP Onboarding / Install Guide (OpenGame + OpenMotion, Zero Hardcoded 
 
     // Client coverage & Plane ticket fixes (OPEND-5850, OPEND-5865, OPEND-5856)
     assert.match(rendered, /Codex/);
-    assert.match(rendered, /never\*\* wipe unrelated local Skills/i);
+    assert.match(
+      rendered,
+      /Preserve all other entries, aliases, plugins, Skills and project files/i,
+    );
     assert.match(rendered, /Claude Code \(CC\)/);
     assert.match(rendered, /DeepSeek Harness \(DSH\)/);
     assert.match(rendered, /transport: streamable-http/);

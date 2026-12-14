@@ -1,3 +1,4 @@
+import { motionHttpPaths as httpPaths } from "../../openapi/paths.ts";
 import { ORDERED_TEXT_EDITS_HEADER } from "../../../shared/ordered-text-edits.ts";
 import { commitOrderedTextEdits } from "../../services/ordered-text-edits.ts";
 import { TEXT_PATCH_BASE_HEADER } from "../../../shared/text-patch.ts";
@@ -120,7 +121,7 @@ export function createStudioFilesRoutes(
   const app = new Hono<{ Variables: StudioVariables }>();
 
   // A filename ending in .svg/.css/.js must not make the current project version an edge-cached asset.
-  app.on("GET", [PROJECT_SOURCE_ROUTE, "/api/projects/:id/files/*"], async (c) => {
+  app.on("GET", [httpPaths.fileSource, "/api/projects/:id/files/*"], async (c) => {
     c.header("Cache-Control", "private, no-cache");
     c.header("CDN-Cache-Control", "no-store");
     const auth = await getAuthContext(c, deps, { scope: "projects:read" });
@@ -286,31 +287,27 @@ export function createStudioFilesRoutes(
     }
   });
 
-  app.post(
-    "/api/projects/:id/text-edits/batch",
-    bodyLimit({ maxSize: 32 * 1024 * 1024 }),
-    async (c) => {
-      const auth = await getAuthContext(c, deps, { scope: "projects:write", minRole: "editor" });
-      const projectId = c.req.param("id");
-      const body = await c.req.json().catch(() => null);
-      const outcome = await deps.files.withOrderedEditEvents(auth, projectId, (events) =>
-        commitOrderedTextEdits(
-          body,
-          (edit, id) =>
-            deps.files.commitTextEdits(auth, projectId, edit, {
-              requestId: id,
-              source: "studio",
-              writeToken: id,
-              events,
-            }),
-          deps.files.textPatchWrites,
-        ),
-      );
-      return c.json(outcome);
-    },
-  );
+  app.post(httpPaths.orderedTextEdits, bodyLimit({ maxSize: 32 * 1024 * 1024 }), async (c) => {
+    const auth = await getAuthContext(c, deps, { scope: "projects:write", minRole: "editor" });
+    const projectId = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+    const outcome = await deps.files.withOrderedEditEvents(auth, projectId, (events) =>
+      commitOrderedTextEdits(
+        body,
+        (edit, id) =>
+          deps.files.commitTextEdits(auth, projectId, edit, {
+            requestId: id,
+            source: "studio",
+            writeToken: id,
+            events,
+          }),
+        deps.files.textPatchWrites,
+      ),
+    );
+    return c.json(outcome);
+  });
 
-  app.post("/api/projects/:id/text-edits", bodyLimit({ maxSize: 32 * 1024 * 1024 }), async (c) => {
+  app.post(httpPaths.textEdits, bodyLimit({ maxSize: 32 * 1024 * 1024 }), async (c) => {
     const auth = await getAuthContext(c, deps, { scope: "projects:write", minRole: "editor" });
     const requestId = c.req.header("idempotency-key") ?? "";
     const body = await c.req.json().catch(() => null);

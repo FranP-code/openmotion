@@ -9,6 +9,7 @@ type SwrEnvelope<T> = {
 
 const STORAGE_PREFIX = "om:swr:v1:";
 const PRIVATE_SCOPE_STORAGE_KEY = "om:swr:v1:private-scope";
+const ACCOUNT_CHANGE_STORAGE_KEY = "om:account-change";
 const DEFAULT_PUBLIC_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_PRIVATE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_PUBLIC_BYTES = 512 * 1024;
@@ -26,13 +27,71 @@ const standaloneCache = createMemoryCache(true);
 let cache = standaloneCache;
 
 export function connectSwrCache(standalone: boolean): () => void {
+  const releaseCrossTabSync = standalone ? retainCrossTabAccountSync() : undefined;
   const current = standalone ? standaloneCache : createMemoryCache(false);
   cache = current;
   return () => {
-    if (cache === current) cache = standaloneCache;
+    if (cache !== current) return;
+    // Module-level private stores outlive a mounted product; retire them with its account.
+    if (!standalone) invalidatePrivateCaches(true);
+    cache = standaloneCache;
+    releaseCrossTabSync?.();
   };
 }
 let testModeOverride: boolean | null = null;
+let privateCacheEpoch = 0;
+let privateCacheController = new AbortController();
+const privateCacheListeners = new Set<() => void>();
+const accountBoundaryListeners = new Set<(signedOut: boolean) => void>();
+
+/** A tab-local generation shared by private caches and asynchronous reads. */
+export function getPrivateCacheEpoch(): number {
+  return privateCacheEpoch;
+}
+export function getPrivateCacheSignal(): AbortSignal {
+  return privateCacheController.signal;
+}
+
+export function subscribePrivateCacheInvalidation(listener: () => void): () => void {
+  privateCacheListeners.add(listener);
+  return () => {
+    privateCacheListeners.delete(listener);
+  };
+}
+
+/** Remote transitions and local session loss require account-summary reconciliation. */
+export function subscribeAccountBoundaryChange(listener: (signedOut: boolean) => void): () => void {
+  accountBoundaryListeners.add(listener);
+  return () => {
+    accountBoundaryListeners.delete(listener);
+  };
+}
+
+function notifyAccountBoundary(signedOut: boolean): void {
+  for (const listener of accountBoundaryListeners) {
+    try {
+      listener(signedOut);
+    } catch {
+      // fail-open: continue notifying other account stores.
+    }
+  }
+}
+
+function invalidatePrivateCaches(remote = false): void {
+  if (remote) clearSwrMemory("private");
+  else clearSwrScope("private");
+  const previous = privateCacheController;
+  privateCacheController = new AbortController();
+  privateCacheEpoch++;
+  previous.abort();
+  for (const listener of privateCacheListeners) {
+    try {
+      listener();
+    } catch {
+      // fail-open: one subscriber must not prevent other stores from retiring.
+    }
+  }
+}
 
 export function captureSwrCache() {
   const current = cache;
@@ -56,6 +115,68 @@ function getStorage(): Storage | null {
   }
 }
 
+function persistedScope(): string | null {
+  try {
+    return getStorage()?.getItem(PRIVATE_SCOPE_STORAGE_KEY)?.trim() || null;
+  } catch {
+    // fail-open: blocked storage means no persisted private scope.
+    return null;
+  }
+}
+
+function readAccountChange(): string | null {
+  try {
+    return getStorage()?.getItem(ACCOUNT_CHANGE_STORAGE_KEY) ?? null;
+  } catch {
+    // fail-open: blocked storage means no account change was published.
+    return null;
+  }
+}
+
+let lastAccountChange = readAccountChange();
+
+type AccountChange = { revision: string; scope: string | null; signedOut: boolean };
+
+function parseAccountChange(raw: string | null): AccountChange | null {
+  try {
+    const change = JSON.parse(raw ?? "null") as Partial<AccountChange> | null;
+    if (
+      change &&
+      typeof change.revision === "string" &&
+      (change.scope === null || typeof change.scope === "string") &&
+      typeof change.signedOut === "boolean"
+    ) {
+      return change as AccountChange;
+    }
+  } catch {
+    // fail-open: ignore malformed markers.
+  }
+  return null;
+}
+
+function persistAccountChange(scope: string | null, signedOut: boolean): void {
+  const storage = getStorage();
+  if (!storage) return;
+  // Publish the complete boundary first. The old scope key remains a startup mirror
+  // and a compatibility signal for tabs running a previous Studio release.
+  try {
+    lastAccountChange = JSON.stringify({
+      revision: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
+      scope,
+      signedOut,
+    });
+    storage.setItem(ACCOUNT_CHANGE_STORAGE_KEY, lastAccountChange);
+  } catch {
+    // fail-open: local invalidation still holds when storage is unavailable.
+  }
+  try {
+    if (scope) storage.setItem(PRIVATE_SCOPE_STORAGE_KEY, scope);
+    else storage.removeItem(PRIVATE_SCOPE_STORAGE_KEY);
+  } catch {
+    // fail-open: ignore storage write failures.
+  }
+}
+
 export function getPrivateSwrIdentity(): string | null {
   if (cache.privateScope !== undefined) {
     return cache.privateScope;
@@ -63,8 +184,11 @@ export function getPrivateSwrIdentity(): string | null {
   const storage = getStorage();
   if (!storage) return null;
   try {
-    const persisted = storage.getItem(PRIVATE_SCOPE_STORAGE_KEY);
-    cache.privateScope = persisted && persisted.trim() ? persisted.trim() : null;
+    const persisted = persistedScope();
+    const published = parseAccountChange(readAccountChange());
+    // An interrupted or in-progress compatibility-mirror write must not restore
+    // another identity's private snapshots on a new page load.
+    cache.privateScope = published && published.scope !== persisted ? null : persisted;
     return cache.privateScope;
   } catch {
     return null;
@@ -82,25 +206,27 @@ export function setPrivateSwrIdentity(
 ): boolean {
   const userPart = identity?.userId?.trim() || "";
   const workspacePart = identity?.workspaceId?.trim() || "";
-  const nextScope = userPart || workspacePart ? `${userPart}:${workspacePart}` : null;
+  const nextScope = userPart ? `${userPart}:${workspacePart}` : null;
   const currentScope = getPrivateSwrIdentity();
-  if (currentScope === nextScope) {
-    return false;
+  // Another tab may have already published exactly the identity this request verified,
+  // while its storage event is still queued. Adopt it without purging or echoing it.
+  const raw = readAccountChange();
+  const observed = parseAccountChange(raw);
+  if (
+    raw !== lastAccountChange &&
+    observed &&
+    !observed.signedOut &&
+    observed.scope === nextScope
+  ) {
+    cache.privateScope = nextScope;
+    lastAccountChange = raw;
+    invalidatePrivateCaches(true);
+    return true;
   }
-  clearSwrScope("private");
+  if (currentScope === nextScope) return false;
   cache.privateScope = nextScope;
-  const storage = getStorage();
-  if (storage) {
-    try {
-      if (nextScope) {
-        storage.setItem(PRIVATE_SCOPE_STORAGE_KEY, nextScope);
-      } else {
-        storage.removeItem(PRIVATE_SCOPE_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage write failures.
-    }
-  }
+  invalidatePrivateCaches();
+  persistAccountChange(nextScope, false);
   return true;
 }
 
@@ -133,7 +259,13 @@ export function readSwrCache<T>(scope: SwrCacheScope, key: string): T | null {
     const raw = storage.getItem(k);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SwrEnvelope<T>> | null;
-    if (!parsed || parsed.v !== 1 || typeof parsed.expiresAt !== "number" || !("data" in parsed)) {
+    if (
+      !parsed ||
+      parsed.v !== 1 ||
+      typeof parsed.expiresAt !== "number" ||
+      !Number.isFinite(parsed.expiresAt) ||
+      !("data" in parsed)
+    ) {
       storage.removeItem(k);
       return null;
     }
@@ -186,11 +318,16 @@ export function writeSwrCache<T>(
   }
 }
 
-export function clearSwrScope(scope: SwrCacheScope): void {
+function clearSwrMemory(scope: SwrCacheScope): void {
   const prefix = `${STORAGE_PREFIX}${scope}:`;
   for (const key of [...cache.entries.keys()]) {
     if (key.startsWith(prefix)) cache.entries.delete(key);
   }
+}
+
+export function clearSwrScope(scope: SwrCacheScope): void {
+  clearSwrMemory(scope);
+  const prefix = `${STORAGE_PREFIX}${scope}:`;
   const storage = getStorage();
   if (!storage) return;
   try {
@@ -205,20 +342,57 @@ export function clearSwrScope(scope: SwrCacheScope): void {
   }
 }
 
-export function clearPrivateSwrCache(): void {
-  clearSwrScope("private");
+export function clearPrivateSwrCache(
+  reason: "transition" | "logout" | "unauthorized" = "transition",
+): void {
+  const hadScope = getPrivateSwrIdentity() !== null;
   cache.privateScope = null;
-  const storage = getStorage();
-  if (storage) {
-    try {
-      storage.removeItem(PRIVATE_SCOPE_STORAGE_KEY);
-    } catch {
-      // Ignore storage removal errors.
-    }
-  }
+  invalidatePrivateCaches();
+  if (reason !== "unauthorized" || hadScope) persistAccountChange(null, reason === "logout");
+  // The receiving tabs already reconcile their account and editor; the tab that
+  // detected session loss must retire the same mounted state without treating it as a user logout.
+  if (reason === "unauthorized" && hadScope) notifyAccountBoundary(false);
 }
 
 export function clearAllSwrCache(): void {
   clearSwrScope("public");
   clearSwrScope("private");
+}
+
+let crossTabSyncHolders = 0;
+
+// The originating tab owns the shared-storage purge. Receiving tabs only clear
+// resident state, so they cannot delete the new account's freshly written snapshots.
+function handleCrossTabStorage(event: StorageEvent): void {
+  if (event.storageArea && event.storageArea !== getStorage()) return;
+  if (
+    event.key !== PRIVATE_SCOPE_STORAGE_KEY &&
+    event.key !== ACCOUNT_CHANGE_STORAGE_KEY &&
+    event.key !== null
+  )
+    return;
+  const marker = readAccountChange();
+  const markerChanged = marker !== lastAccountChange;
+  if (!markerChanged && event.key === ACCOUNT_CHANGE_STORAGE_KEY) return;
+  const change = markerChanged ? parseAccountChange(marker) : null;
+  const nextScope = change ? change.scope : persistedScope();
+  const scopeChanged = cache.privateScope !== nextScope;
+  if (!scopeChanged && !markerChanged && event.key !== null) return;
+  cache.privateScope = nextScope;
+  lastAccountChange = marker;
+  invalidatePrivateCaches(true);
+  notifyAccountBoundary(nextScope === null && change?.signedOut === true);
+}
+
+function retainCrossTabAccountSync(): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (crossTabSyncHolders === 0) window.addEventListener("storage", handleCrossTabStorage);
+  crossTabSyncHolders += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    crossTabSyncHolders -= 1;
+    if (crossTabSyncHolders === 0) window.removeEventListener("storage", handleCrossTabStorage);
+  };
 }

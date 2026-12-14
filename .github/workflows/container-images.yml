@@ -140,6 +140,21 @@ jobs:
           - target: worker-render
             image: openmotion-worker-render
             title: openmotion-worker-render
+          - target: render-broker
+            image: openmotion-render-broker
+            title: openmotion-render-broker
+          - target: render-scheduler
+            image: openmotion-render-scheduler
+            title: openmotion-render-scheduler
+          - target: render-runner
+            image: openmotion-render-runner
+            title: openmotion-render-runner
+          - target: render-expectation
+            image: openmotion-render-expectation
+            title: openmotion-render-expectation
+          - target: render-verifier
+            image: openmotion-render-verifier
+            title: openmotion-render-verifier
           - target: catalog-sync
             image: openmotion-catalog-sync
             title: openmotion-catalog-sync

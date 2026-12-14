@@ -1,3 +1,4 @@
+import { toExportJobRecord } from "./export-job-record.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { validateExportExpectation, type ExportExpectation } from "../../shared/export-spec.ts";
@@ -26,7 +27,7 @@ import { assertTenantScopedKey } from "../infra/storage.ts";
 import { assertAgentProjectAccess, loadProjectOrThrow } from "./project-files-service.ts";
 
 export type ExportFormat = "mp4" | "mov" | "webm" | "gif";
-const EXPORT_FORMATS: ReadonlySet<string> = new Set(["mp4", "mov", "webm", "gif"]);
+export const EXPORT_FORMATS: ReadonlySet<string> = new Set(["mp4", "mov", "webm", "gif"]);
 const TERMINAL_JOB_STATES: ReadonlySet<JobState> = new Set(["completed", "failed", "cancelled"]);
 const DEFAULT_EXPORT_PRESIGN_TTL_SEC = 300;
 const EXPORT_DEADLINE_MS = 30 * 60_000;
@@ -34,7 +35,10 @@ const EXPORT_DEADLINE_MS = 30 * 60_000;
 export interface ExportServiceDeps {
   readonly db: Database;
   readonly storage: StoragePort;
-  readonly queues: Pick<QueueService, "enqueueRenderExport" | "renderExport">;
+  readonly queues: Pick<
+    QueueService,
+    "enqueueRenderExport" | "renderExport" | "renderFixtureExport"
+  >;
   readonly eventBus: Pick<RedisEventBus, "publish" | "subscribe">;
   readonly presignGetTtlSec?: number;
   readonly cloudTracking?: CloudTrackingHandle;
@@ -144,60 +148,13 @@ function isPgUniqueViolation(error: unknown): { isUnique: boolean; constraint?: 
   return { isUnique: true, constraint: err.constraint ?? err.cause?.constraint };
 }
 
-function toExportJobRecord(row: typeof jobs.$inferSelect): ExportJobRecord {
-  const input = (row.inputPayload ?? {}) as Record<string, unknown>;
-  const result = (row.resultJson ?? {}) as Record<string, unknown>;
-  const formatCandidate =
-    typeof input.format === "string" && EXPORT_FORMATS.has(input.format)
-      ? (input.format as ExportFormat)
-      : "mp4";
-  const outputName =
-    (typeof result.outputName === "string" && result.outputName) ||
-    (typeof input.outputName === "string" && input.outputName) ||
-    `export.${formatCandidate}`;
-  const compositionPath =
-    (typeof input.compositionPath === "string" && input.compositionPath) || "index.html";
-  const s3Key = typeof result.s3Key === "string" ? result.s3Key : undefined;
-  const logS3Key = typeof result.logS3Key === "string" ? result.logS3Key : undefined;
-
-  return {
-    id: row.id,
-    jobId: row.id,
-    workspaceId: row.workspaceId,
-    projectId: row.projectId ?? null,
-    versionId: row.versionId ?? null,
-    revision: row.revision ?? null,
-    state: row.state,
-    stage: row.stage ?? null,
-    progress: Number(row.progress ?? 0),
-    requestId: row.requestId ?? null,
-    idempotencyKey: row.idempotencyKey ?? null,
-    outputName,
-    format: formatCandidate,
-    compositionPath,
-    ...(typeof result.bytes === "number" ? { sizeBytes: result.bytes } : {}),
-    ...(typeof result.sha256 === "string" ? { sha256: result.sha256 } : {}),
-    ...(typeof result.mimeType === "string" ? { mimeType: result.mimeType } : {}),
-    ...(s3Key !== undefined ? { s3Key } : {}),
-    ...(logS3Key !== undefined ? { logS3Key } : {}),
-    ...(typeof result.durationMs === "number" ? { durationMs: result.durationMs } : {}),
-    ...(typeof result.audioLoweredDb === "number" ? { audioLoweredDb: result.audioLoweredDb } : {}),
-    ...(result.verification && typeof result.verification === "object"
-      ? { verification: result.verification as Record<string, unknown> }
-      : {}),
-    errorCode: row.errorCode ?? null,
-    errorMessage: row.errorMessage ?? null,
-    createdAt: row.createdAt.toISOString(),
-    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
-    terminalAt: row.terminalAt ? row.terminalAt.toISOString() : null,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
 export class ExportService {
   private readonly db: Database;
   private readonly storage: StoragePort;
-  private readonly queues: Pick<QueueService, "enqueueRenderExport" | "renderExport">;
+  private readonly queues: Pick<
+    QueueService,
+    "enqueueRenderExport" | "renderExport" | "renderFixtureExport"
+  >;
   private readonly eventBus: Pick<RedisEventBus, "publish" | "subscribe">;
   private readonly presignGetTtlSec: number;
   private readonly cloudTracking?: CloudTrackingHandle;
@@ -802,10 +759,12 @@ export class ExportService {
     });
 
     if (outcome.wasQueued) {
-      await this.queues.renderExport
-        .getJob(jobId)
-        .then((queuedJob) => queuedJob?.remove())
-        .catch(() => {});
+      await Promise.allSettled([
+        this.queues.renderExport.getJob(jobId).then((queuedJob) => queuedJob?.remove()),
+        ...(this.queues.renderFixtureExport
+          ? [this.queues.renderFixtureExport.getJob(jobId).then((queuedJob) => queuedJob?.remove())]
+          : []),
+      ]);
     }
 
     if (outcome.shouldPublishCancel) {

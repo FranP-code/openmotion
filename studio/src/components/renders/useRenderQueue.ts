@@ -1,10 +1,12 @@
+import { sanitizeExportFilename } from "./exportFilename";
 import { motionLocalStorage } from "../../motion/storage";
 import { hiddenRendersKey } from "../../motion/storageKeys";
+import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { useEmptyPreview } from "../nle/useEmptyPreview";
 import { useMvpEditor } from "../../motion/StudioHost";
 import { useWorkspaceProjectState } from "../../motion/runtime/WorkspaceChromeContext";
 import { buildProjectApiPath } from "../../utils/projectRouting";
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import type { CanvasResolution } from "@hyperframes/parsers";
 import { trackStudioRenderStart } from "../../telemetry/events";
 import { getAnonymousId } from "../../telemetry/config";
@@ -92,15 +94,6 @@ function readHiddenIds(projectId: string): Set<string> {
   }
 }
 
-function sanitizeExportFilename(title: string | null | undefined): string {
-  if (!title) return "";
-  return title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
-    .replace(/\s+/g, " ")
-    .replace(/^[\s.-]+|[\s.-]+$/g, "")
-    .slice(0, 80);
-}
-
 export function useRenderQueue(
   projectId: string | null,
   // A ref, not the value: the render target has to be read at click time, and
@@ -118,14 +111,15 @@ export function useRenderQueue(
   const emptyComposition = useEmptyPreview(projectId ?? "", mvp);
   const currentProject = useRef(projectId);
   currentProject.current = projectId;
-  const [queueState, setQueueState] = useState({ projectId, jobs: [] as RenderJob[] });
-  const jobs = queueState.projectId === projectId ? queueState.jobs : [];
+  const accountEpoch = useSyncExternalStore(subscribePrivateCacheInvalidation, getPrivateCacheEpoch);
+  const [queueState, setQueueState] = useState({ projectId, accountEpoch, jobs: [] as RenderJob[] });
+  const jobs = queueState.projectId === projectId && queueState.accountEpoch === accountEpoch ? queueState.jobs : [];
   const setJobs = useCallback((update: (previous: RenderJob[]) => RenderJob[]) => {
-    setQueueState(previous => currentProject.current !== projectId ? previous : {
-      projectId,
-      jobs: update(previous.projectId === projectId ? previous.jobs : []),
+    setQueueState(previous => currentProject.current !== projectId || accountEpoch !== getPrivateCacheEpoch() ? previous : {
+      projectId, accountEpoch,
+      jobs: update(previous.projectId === projectId && previous.accountEpoch === accountEpoch ? previous.jobs : []),
     });
-  }, [projectId]);
+  }, [projectId, accountEpoch]);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
   const closeActiveEventSource = useRenderProgress(projectId, jobs, setJobs);
@@ -174,10 +168,11 @@ export function useRenderQueue(
    * it arrives with the settings that produced it.
    */
   const addSessionJob = useCallback((job: RenderJob, settings: FeedbackContext) => {
+    if (accountEpoch !== getPrivateCacheEpoch()) return;
     sessionJobs.current.set(job.id, settings);
     if (job.requestId) requestSettings.current.set(job.requestId, settings);
     setJobs((prev) => mergeRenderJobs(prev, [job]));
-  }, [setJobs]);
+  }, [setJobs, accountEpoch]);
 
   useEffect(() => {
     for (const controller of browserExportsRef.current.values()) controller.abort();
@@ -191,7 +186,8 @@ export function useRenderQueue(
     setLoadError(null);
     setActionError(null);
     setChecking(false);
-  }, [projectId]);
+    historyRequest.current++;
+  }, [projectId, accountEpoch]);
 
   useEffect(() => () => {
     for (const controller of browserExportsRef.current.values()) controller.abort();
@@ -201,16 +197,16 @@ export function useRenderQueue(
   }, []);
 
   const loadRenders = useCallback(async () => {
-    if (!projectId) return;
+    if (!projectId || accountEpoch !== getPrivateCacheEpoch()) return;
     // Job identity at request time lets history yield to newer queue updates.
     const request = { id: ++historyRequest.current, jobs: jobsRef.current };
     setChecking(true);
     try {
       const res = await studioApiFetch(buildProjectApiPath(projectId, `/renders`));
-      if (currentProject.current !== projectId || request.id !== historyRequest.current) return;
+      if (currentProject.current !== projectId || accountEpoch !== getPrivateCacheEpoch() || request.id !== historyRequest.current) return;
       if (!res.ok) throw new Error(`Couldn't load render history (server error ${res.status}).`);
       const data = await res.json();
-      if (currentProject.current !== projectId || request.id !== historyRequest.current) return;
+      if (currentProject.current !== projectId || accountEpoch !== getPrivateCacheEpoch() || request.id !== historyRequest.current) return;
       if (!Array.isArray(data.renders)) throw new Error("Couldn't read render history. Check the original export.");
       const hidden = readHiddenIds(projectId);
       const incoming = serverRenderJobs(data.renders).filter(job => !hidden.has(job.id));
@@ -222,13 +218,13 @@ export function useRenderQueue(
       setLoadError(null);
       return incoming;
     } catch (error) {
-      if (currentProject.current === projectId && request.id === historyRequest.current) {
+      if (currentProject.current === projectId && accountEpoch === getPrivateCacheEpoch() && request.id === historyRequest.current) {
         setLoadError(error instanceof Error ? error.message : "Couldn't load render history. Is the studio server running?");
       }
     } finally {
-      if (currentProject.current === projectId && request.id === historyRequest.current) setChecking(false);
+      if (currentProject.current === projectId && accountEpoch === getPrivateCacheEpoch() && request.id === historyRequest.current) setChecking(false);
     }
-  }, [projectId, setJobs]);
+  }, [projectId, setJobs, accountEpoch]);
 
   useEffect(() => { void loadRenders(); }, [loadRenders]);
 

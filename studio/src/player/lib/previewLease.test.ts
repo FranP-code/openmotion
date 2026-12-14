@@ -6,6 +6,7 @@ import {
   clearSharedPreviewGrantsForTest,
   preparePreviewLease,
 } from "./previewLease";
+import { clearPrivateSwrCache, setPrivateSwrIdentity } from "../../motion/swrCache";
 import { studioApiFetch } from "../../utils/studioApiFetch";
 
 vi.mock("../../utils/studioApiFetch", () => ({ studioApiFetch: vi.fn() }));
@@ -267,4 +268,40 @@ describe("preview lease", () => {
     expect(JSON.parse(fetch.mock.calls[1][1]!.body as string)).toEqual({ assetLease: "lease-shared-A" });
     expect(renewed.token).toBe("tok-2");
   });
+
+  it("retires a prepared lease and active player when the account boundary changes", async () => {
+    setPrivateSwrIdentity({ userId: "fixture-user", workspaceId: "fixture-workspace" });
+    fetch.mockResolvedValueOnce(grant("fixture-lease", "fixture-token"));
+    const prepared = preparePreviewLease("p", origin, new AbortController().signal);
+    const retired = vi.fn();
+    lease = bindPreviewLease(source, origin, navigate, failed, prepared, retired);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    clearPrivateSwrCache("logout");
+    expect(retired).toHaveBeenCalledTimes(1);
+    expect(prepared.assetLease).toBeUndefined();
+    expect(prepared.takeInitial()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a pending grant when the account generation retires", async () => {
+    let complete!: (response: Response) => void;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const request = acquireSharedPreviewGrant("fixture-project", origin, new AbortController().signal);
+    const rejected = expect(request).rejects.toMatchObject({ name: "AbortError" });
+    clearPrivateSwrCache("logout");
+    complete(grant("fixture-lease", "fixture-token"));
+    await rejected;
+  });
+
+  it("rejects an expired authorization instead of assigning it a fallback TTL", async () => {
+    fetch.mockResolvedValueOnce(Response.json({
+      assetLease: "fixture-lease", token: "fixture-token", previewOrigin: origin,
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    }));
+    await expect(acquireSharedPreviewGrant("fixture-project", origin, new AbortController().signal))
+      .rejects.toThrow("Invalid preview authorization expiry");
+  });
+
 });
