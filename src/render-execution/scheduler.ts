@@ -1,3 +1,13 @@
+import {
+  RENDER_ATTEMPT_KEY,
+  RENDER_CLIENT_CERT_KEY,
+  RENDER_DEADLINE_KEY,
+  RENDER_GUEST_APP_NAME,
+  RENDER_INPUT_IDENTITY_KEY,
+  RENDER_NODE_POOL,
+  RENDER_ROLE_KEY,
+  renderServiceAccount,
+} from "./cluster-identity.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -104,7 +114,7 @@ function guestSeccompProfile(config: SchedulerConfig, role: ExecutionRole): Gues
 function guestNodeSelector(config: SchedulerConfig, role: ExecutionRole): Record<string, string> {
   const configured = role === "runner" ? configuredRunnerSeccomp(config) : undefined;
   return {
-    workload: "openmotion",
+    workload: RENDER_NODE_POOL,
     "kubernetes.io/arch": "amd64",
     ...(configured ? { [runnerSeccompNodeLabel]: configured.version } : {}),
   };
@@ -327,9 +337,9 @@ export function buildRenderJob(params: {
   const seconds = Math.min(1500, Math.max(1, Math.floor((deadlineMs - Date.now()) / 1000)));
   const name = jobName(attempt);
   const labels = {
-    "app.kubernetes.io/name": "openmotion-render-guest",
-    "r1.openmotion/role": role,
-    "r1.openmotion/attempt": attempt,
+    "app.kubernetes.io/name": RENDER_GUEST_APP_NAME,
+    [RENDER_ROLE_KEY]: role,
+    [RENDER_ATTEMPT_KEY]: attempt,
   };
   return {
     apiVersion: "batch/v1",
@@ -339,10 +349,10 @@ export function buildRenderJob(params: {
       namespace: config.namespace,
       labels,
       annotations: {
-        "r1.openmotion/role": role,
-        "r1.openmotion/deadline": String(deadlineMs),
-        "r1.openmotion/input-identity": params.inputIdentity ?? "",
-        "r1.openmotion/client-cert": createHash("sha256")
+        [RENDER_ROLE_KEY]: role,
+        [RENDER_DEADLINE_KEY]: String(deadlineMs),
+        [RENDER_INPUT_IDENTITY_KEY]: params.inputIdentity ?? "",
+        [RENDER_CLIENT_CERT_KEY]: createHash("sha256")
           .update(params.clientCertPem ?? "")
           .digest("hex"),
       },
@@ -356,14 +366,14 @@ export function buildRenderJob(params: {
       template: {
         metadata: { labels },
         spec: {
-          serviceAccountName: `openmotion-render-${role}`,
+          serviceAccountName: renderServiceAccount(role),
           automountServiceAccountToken: false,
           enableServiceLinks: false,
           restartPolicy: "Never",
           terminationGracePeriodSeconds: 10,
           nodeSelector: guestNodeSelector(config, role),
           tolerations: [
-            { key: "dedicated", operator: "Equal", value: "openmotion", effect: "NoSchedule" },
+            { key: "dedicated", operator: "Equal", value: RENDER_NODE_POOL, effect: "NoSchedule" },
           ],
           securityContext: {
             runAsUser: 1000,
@@ -481,7 +491,7 @@ export class RenderJobScheduler {
       ) ||
       pod.spec.containers.length !== 1 ||
       pod.spec.containers[0]?.name !== "guest" ||
-      pod.spec.serviceAccountName !== `openmotion-render-${role}` ||
+      pod.spec.serviceAccountName !== renderServiceAccount(role) ||
       pod.spec.containers[0].image !== this.config.images[role]
     )
       throw new Error("Render Pod does not match Job");
@@ -543,10 +553,10 @@ export class RenderJobScheduler {
     const annotations = job.metadata.annotations;
     if (
       job.metadata.name !== jobName(request.attempt) ||
-      annotations?.["r1.openmotion/role"] !== request.role ||
-      annotations?.["r1.openmotion/deadline"] !== String(request.deadlineMs) ||
-      annotations?.["r1.openmotion/input-identity"] !== request.inputIdentity ||
-      annotations?.["r1.openmotion/client-cert"] !==
+      annotations?.[RENDER_ROLE_KEY] !== request.role ||
+      annotations?.[RENDER_DEADLINE_KEY] !== String(request.deadlineMs) ||
+      annotations?.[RENDER_INPUT_IDENTITY_KEY] !== request.inputIdentity ||
+      annotations?.[RENDER_CLIENT_CERT_KEY] !==
         createHash("sha256").update(request.clientCertPem).digest("hex")
     ) {
       throw new Error("Render allocation identity mismatch");
@@ -616,14 +626,14 @@ export class RenderJobScheduler {
       .parse(
         await this.kube.json(
           "GET",
-          `${this.jobsRoute}?labelSelector=${encodeURIComponent("app.kubernetes.io/name=openmotion-render-guest")}&limit=16`,
+          `${this.jobsRoute}?labelSelector=${encodeURIComponent(`app.kubernetes.io/name=${RENDER_GUEST_APP_NAME}`)}&limit=16`,
         ),
       );
     let removed = 0;
     for (const job of response.items) {
       const attempt = /^om-r1-([a-f0-9]{32})$/.exec(job.metadata.name)?.[1];
       if (!attempt) continue;
-      const deadline = Number(job.metadata.annotations?.["r1.openmotion/deadline"]);
+      const deadline = Number(job.metadata.annotations?.[RENDER_DEADLINE_KEY]);
       const terminal =
         job.status?.completionTime ??
         job.status?.conditions?.find(

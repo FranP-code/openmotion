@@ -20,6 +20,7 @@ import { RemixIcon } from "../icons/RemixIcons";
 import { useToast } from "../hooks/useToast";
 import { StudioToastViewport } from "../components/StudioToastViewport";
 import { useIntegrationInfo } from "./useIntegrationInfo";
+import { MCP_LOCAL_MIGRATION_NOTE } from "./mcpCapabilities";
 import { SettingsDialog, SettingsLoading } from "./billing/settingsPrimitives";
 
 /** Connect an external client to this workspace over Streamable HTTP MCP; never grants access itself. */
@@ -145,9 +146,7 @@ export function AgentConnectionDialog({
               <>
                 {isHttp && host !== "chatgpt" && (
                   <p className="om-muted" data-mcp-manual-migration-note>
-                    {t(
-                      "You can keep using local OpenMotion. Check for existing MCP entries before applying this setup. Back up existing settings and replace a same-name conflict only with your explicit consent. Keep plugins installed; use a separate profile if tools conflict.",
-                    )}
+                    {t(MCP_LOCAL_MIGRATION_NOTE)}
                   </p>
                 )}
                 <pre className="om-code-block">{manual}</pre>

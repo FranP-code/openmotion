@@ -1,8 +1,11 @@
+import { desktopEnv } from "./process-env.ts";
 import { app } from "electron";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { HostReleaseChannel } from "../../shared/desktop-contract.ts";
 import { resolvePackagedReleaseChannel } from "./updater.ts";
+
+const PACKAGE_CHANNEL_FIELD = "openmotionChannel";
 
 function readBundledPackageChannel(distDir: string): string | undefined {
   const candidates = [
@@ -12,12 +15,9 @@ function readBundledPackageChannel(distDir: string): string | undefined {
   for (const candidate of candidates) {
     try {
       if (!existsSync(candidate)) continue;
-      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as {
-        openmotionChannel?: unknown;
-      };
-      if (typeof parsed.openmotionChannel === "string" && parsed.openmotionChannel.trim()) {
-        return parsed.openmotionChannel.trim();
-      }
+      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as Record<string, unknown>;
+      const channel = parsed[PACKAGE_CHANNEL_FIELD];
+      if (typeof channel === "string" && channel.trim()) return channel.trim();
     } catch {
       // fail-open: ignore unreadable package metadata and continue fallback chain.
     }
@@ -41,7 +41,7 @@ export function resolveDesktopReleaseChannel(distDir: string): HostReleaseChanne
   return resolvePackagedReleaseChannel({
     isPackaged: app.isPackaged,
     version: app.getVersion(),
-    envChannel: process.env.MOTION_DESKTOP_CHANNEL,
+    envChannel: desktopEnv.releaseChannel(),
     packageChannel: readBundledPackageChannel(distDir),
     appUpdateYmlContent: readBundledAppUpdateYml(),
   });

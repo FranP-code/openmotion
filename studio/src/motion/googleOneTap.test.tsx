@@ -138,7 +138,8 @@ it.each([
   setCachedCloudDisklessMode(true);
   let sessionAvailable = false;
   const fetchSpy = vi.fn(async (url: string) => {
-    if (url === "/motion-api/account/summary") {
+    const { pathname } = new URL(url, location.origin);
+    if (pathname === "/motion-api/account/summary") {
       return sessionAvailable
         ? Response.json({ authenticated: true, user: { id: "u1", displayName: "Synced User" } })
         : Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -208,7 +209,8 @@ it.each([
 
   if (scenario === "delayed session") {
     expect(shell.querySelector(".om-default-avatar-icon")).not.toBeNull();
-    expect(fetchSpy).toHaveBeenCalledWith("/motion-api/account/summary", expect.anything());
+    const requested = fetchSpy.mock.calls.map(([url]) => new URL(url, location.origin).pathname);
+    expect(requested.some((pathname) => pathname === "/motion-api/account/summary")).toBe(true);
     sessionAvailable = true;
   }
   await act(async () => {

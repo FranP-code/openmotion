@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { buildProjectApiPath } from "../../utils/projectRouting";
 import { ensureHfIds } from "@hyperframes/parsers/hf-ids";
 import { patchTimelineChangesInSource } from "../../hooks/timelineEditingHelpers";
 import { applyPatchByTarget } from "../../utils/sourcePatcher";
@@ -148,14 +149,14 @@ it("routes isolated media URLs on browsers without URL.canParse", () => {
   try {
     const origin = "https://preview.test";
     const frame = document.createElement("iframe");
-    frame.src = origin + "/api/projects/p/preview?pt=active";
+    frame.src = origin + buildProjectApiPath("p", "/preview?pt=active");
     Object.defineProperty(frame, "contentWindow", { value: { postMessage: vi.fn() } });
     const process = vi.fn<(message: ClipManifestMessage) => void>();
     const route = createPreviewMessageHandler({ iframeRef: { current: frame },
       processTimelineMessageRef: { current: process }, enrichMissingCompositionsRef: { current: vi.fn() },
       lastTimelineMessageRef: { current: 0 }, getAdapter: () => null, syncTimelineElements: vi.fn() });
-    const own = origin + "/api/projects/p/preview/~assets/lease/assets/music.mp3?pt=active&original=1";
-    const other = origin + "/api/projects/other/preview/assets/music.mp3";
+    const own = origin + buildProjectApiPath("p", "/preview/~assets/lease/assets/music.mp3?pt=active&original=1");
+    const other = origin + buildProjectApiPath("other", "/preview/assets/music.mp3");
     const relative = "assets/music.mp3";
     route(new MessageEvent("message", { source: frame.contentWindow, origin,
       data: { source: PREVIEW_BRIDGE_SOURCE, version: PREVIEW_BRIDGE_VERSION, projectId: "p", token: "active",
@@ -166,7 +167,7 @@ it("routes isolated media URLs on browsers without URL.canParse", () => {
       },
     }));
     expect(process.mock.calls[0]?.[0].clips.map(clip => clip.assetUrl)).toEqual([
-      window.location.origin + "/api/projects/p/preview/assets/music.mp3?original=1", other, relative,
+      window.location.origin + buildProjectApiPath("p", "/preview/assets/music.mp3?original=1"), other, relative,
     ]);
   } finally {
     if (oldCanParse) Object.defineProperty(URL, "canParse", oldCanParse);

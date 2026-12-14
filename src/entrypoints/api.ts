@@ -125,7 +125,7 @@ import {
   createCutoverWritePauseMiddleware,
   respondCutoverStatus,
 } from "../infra/cutover.ts";
-import { CUTOVER_GENERATION_HEADER } from "../../shared/cutover-status.ts";
+import { CURRENT_APP_GENERATION, CUTOVER_GENERATION_HEADER } from "../../shared/cutover-status.ts";
 import { createLogger, type Logger } from "../infra/logger.ts";
 import { requestLogFields } from "../infra/http-request-log.ts";
 import { QueueService } from "../infra/queues.ts";
@@ -3293,13 +3293,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 1b. Cutover Status Endpoint & Entry-Level Write-Pause Switch
   // -------------------------------------------------------------------------
 
-  const getCutoverStatus = () => buildCutoverStatus(config, "openmotion");
+  const getCutoverStatus = () => buildCutoverStatus(config, CURRENT_APP_GENERATION);
 
   app.use("*", async (c, next) => {
-    c.header(CUTOVER_GENERATION_HEADER, "openmotion");
+    c.header(CUTOVER_GENERATION_HEADER, CURRENT_APP_GENERATION);
     await next();
     try {
-      c.res.headers.set(CUTOVER_GENERATION_HEADER, "openmotion");
+      c.res.headers.set(CUTOVER_GENERATION_HEADER, CURRENT_APP_GENERATION);
     } catch {
       // fail-open: ignore immutable upstream responses.
     }

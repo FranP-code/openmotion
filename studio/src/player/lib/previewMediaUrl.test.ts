@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
+import { buildProjectApiPath } from "../../utils/projectRouting";
 import { describe, expect, it } from "vitest";
 import { resolveMediaPreviewUrl } from "../components/thumbnailUtils";
 import { canonicalProjectPreviewUrl } from "./previewMediaUrl";
 
 const studioOrigin = "https://studio.example.test";
 const previewOrigin = "https://preview.example.test";
-const prefix = "/api/projects/project-a/preview/";
+const prefix = buildProjectApiPath("project-a", "/preview/");
 
 describe("project preview media URL normalization", () => {
   it("uses the same lease stripping and query preservation for both callers", () => {
@@ -32,7 +33,7 @@ describe("project preview media URL normalization", () => {
       expect(resolveMediaPreviewUrl(leased, "project-a", studioOrigin)).toBe(studioOrigin + prefix + "assets/clip.mp4#t=1");
       for (const url of [
         "https://user@preview.example.test" + prefix + "~assets/lease/assets/clip.mp4",
-        previewOrigin + "/api/projects/project-b/preview/~assets/lease/assets/clip.mp4",
+        previewOrigin + buildProjectApiPath("project-b", "/preview/~assets/lease/assets/clip.mp4"),
         previewOrigin + prefix + "~assets//assets/clip.mp4",
         previewOrigin + prefix + "~assets/lease/",
         previewOrigin + prefix + "assets/clip.mp4",

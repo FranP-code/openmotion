@@ -1,3 +1,4 @@
+import { serverEnv } from "../infra/process-env.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { cp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -183,9 +184,9 @@ export async function executeRunnerOperation(
     ephemeralTmpDir: tmp,
     sourceEnv:
       op.kind === "expectation"
-        ? { PATH: process.env.PATH }
+        ? { PATH: serverEnv.path() }
         : {
-            ...process.env,
+            ...serverEnv.all(),
             HYPERFRAMES_BROWSER_PATH: ISOLATED_BROWSER_PATH,
             PRODUCER_HEADLESS_SHELL_PATH: ISOLATED_BROWSER_PATH,
           },

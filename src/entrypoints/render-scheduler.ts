@@ -1,3 +1,9 @@
+import {
+  RENDER_BROKER_TLS_NAME,
+  RENDER_SCHEDULER_TLS_NAME,
+  RENDER_TLS_DIR,
+} from "../render-execution/cluster-identity.ts";
+import { serverEnv } from "../infra/process-env.ts";
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import https from "node:https";
@@ -13,17 +19,17 @@ import {
 import { readBoundedJson, sendJson } from "../render-execution/wire.ts";
 
 async function main() {
-  const config = parseSchedulerConfig(process.env);
+  const config = parseSchedulerConfig(serverEnv.all());
   const scheduler = new RenderJobScheduler(config, createKubeClient());
-  const dir = "/var/run/openmotion-render-tls";
-  const expectedClient = "render-broker.openmotion.internal";
+  const dir = RENDER_TLS_DIR;
+  const expectedClient = RENDER_BROKER_TLS_NAME;
   const loadIdentity = async () => {
     const [key, cert, ca] = await Promise.all(
       ["tls.key", "tls.crt", "ca.crt"].map((file) => readFile(`${dir}/${file}`)),
     );
     const parsed = new X509Certificate(cert!);
     if (
-      !parsed.checkHost("render-scheduler.openmotion.internal", {
+      !parsed.checkHost(RENDER_SCHEDULER_TLS_NAME, {
         subject: "never",
         wildcards: false,
       }) ||

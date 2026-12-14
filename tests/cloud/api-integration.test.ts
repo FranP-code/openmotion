@@ -2,9 +2,6 @@ import { assertContractResponse, assertContractRequest } from "./openapi-asserti
 import { applyProjectEdit } from "../../packages/edit-core/commands.ts";
 import { TEXT_PATCH_BASE_HEADER } from "../../shared/text-patch.ts";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import type { AddressInfo } from "node:net";
-import { serve } from "@hono/node-server";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -1669,14 +1666,10 @@ it("logs registered project read/write routes without recording request paths or
   }
 });
 
-it("logs MCP intent, denied authentication and unmatched paths without raw credentials", async (t) => {
+it("logs MCP intent, denied authentication and unmatched paths without raw credentials", async () => {
   const lines: string[] = [];
   const logger = createLogger({ sink: (_, line) => lines.push(line) });
   const { app } = createApiFixture({ config: { AUTH_MODE: "oidc" }, deps: { logger } });
-  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-  t.after(() => server.close());
-  await once(server, "listening");
-  const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   for (const [url, method, routeId, namespace, intent] of [
     ["/mcp?token=fixture-secret", "POST", "/mcp", "mcp", "mcp"],
     ["/mcp/fixture-secret", "GET", "unmatched", "mcp", "mcp"],
@@ -1689,7 +1682,7 @@ it("logs MCP intent, denied authentication and unmatched paths without raw crede
       "api",
     ],
   ] as const) {
-    const res = await fetch(origin + url, {
+    const res = await app.request(url, {
       method,
       headers: { Authorization: "Bearer fixture-secret", Cookie: "fixture=fixture-secret" },
     });

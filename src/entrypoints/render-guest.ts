@@ -1,3 +1,4 @@
+import { serverEnv } from "../infra/process-env.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
@@ -10,8 +11,8 @@ import type { LocalOperationInput, LocalOperationResult } from "../render-execut
 
 async function main(): Promise<void> {
   const role = await runGuestHealthStage("env-check", () => {
-    const parsed = roleSchema.parse(process.env.R1_ROLE);
-    for (const key of Object.keys(process.env)) {
+    const parsed = roleSchema.parse(serverEnv.renderRole());
+    for (const key of serverEnv.names()) {
       if (FORBIDDEN_RENDER_ENV_PATTERNS.some((pattern) => pattern.test(key))) {
         throw new Error("Unexpected sensitive environment on render guest");
       }
@@ -39,7 +40,7 @@ async function main(): Promise<void> {
       );
     }
   };
-  if (process.env.R1_HEALTH_PROBE === "1") {
+  if (serverEnv.renderHealthProbe() === "1") {
     if (role === "expectation")
       await runGuestHealthStage(
         "expectation-import",
@@ -75,11 +76,11 @@ async function main(): Promise<void> {
   };
   await serveGuest({
     role,
-    attempt: attemptIdSchema.parse(process.env.R1_ATTEMPT_ID),
-    deadlineMs: Number(process.env.R1_DEADLINE_UNIX_MS),
-    brokerCert: process.env.R1_CLIENT_CERT_PEM ?? "",
-    inputIdentity: process.env.R1_INPUT_IDENTITY ?? "",
-    gateTargets: parseGateTargets(JSON.parse(process.env.R1_GATE_TARGETS ?? "null")),
+    attempt: attemptIdSchema.parse(serverEnv.renderAttemptId()),
+    deadlineMs: Number(serverEnv.renderDeadlineUnixMs()),
+    brokerCert: serverEnv.renderClientCertPem() ?? "",
+    inputIdentity: serverEnv.renderInputIdentity() ?? "",
+    gateTargets: parseGateTargets(JSON.parse(serverEnv.renderGateTargets() ?? "null")),
     operation,
     preflight,
   });
@@ -87,10 +88,10 @@ async function main(): Promise<void> {
 main().catch(async (error) => {
   process.exitCode = 1;
   // No raw guest inputs, env values, key material or native parser output in platform logs.
-  if (process.env.R1_HEALTH_PROBE === "1") {
+  if (serverEnv.renderHealthProbe() === "1") {
     await reportGuestHealthFailure(
       error,
-      process.env.R1_ROLE,
+      serverEnv.renderRole(),
       (record) => console.error(record),
       (record) => writeFile("/dev/termination-log", record),
     );

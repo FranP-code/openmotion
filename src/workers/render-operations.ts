@@ -1,3 +1,4 @@
+import { serverEnv } from "../infra/process-env.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -151,7 +152,7 @@ export function resolveRenderCaptureTuning(
     memoryLimitMb?: number;
   } = {},
 ): RenderCaptureTuning {
-  const sourceEnv = options.sourceEnv ?? process.env;
+  const sourceEnv = options.sourceEnv ?? serverEnv.all();
   const cpuLimit = Math.max(0.1, options.cpuLimit ?? detectContainerCpuLimit());
   const memoryLimitMb = Math.max(256, options.memoryLimitMb ?? detectContainerMemoryLimitMb());
   const jobConcurrency = Math.max(1, Math.floor(options.concurrency ?? 1));

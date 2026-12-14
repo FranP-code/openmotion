@@ -40,7 +40,7 @@ export interface BrowserAttribution extends AttributionMap {
   landing_path?: string;
 }
 
-export const ATTRIBUTION_KEY_SET: ReadonlySet<string> = new Set<string>(ATTRIBUTION_KEYS);
+export const DEFAULT_ATTRIBUTION_SOURCE = "openmotion_web";
 
 export const OD_ATTRIBUTION_KEYS = [
   "od_origin",
@@ -224,7 +224,7 @@ export function hasExternalAttribution(attr: BrowserAttribution | null | undefin
 
 export function resolveEffectiveAttributionSource(
   attr: BrowserAttribution | null | undefined,
-  fallbackSource: string | null = "openmotion_web",
+  fallbackSource: string | null = DEFAULT_ATTRIBUTION_SOURCE,
 ): { utmSource: string | null; utmMedium?: string } {
   if (!attr) {
     return { utmSource: fallbackSource };
@@ -271,7 +271,7 @@ export function resolveEffectiveAttributionSource(
  */
 export function toPosthogAttributionProperties(
   attr: BrowserAttribution | null | undefined,
-  fallbackSource: string | null = "openmotion_web",
+  fallbackSource: string | null = DEFAULT_ATTRIBUTION_SOURCE,
 ): Record<string, string | null> {
   const { utmSource, utmMedium } = resolveEffectiveAttributionSource(attr, fallbackSource);
   const props: Record<string, string | null> = {

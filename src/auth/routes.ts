@@ -89,6 +89,7 @@ import {
 } from "./store.ts";
 import {
   ATTRIBUTION_KEYS,
+  DEFAULT_ATTRIBUTION_SOURCE,
   OD_ATTRIBUTION_KEYS,
   extractAttributionFromSearchParams,
   maxAttributionLength,
@@ -274,10 +275,13 @@ function extractLoginAttributionForOidc(
     if (val && !out[key]) out[key] = val;
   }
   if (!options.silent && !out.utm_source) {
-    const resolved = resolveEffectiveAttributionSource({ ...cookieAttr, ...out }, "openmotion_web");
+    const resolved = resolveEffectiveAttributionSource(
+      { ...cookieAttr, ...out },
+      DEFAULT_ATTRIBUTION_SOURCE,
+    );
     if (resolved.utmSource) out.utm_source = resolved.utmSource;
     if (resolved.utmMedium && !out.utm_medium) out.utm_medium = resolved.utmMedium;
-    else if (!out.utm_medium && resolved.utmSource === "openmotion_web") {
+    else if (!out.utm_medium && resolved.utmSource === DEFAULT_ATTRIBUTION_SOURCE) {
       out.utm_medium = "satellite";
     }
   }

@@ -24,3 +24,8 @@ export const motionHttpPaths = {
   renders: "/api/projects/:id/renders",
   renderFile: "/api/render/:jobId/:action{view|download}",
 } as const;
+
+export const gameHttpPaths = {
+  catalog: "/motion-api/games",
+  kits: "/api/games/kits",
+} as const;

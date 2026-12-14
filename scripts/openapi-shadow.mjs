@@ -1,3 +1,4 @@
+import { scriptEnv } from "./lib/process-env.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
@@ -120,7 +121,8 @@ function main() {
       "This comparison is advisory; it does not block merging. A compatible result covers only the documented contract.",
     ].join("\n") + "\n";
   process.stdout.write(summary);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+  const stepSummary = scriptEnv.githubStepSummary();
+  if (stepSummary) appendFileSync(stepSummary, summary);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

@@ -1,3 +1,8 @@
+import {
+  RENDER_SCHEDULER_SERVICE_HOST,
+  RENDER_SCHEDULER_TLS_NAME,
+  RENDER_TLS_DIR,
+} from "./cluster-identity.ts";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
@@ -119,16 +124,16 @@ const statusSchema = z.strictObject({
 });
 
 async function schedulerClient(): Promise<WireClient> {
-  const root = "/var/run/openmotion-render-tls";
+  const root = RENDER_TLS_DIR;
   const [key, cert, ca] = await Promise.all(
     ["tls.key", "tls.crt", "ca.crt"].map((name) => readFile(`${root}/${name}`)),
   );
   return {
     idleMs: 100_000,
     options: {
-      hostname: "openmotion-render-scheduler.openmotion.svc.cluster.local",
+      hostname: RENDER_SCHEDULER_SERVICE_HOST,
       port: 8443,
-      servername: "render-scheduler.openmotion.internal",
+      servername: RENDER_SCHEDULER_TLS_NAME,
       key,
       cert,
       ca,

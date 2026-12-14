@@ -1,6 +1,7 @@
 import { safeLocalStorage, safeSessionStorage } from "../utils/safeStorage";
 import {
   ATTRIBUTION_KEYS,
+  DEFAULT_ATTRIBUTION_SOURCE,
   extractAttributionFromSearchParams,
   hasExternalAttribution,
   parseOdAttrCookieValue,
@@ -262,7 +263,7 @@ export function appendWebAttributionParams(
     if (!params.has("utm_source")) {
       const resolved = resolveEffectiveAttributionSource(
         attr,
-        options?.includeFallback ? "openmotion_web" : null,
+        options?.includeFallback ? DEFAULT_ATTRIBUTION_SOURCE : null,
       );
       if (resolved.utmSource) params.set("utm_source", resolved.utmSource);
       if (resolved.utmMedium && !params.has("utm_medium")) {
@@ -270,7 +271,7 @@ export function appendWebAttributionParams(
       }
     }
   } else if (options?.includeFallback && !params.has("utm_source")) {
-    params.set("utm_source", "openmotion_web");
+    params.set("utm_source", DEFAULT_ATTRIBUTION_SOURCE);
     if (!params.has("utm_medium")) {
       params.set("utm_medium", "satellite");
     }

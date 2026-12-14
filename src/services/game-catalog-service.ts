@@ -1,3 +1,4 @@
+import { gameHttpPaths } from "../openapi/paths.ts";
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -376,7 +377,7 @@ export class GameCatalogService {
   }
 
   private buildPrismBundleUrl(id: string, bundleSha256: string): string {
-    const pathPart = `/motion-api/games/${encodeURIComponent(id)}/bundles/${bundleSha256}.zip`;
+    const pathPart = `${gameHttpPaths.catalog}/${encodeURIComponent(id)}/bundles/${bundleSha256}.zip`;
     return this.publicOrigin ? `${this.publicOrigin}${pathPart}` : pathPart;
   }
 
@@ -523,7 +524,7 @@ export class GameCatalogService {
       const kitDir = path.join(this.kitsRoot, kitId);
       const files = await listDirectoryFiles(kitDir);
       const meta = KIT_METADATA[kitId];
-      const basePath = `/api/games/kits/${encodeURIComponent(kitId)}`;
+      const basePath = `${gameHttpPaths.kits}/${encodeURIComponent(kitId)}`;
       const baseUrl = this.publicOrigin ? `${this.publicOrigin}${basePath}` : basePath;
       const kitDetail: GameKitDetail = {
         id: kitId,
@@ -730,7 +731,7 @@ export class GameCatalogService {
       bundleBaseUrl: this.prismCatalog
         ? this.publicOrigin
           ? `${this.publicOrigin}/motion-api/games`
-          : "/motion-api/games"
+          : gameHttpPaths.catalog
         : GAME_BUNDLE_BASE_URL,
       publicationId: snapshot.publicationId,
       ...page,
@@ -804,7 +805,7 @@ export class GameCatalogService {
       bundleBaseUrl: this.prismCatalog
         ? this.publicOrigin
           ? `${this.publicOrigin}/motion-api/games`
-          : "/motion-api/games"
+          : gameHttpPaths.catalog
         : GAME_BUNDLE_BASE_URL,
       total: filtered.length,
       topEarningCount: snapshot.topEarningCount,

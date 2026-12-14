@@ -322,9 +322,10 @@ export async function buildOpenMotionOrbitPayload(env, digestsDir) {
 
   // The fixed Test target normally registers four image repositories. Only
   // publish the additional five after the operator expands its mapping.
-  const fixtureMode = env.ORBIT_OPENMOTION_RENDER_FIXTURES?.trim() || "false";
+  const fixtureFlag = "ORBIT_OPENMOTION_RENDER_FIXTURES";
+  const fixtureMode = env[fixtureFlag]?.trim() || "false";
   if (fixtureMode !== "false" && fixtureMode !== "true") {
-    throw new Error("ORBIT_OPENMOTION_RENDER_FIXTURES must be true or false");
+    throw new Error(`${fixtureFlag} must be true or false`);
   }
   const { images } = await readComponentArtifacts(digestsDir, owner, fixtureMode === "true");
 

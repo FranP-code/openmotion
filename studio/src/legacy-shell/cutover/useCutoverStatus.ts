@@ -1,8 +1,10 @@
 import { safeSessionStorage } from "../../utils/safeStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CURRENT_APP_GENERATION,
   CUTOVER_GENERATION_HEADER,
   CUTOVER_STATUS_PATH,
+  SUCCESSOR_APP_GENERATION,
   normalizeCutoverStatusPayload,
   parseCutoverPhase,
   type CutoverPhase,
@@ -15,9 +17,9 @@ const DISMISS_STORAGE_KEY = "openmotion.cutover-announced-dismissed";
 const RELOAD_GUARD_KEY = "openmotion.cutover-reloaded-at";
 const RELOAD_COOLDOWN_MS = 30_000;
 
-export const DEFAULT_CUTOVER_STATUS: CutoverStatusPayload = {
+const DEFAULT_CUTOVER_STATUS: CutoverStatusPayload = {
   phase: "normal",
-  generation: "openmotion",
+  generation: CURRENT_APP_GENERATION,
   scheduledStartAt: null,
   estimatedDurationMinutes: 15,
   message: null,
@@ -46,7 +48,7 @@ function buildDevPreviewStatus(phase: CutoverPhase): CutoverStatusPayload {
   scheduled.setHours(23, 0, 0, 0);
   return {
     phase,
-    generation: phase === "completed" ? "opengame-cloud" : "openmotion",
+    generation: phase === "completed" ? SUCCESSOR_APP_GENERATION : CURRENT_APP_GENERATION,
     scheduledStartAt: scheduled.toISOString(),
     estimatedDurationMinutes: 15,
     message: null,
@@ -210,7 +212,8 @@ export function useCutoverStatus(options: UseCutoverStatusOptions = {}): Cutover
       // If the new opengame-cloud backend has already taken over this origin, treat as completed
       // even if this old browser tab slept through the migrating window.
       const resolvedPhase: CutoverPhase =
-        generationHeader === "opengame-cloud" || parsed.generation === "opengame-cloud"
+        generationHeader === SUCCESSOR_APP_GENERATION ||
+        parsed.generation === SUCCESSOR_APP_GENERATION
           ? "completed"
           : parseCutoverPhase(parsed.phase);
 

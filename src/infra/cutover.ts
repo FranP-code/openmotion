@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import {
+  CURRENT_APP_GENERATION,
   CUTOVER_GENERATION_HEADER,
   CUTOVER_PHASE_HEADER,
   MAINTENANCE_MIGRATION_CODE,
@@ -8,7 +9,7 @@ import {
 } from "../../shared/cutover-status.ts";
 import type { AppConfig } from "./config.ts";
 
-export const CUTOVER_NO_STORE = "no-store, no-cache, must-revalidate";
+const CUTOVER_NO_STORE = "no-store, no-cache, must-revalidate";
 
 export function buildCutoverStatus(
   config: Pick<
@@ -21,7 +22,7 @@ export function buildCutoverStatus(
     | "CUTOVER_TARGET_URL"
     | "CUTOVER_RELOAD_JITTER_MAX_SEC"
   >,
-  generation: AppGeneration = "openmotion",
+  generation: AppGeneration = CURRENT_APP_GENERATION,
 ): CutoverStatusPayload {
   return {
     phase: config.CUTOVER_PHASE,

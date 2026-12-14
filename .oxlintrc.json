@@ -32,6 +32,184 @@
     {
       "files": ["gateway/**", "server.ts"],
       "rules": { "od/no-api-path-literal": "off", "od/no-raw-fetch": "off" }
+    },
+    {
+      "files": [
+        "src/infra/process-env.ts",
+        "desktop/src/process-env.ts",
+        "scripts/lib/process-env.mjs"
+      ],
+      "rules": { "od/no-process-env": "off" }
+    },
+    {
+      "files": ["desktop/src/startup-health.ts"],
+      "rules": { "od/no-error-message-match": "off" }
+    },
+    {
+      "files": [
+        "src/openapi/paths.ts",
+        "src/infra/http-request-log.ts",
+        "src/render-execution/scheduler.ts",
+        "shared/cutover-status.ts",
+        "scripts/measure-openapi-shadow.mjs",
+        "tests/cloud/api-integration.test.ts",
+        "tests/cloud/assets-cas.test.ts",
+        "tests/cloud/cloud-tracking.test.ts",
+        "tests/cloud/cutover-status.test.ts",
+        "tests/cloud/infra-db.test.ts",
+        "tests/cloud/studio-diskless.test.ts"
+      ],
+      "rules": { "od/no-api-path-literal": "off" }
+    },
+    {
+      "files": ["src/render-execution/cluster-identity.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": [
+              "/var/run/openmotion-render-tls",
+              "openmotion-render-scheduler.openmotion.svc.cluster.local",
+              "render-scheduler.openmotion.internal",
+              "render-broker.openmotion.internal",
+              "openmotion",
+              "openmotion-render-guest",
+              "r1.openmotion/role",
+              "r1.openmotion/attempt",
+              "r1.openmotion/deadline",
+              "r1.openmotion/input-identity",
+              "r1.openmotion/client-cert",
+              "openmotion-render-"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["shared/cutover-status.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["openmotion", "opengame-cloud"] }
+        ]
+      }
+    },
+    {
+      "files": ["studio/src/legacy-shell/cutover/useCutoverStatus.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": ["openmotion.cutover-announced-dismissed", "openmotion.cutover-reloaded-at"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tracking/attribution.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["openmotion_web"] }
+        ]
+      }
+    },
+    {
+      "files": ["src/openapi/schema.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["X-OpenMotion-Workspace-Id"] }
+        ]
+      }
+    },
+    {
+      "files": ["src/openapi/projects.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": [
+              "OpenMotion Sample Video",
+              "X-OpenMotion-Text-Edits",
+              "X-OpenMotion-Representation"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/openapi/document.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": ["OpenMotion HTTP API (initial platform contract)"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/services/prism-game-catalog.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["openmotion-prism-games"] }
+        ]
+      }
+    },
+    {
+      "files": ["desktop/src/main-release-channel.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["openmotionChannel"] }
+        ]
+      }
+    },
+    {
+      "files": ["studio/src/player/lib/mediaFetch.ts"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": ["@openmotion/observability/browser"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scripts/connect-local-agent.mjs"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          { "products": ["opengame", "openmotion"], "allow": ["OpenMotion-ConnectScript/"] }
+        ]
+      }
+    },
+    {
+      "files": [".github/scripts/orbit-publish-cloud-test.mjs"],
+      "rules": {
+        "od/no-product-token": [
+          "error",
+          {
+            "products": ["opengame", "openmotion"],
+            "allow": [
+              "openmotion-render-broker",
+              "openmotion-render-scheduler",
+              "openmotion-render-runner",
+              "openmotion-render-expectation",
+              "openmotion-render-verifier",
+              "ORBIT_OPENMOTION_RENDER_FIXTURES"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

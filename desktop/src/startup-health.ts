@@ -54,6 +54,7 @@ export function createStudioLoadGeneration() {
 export function isElectronNavigationAbort(error: unknown): boolean {
   if (typeof error === "object" && error !== null && "errno" in error && error.errno === -3)
     return true;
+  // Electron rejects some canceled loads with text only and no code or errno (#1386).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return message.startsWith("ERR_ABORTED (-3)");
 }

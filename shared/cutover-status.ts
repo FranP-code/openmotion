@@ -1,7 +1,9 @@
-export const CUTOVER_PHASES = ["normal", "announced", "migrating", "completed"] as const;
+const CUTOVER_PHASES = ["normal", "announced", "migrating", "completed"] as const;
 export type CutoverPhase = (typeof CUTOVER_PHASES)[number];
 
-export type AppGeneration = "openmotion" | "opengame-cloud";
+export const CURRENT_APP_GENERATION = "openmotion";
+export const SUCCESSOR_APP_GENERATION = "opengame-cloud";
+export type AppGeneration = typeof CURRENT_APP_GENERATION | typeof SUCCESSOR_APP_GENERATION;
 
 export interface CutoverStatusPayload {
   phase: CutoverPhase;
@@ -37,7 +39,9 @@ export function normalizeCutoverStatusPayload(raw: unknown): CutoverStatusPayloa
   const record = raw as Record<string, unknown>;
   const phase = parseCutoverPhase(record.phase);
   const generation: AppGeneration =
-    record.generation === "opengame-cloud" ? "opengame-cloud" : "openmotion";
+    record.generation === SUCCESSOR_APP_GENERATION
+      ? SUCCESSOR_APP_GENERATION
+      : CURRENT_APP_GENERATION;
   const scheduledStartAt =
     typeof record.scheduledStartAt === "string" && record.scheduledStartAt.trim().length > 0
       ? record.scheduledStartAt.trim()

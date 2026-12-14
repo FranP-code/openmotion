@@ -1,3 +1,4 @@
+import { serverEnv } from "../infra/process-env.ts";
 import https from "node:https";
 import { readFile } from "node:fs/promises";
 
@@ -15,8 +16,8 @@ export interface KubeClient {
 }
 
 export function createKubeClient(): KubeClient {
-  const hostname = process.env.KUBERNETES_SERVICE_HOST;
-  const port = Number(process.env.KUBERNETES_SERVICE_PORT_HTTPS ?? "443");
+  const hostname = serverEnv.kubernetesServiceHost();
+  const port = Number(serverEnv.kubernetesServicePortHttps() ?? "443");
   if (!hostname || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("Missing Kubernetes scheduler connection");
   }
