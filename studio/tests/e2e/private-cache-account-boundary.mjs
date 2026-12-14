@@ -2,14 +2,18 @@
 // Run with: node studio/tests/e2e/private-cache-account-boundary.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { launchStudioChrome } from "./chrome-executable.mjs";
 
-const source = await readFile(new URL("../../src/motion/swrCache.ts", import.meta.url), "utf8");
-const module = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-}).outputText;
+const bundle = await build({
+  entryPoints: [fileURLToPath(new URL("../../src/motion/swrCache.ts", import.meta.url))],
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  write: false,
+});
+const module = bundle.outputFiles[0].text;
 const server = createServer((request, response) => {
   if (request.url === "/cache.js") {
     response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
@@ -17,7 +21,7 @@ const server = createServer((request, response) => {
   } else {
     response.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
     response.end(
-      '<!doctype html><script type="module">import * as cache from "/cache.js"; window.fixtureCache = cache;</script>',
+      '<!doctype html><script type="module">import * as cache from "/cache.js"; cache.connectSwrCache(true); window.fixtureCache = cache;</script>',
     );
   }
 });

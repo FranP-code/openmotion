@@ -11,6 +11,7 @@ import {
 import { I18nProvider } from "../legacy-shell/i18n/I18n";
 import { CreativeNavigation, type CreativeNavigationProps } from "./navigation/CreativeNavigation";
 import { selectMegaMenuRecentRuns } from "./navigation/ScenarioMegaMenu";
+import { MotionDomScope } from "../utils/motionDom";
 
 import "../legacy-host/standaloneTracking.testHelpers";
 vi.mock("../legacy-shell/tracking/tracking", () => ({ trackMotion: vi.fn() }));
@@ -372,6 +373,22 @@ it("keeps Game, Motion and Design in the wide primary row and moves Cinema Studi
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
   }
+});
+
+it("leaves cross-product links to the host shell when Motion is mounted", async () => {
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <MotionDomScope hosted>
+          <div data-motion-studio="">
+            <CreativeNavigation {...baseProps()} />
+          </div>
+        </MotionDomScope>
+      </I18nProvider>,
+    );
+  });
+  expect(container.querySelector('[aria-label="Creative studio"]')).not.toBeNull();
+  expect(container.querySelector("a[data-external-product]")).toBeNull();
 });
 
 it("renders Nano Banana 3 and HappyWan after MCP with locale-specific URLs, overflow drawer placement, desktop bridge opening, and tracking", async () => {

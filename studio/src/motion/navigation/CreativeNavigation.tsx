@@ -47,6 +47,7 @@ import {
   NanoBananaMark,
 } from "../../../../packages/design-system/react/ExternalProductMarks";
 import { isDesktopApp, openExternalUrl } from "@/shell/host";
+import { useHostedMotion } from "../../utils/motionDom";
 import {
   AudioNavMenu,
   ImageMegaMenu,
@@ -115,6 +116,7 @@ export function CreativeNavigation({
   const track = (element: Parameters<typeof reportCreativeClick>[2], target: CreativeTarget) =>
     reportCreativeClick(trackPage, "creative_nav", element, target);
 
+  const hostedMotion = useHostedMotion();
   const [visibleCount, setVisibleCount] = useState(Infinity);
   const [moreOpen, setMoreOpen] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
@@ -196,9 +198,11 @@ export function CreativeNavigation({
       onActivate: () => onOpenPage("mcp"),
     },
   ];
+  // A host shell owns cross-product links and leaves the mounted rail less width.
+  const externalLinks = hostedMotion ? [] : EXTERNAL_PRODUCT_LINKS;
   const splitStart = 1;
   const externalStart = splitStart + menuDestinations.length;
-  const superAgentIndex = externalStart + EXTERNAL_PRODUCT_LINKS.length;
+  const superAgentIndex = externalStart + externalLinks.length;
   const studioStart = superAgentIndex + 1;
   const count = studioStart + visibleStudios.length;
   const hasMore = visibleCount < count || Boolean(overflowActions);
@@ -402,7 +406,7 @@ export function CreativeNavigation({
         studio.id === specialty?.id;
 
   function externalItem(index: number, inPanel: boolean) {
-    const link = EXTERNAL_PRODUCT_LINKS[index - externalStart];
+    const link = externalLinks[index - externalStart];
     const href = externalProductHref(link, locale);
     const title = t("Open {value0} in a new tab", { value0: link.label });
     const hintId = `${navId}-ext-${link.id}${inPanel ? "-more" : ""}`;
