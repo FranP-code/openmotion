@@ -106,7 +106,10 @@ describe("Studio runtime descriptor", () => {
       for (const route of ["/__hyperframes_config", MOTION_RUNTIME_CONFIG_ROUTE]) {
         assert.equal((await (await app.request(route)).json()).gamePlayOrigin, playOrigin, route);
       }
-      const html = await (await app.request("/studios/game")).text();
+      const response = await app.request("/studios/game");
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("location"), null);
+      const html = await response.text();
       assert.ok(html.includes(`<meta name="openmotion-game-play-origin" content="${playOrigin}">`));
     } finally {
       await rm(root, { recursive: true, force: true });
