@@ -9,6 +9,7 @@ import { InMemoryAuthCache, InMemoryAuthStore } from "../../src/auth/index.ts";
 import { createApiApp } from "../../src/entrypoints/api.ts";
 import { parseConfig } from "../../src/infra/config.ts";
 import { InMemoryMcpSessionStore } from "../../src/mcp/http-transport.ts";
+import { GameCatalogService } from "../../src/services/game-catalog-service.ts";
 import { PrismGameCatalog } from "../../src/services/prism-game-catalog.ts";
 import {
   PRISM_GAME_RESOURCE_ID,
@@ -900,6 +901,81 @@ describe("PrismGameCatalog — parsing, caching, and dynamic play/bundle isolati
       const concurrentRead = catalog.readPlayFile("neon-racer", `v/${newZipSha}/index.html`);
       const [, readResult] = await Promise.all([cleanupPromise, concurrentRead]);
       assert.match(readResult.bytes.toString("utf8"), /Neon Racer V2/);
+    } finally {
+      await rm(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps bundle enrichment on the card's own artifact when the publication refreshes mid-request", async () => {
+    const cacheDir = await mkdtemp(path.join(tmpdir(), "om-prism-enrich-pin-test-"));
+    try {
+      const oldArtifacts = buildGameArchiveFixture();
+      const newSingleFileHtml = Buffer.from(
+        "<!doctype html><html><head><title>Single File V2</title></head><body>V2</body></html>",
+        "utf8",
+      );
+      const newSingleFileSha = sha256(newSingleFileHtml);
+      const newPublicationId = "9c1e5b24-1a30-4f88-9b7a-81d0a7f5e102";
+      const oldDelivery = buildPrismDeliveryFixture("prod", oldArtifacts, PUBLICATION_ID);
+      const newDelivery = buildPrismDeliveryFixture(
+        "prod",
+        { ...oldArtifacts, singleFileHtml: newSingleFileHtml, singleFileSha: newSingleFileSha },
+        newPublicationId,
+      );
+
+      let currentDelivery = oldDelivery;
+      let nowMs = 1_700_000_000_000;
+      const requests: string[] = [];
+      const catalog = new PrismGameCatalog("prod", {
+        publicOrigin: PUBLIC_ORIGIN,
+        internalOrigin: INTERNAL_ORIGIN,
+        cacheDir,
+        ttlMs: 1_000,
+        now: () => nowMs,
+        fetchImpl: async (input, init) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (url === `${PUBLIC_ORIGIN}/files/${newSingleFileSha}`) {
+            requests.push(url);
+            return new Response(new Uint8Array(newSingleFileHtml), { status: 200 });
+          }
+          return createMockPrismFetcher(currentDelivery, oldArtifacts, requests)(input, init);
+        },
+      });
+      await catalog.getSnapshot({ requirePublication: true });
+
+      // The first snapshot read of the request still returns the old publication, but the
+      // refresh to the new one has completed before the caller continues.
+      const readSnapshot = catalog.getSnapshot.bind(catalog);
+      let refreshed = false;
+      catalog.getSnapshot = async (options) => {
+        const snapshot = await readSnapshot(options);
+        if (refreshed) return snapshot;
+        refreshed = true;
+        currentDelivery = newDelivery;
+        nowMs += 5_000;
+        catalog.getPublication();
+        while ((await readSnapshot()).publicationId !== newPublicationId) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        return snapshot;
+      };
+
+      const service = new GameCatalogService({
+        runtimeRoot: REPO_ROOT,
+        publicOrigin: "https://apps.open-design.ai",
+        gamePlayPublicOrigin: "https://play.open-design.ai",
+        prismCatalog: catalog,
+      });
+      const card = await service.getTemplate("solo-html-game");
+
+      assert.ok(card.playUrl?.includes(oldArtifacts.singleFileSha));
+      assert.ok(requests.includes(`${PUBLIC_ORIGIN}/files/${oldArtifacts.singleFileSha}`));
+      assert.ok(!requests.includes(`${PUBLIC_ORIGIN}/files/${newSingleFileSha}`));
+      const current = await catalog.materializeGame("solo-html-game");
+      assert.equal(current.sha256, newSingleFileSha);
+      assert.equal(typeof card.bundleSha256, "string");
+      assert.notEqual(card.bundleSha256, current.bundleSha256);
     } finally {
       await rm(cacheDir, { recursive: true, force: true });
     }

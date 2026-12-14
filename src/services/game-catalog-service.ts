@@ -199,7 +199,7 @@ export class GameCatalogService {
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
     };
-    return { card, coverFile: null, hasInRepoIndex: false };
+    return { card, coverFile: null, hasInRepoIndex: false, prismEntry: entry };
   }
 
   private async enrichPrismBundleCards(
@@ -232,9 +232,12 @@ export class GameCatalogService {
         const card = toFetch[cursor++];
         if (!card) break;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        const cachedRecord = snapshot.byId.get(card.id);
+        const entry = cachedRecord?.prismEntry;
+        if (!entry) continue;
         try {
           const meta = await Promise.race([
-            this.prismCatalog!.resolveBundleMeta(card.id),
+            this.prismCatalog!.resolveBundleMeta(entry),
             new Promise<null>((resolve) => {
               timer = setTimeout(() => resolve(null), remainingMs);
             }),
@@ -246,15 +249,12 @@ export class GameCatalogService {
             bundleSha256: meta.bundleSha256,
             bundleBytes: meta.bundleBytes,
           });
-          const cachedRecord = snapshot.byId.get(card.id);
-          if (cachedRecord) {
-            cachedRecord.card = {
-              ...cachedRecord.card,
-              bundleUrl,
-              bundleSha256: meta.bundleSha256,
-              bundleBytes: meta.bundleBytes,
-            };
-          }
+          cachedRecord.card = {
+            ...cachedRecord.card,
+            bundleUrl,
+            bundleSha256: meta.bundleSha256,
+            bundleBytes: meta.bundleBytes,
+          };
         } catch {
           // fail-open: leave bundleUrl/bundleSha256 null when upstream artifact fetch fails.
         } finally {

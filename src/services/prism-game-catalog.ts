@@ -195,17 +195,13 @@ export class PrismGameCatalog {
     return this.bundleMetaCache.get(`${id}:${artifactSha256}`);
   }
 
-  async resolveBundleMeta(id: string): Promise<PrismBundleMeta | null> {
-    if (typeof id !== "string" || !GAME_TEMPLATE_ID_PATTERN.test(id) || !isListedGameTemplate(id)) {
-      return null;
-    }
-    const snapshot = await this.getSnapshot({ requirePublication: true });
-    const entry = snapshot.byId.get(id);
-    if (!entry?.artifact) return null;
-    const cacheKey = `${entry.id}:${entry.artifact.sha256}`;
-    const cached = this.bundleMetaCache.get(cacheKey);
+  /** Resolves the bundle of the given entry's own artifact, whatever the current publication is. */
+  async resolveBundleMeta(entry: PrismGameEntry): Promise<PrismBundleMeta | null> {
+    const { id, artifact } = entry;
+    if (!artifact || !GAME_TEMPLATE_ID_PATTERN.test(id) || !isListedGameTemplate(id)) return null;
+    const cached = this.bundleMetaCache.get(`${id}:${artifact.sha256}`);
     if (cached) return cached;
-    const materialized = await this.materializeGame(entry.id);
+    const materialized = await this.materializeEntry(entry, artifact);
     return {
       bundleSha256: materialized.bundleSha256,
       bundleBytes: materialized.bundleBytes,

@@ -13,6 +13,7 @@ import {
   type GameStyle,
 } from "../../shared/game-contract.ts";
 import type { PrismGameCatalog } from "./prism-game-catalog.ts";
+import type { PrismGameEntry } from "./prism-game-publication.ts";
 import { type GameKitId } from "./game-catalog-service.ts";
 
 export const KIT_METADATA: Readonly<
@@ -115,6 +116,8 @@ export interface GameTemplateRecord {
   card: GameCard;
   coverFile: string | null;
   hasInRepoIndex: boolean;
+  /** The publication entry the card was built from, so later enrichment stays on its artifact. */
+  prismEntry?: PrismGameEntry;
 }
 
 export interface GameCatalogFilterOptions {
