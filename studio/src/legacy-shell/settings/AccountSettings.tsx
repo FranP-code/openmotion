@@ -99,16 +99,7 @@ export interface ConnectedApplicationRecord {
   lastUsedAt: string | null;
   activeTokenCount: number;
 }
-export interface PersonalAccessTokenRecord {
-  id: string;
-  name: string;
-  tokenPrefix: string;
-  scopes: string[];
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  revokedAt: string | null;
-  createdAt: string;
-}
+export type { PersonalAccessTokenRecord } from "./WorkspaceTokens";
 interface CloudSummaryApiResponse {
   authenticated?: boolean;
   authMode?: "oidc" | "dev";

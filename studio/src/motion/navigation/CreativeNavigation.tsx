@@ -41,6 +41,7 @@ import { preloadStudioRoute, preloadWorkspacePage } from "../router/lazyPages";
 import { useCloudFeatureEnabled } from "../runtime/cloudFeatures";
 
 import { EXTERNAL_PRODUCT_LINKS, externalProductHref } from "../externalProductLinks";
+import "./externalProductNav.css";
 import {
   HappyWanMark,
   NanoBananaMark,

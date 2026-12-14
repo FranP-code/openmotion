@@ -1,9 +1,7 @@
-import {
-  getPrivateCacheEpoch,
-  getPrivateCacheSignal,
-  subscribePrivateCacheInvalidation,
-} from "./swrCache";
+import { getPrivateCacheEpoch, getPrivateCacheSignal } from "./swrCache";
 import { STANDALONE_ASSET_DRAFT_KEY, readStandaloneAssetDraft } from "./standaloneAssetDraft";
+import { libraryReferenceError, resumedJobOutcome } from "./assetJobMessages";
+import { useAccountChange } from "./useAccountChange";
 import { useSessionClient } from "./sessionSdk";
 import { Button } from "open-design-ui/button";
 import * as tracking from "./pageTracking";
@@ -59,7 +57,6 @@ import { formatDuration } from "../components/sidebar/assetHelpers";
 import { attachableReferenceLimit, creationModels } from "./creationModels";
 import { isFeatureScene } from "./creativeStudios";
 import {
-  isSupportedReferenceMime,
   OPEN_DESIGN_MAX_REFERENCE_BYTES,
   prepareReferenceImage,
   ReferenceImageError,
@@ -347,26 +344,18 @@ export function AssetsPage({
     selectVersion,
     missingVersion,
   ]);
-  useEffect(() => {
-    const onAccountChanged = () => {
-      clearPreview();
-      knownJobs.current = [];
-      resumedJobs.current.clear();
-      setJobs([]);
-      setSessionJobIds([]);
-      setDismissedJobIds(new Set());
-      setTaskId(undefined);
-      setHistoryLoading(true);
-      setHistoryError(undefined);
-      setHistoryRetry((value) => value + 1);
-    };
-    const unsubscribe = subscribePrivateCacheInvalidation(onAccountChanged);
-    const off = session?.on("accountChanged", onAccountChanged);
-    return () => {
-      unsubscribe();
-      off?.();
-    };
-  }, [clearPreview, session]);
+  useAccountChange(session, () => {
+    clearPreview();
+    knownJobs.current = [];
+    resumedJobs.current.clear();
+    setJobs([]);
+    setSessionJobIds([]);
+    setDismissedJobIds(new Set());
+    setTaskId(undefined);
+    setHistoryLoading(true);
+    setHistoryError(undefined);
+    setHistoryRetry((value) => value + 1);
+  });
   useEffect(() => {
     if (!active) return;
     let cancelled = false,
@@ -862,24 +851,8 @@ export function AssetsPage({
       ),
     [draft.references],
   );
-  const validateLibraryReference = (
-    asset: LibraryAsset,
-    chosenVersionId: string,
-  ): string | undefined => {
-    const itemVersion = assetVersion(asset, chosenVersionId);
-    if (!itemVersion) return undefined;
-    if (!isSupportedReferenceMime(itemVersion.mimeType, itemVersion.filename)) {
-      return t("OpenDesign does not accept this reference image format.");
-    }
-    if (
-      enforceOpenDesignLimits &&
-      typeof itemVersion.bytes === "number" &&
-      itemVersion.bytes > OPEN_DESIGN_MAX_REFERENCE_BYTES
-    ) {
-      return t("The reference image is larger than the 2 MiB OpenDesign upload limit.");
-    }
-    return undefined;
-  };
+  const validateLibraryReference = (asset: LibraryAsset, chosenVersionId: string) =>
+    libraryReferenceError(asset, chosenVersionId, enforceOpenDesignLimits, t);
   const draftContextRef = useRef({
     draftKey: draftKeyState,
     taskEpoch,
@@ -1797,14 +1770,4 @@ export function AssetsPage({
       <StudioToastViewport {...toast} />
     </div>
   );
-}
-
-function resumedJobOutcome(job: GenerationJob): string {
-  if (job.state === "completed")
-    return "Original task checked. The result has been saved to your assets.";
-  if (job.savePending)
-    return "Original task checked. The result is ready but could not be saved. Retry saving.";
-  if (resumableJob(job))
-    return "Original task checked. Its result is still not confirmed. You can check again later.";
-  return "Original task checked. It ended without a result. Generate again to create a new request.";
 }

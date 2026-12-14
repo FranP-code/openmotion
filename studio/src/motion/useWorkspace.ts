@@ -1,3 +1,11 @@
+export type * from "./workspaceTypes";
+import {
+  type SavedProject,
+  type WorkspaceStatus,
+  type ProjectCatalog,
+  type MotionApiRequestInit,
+} from "./workspaceTypes";
+import { motionApiError } from "./motionApiError";
 import { useSessionClient } from "./sessionSdk";
 import { preloadStudioEditor } from "./editorPreload";
 import { useStudioHost } from "./StudioHost";
@@ -27,12 +35,10 @@ import { useWorkspaceHistory, type WorkspaceHistory } from "./runtime/workspaceH
 import { readWorkspacePage } from "./navigation/workspacePageRouting";
 import { hasCloudShellSignal } from "./runtime/cloudRuntime";
 import {
-  classifyAuthFailure,
   clearPendingDraft,
   readPendingIntent,
   reportAuthFailure,
   savePendingDraft,
-  type MotionAuthFailure,
 } from "./sessionIntents";
 import {
   captureSwrCache,
@@ -45,36 +51,7 @@ import {
 } from "./swrCache";
 
 const WORKSPACE_CATALOG_CACHE_KEY = "workspace-catalog";
-
-export type SavedProject = {
-  id: string;
-  title: string;
-  titleKey?: "OpenMotion Sample Video" | null;
-  templateId?: string;
-  createdAt?: number;
-  openedAt?: number;
-  trashedAt?: number;
-};
-type Job = { id: string; state: "pending" | "running" | "completed" | "failed"; error?: string };
-export type WorkspaceStatus = {
-  revision: string;
-  projectId: string;
-  projectTitle: string;
-  exportJob: Job | null;
-  sessionId?: string;
-  historyRestoreError?: { requestId: string; message: string } | null;
-};
-export type ProjectCatalog = {
-  activeId: string;
-  projects: SavedProject[];
-  sessions?: CreativeSession[];
-  activeSessionId?: string;
-};
 const workspaceStatusPath = "/project/status?view=summary";
-
-export type MotionApiRequestInit = RequestInit & {
-  suppressAuthRecovery?: boolean;
-};
 
 export async function motionApi<T>(
   path: string,
@@ -106,20 +83,8 @@ export async function motionApi<T>(
       getPrivateSwrIdentity()
     )
       clearPrivateSwrCache("unauthorized");
-    const message = typeof data.error === "string" ? data.error : "Workspace connection failed";
-    const error = new Error(message) as Error & {
-      status?: number;
-      code?: string;
-      errorCode?: string;
-      sessionExpired?: boolean;
-      authRecovery?: MotionAuthFailure;
-    };
-    error.status = response.status;
-    if (typeof data.code === "string") error.code = data.code;
-    if (typeof data.errorCode === "string") error.errorCode = data.errorCode;
-    if (typeof data.sessionExpired === "boolean") error.sessionExpired = data.sessionExpired;
-    const authRecovery = classifyAuthFailure(response.status, data, message);
-    if (authRecovery) error.authRecovery = authRecovery;
+    const error = motionApiError(response.status, data);
+    const { authRecovery } = error;
     const method = (fetchInit.method ?? "GET").toUpperCase();
     const isMutating = method !== "GET" && method !== "HEAD";
     if (
