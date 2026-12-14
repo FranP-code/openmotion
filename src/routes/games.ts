@@ -165,6 +165,36 @@ function extractPlaySubpath(requestUrl: string): string {
  * Guest-accessible, read-only public Game Catalog sub-router (mounted at both `/api/games` and `/motion-api/games`).
  * Zero authentication required for browsing, filtering, cover images, and official kit downloads.
  */
+function playFileResponse(
+  method: string,
+  ifNoneMatch: string | undefined,
+  file: Awaited<ReturnType<GameCatalogService["readPlayFile"]>>,
+): Response {
+  if (matchesIfNoneMatch(ifNoneMatch, file.etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: file.etag,
+        "Cache-Control": file.cacheControl,
+        Vary: "Origin",
+      },
+    });
+  }
+  return new Response(method === "HEAD" ? null : new Uint8Array(file.bytes), {
+    status: 200,
+    headers: {
+      "Content-Type": file.mimeType,
+      "Content-Length": String(file.sizeBytes),
+      ETag: file.etag,
+      "Cache-Control": file.cacheControl,
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 export function createGameCatalogRoutes(deps: GameCatalogRoutesDeps): Hono {
   const app = new Hono();
   const { gameCatalog, logger, isIsolatedGamePlayRequest } = deps;
@@ -395,29 +425,7 @@ export function createGameCatalogRoutes(deps: GameCatalogRoutesDeps): Hono {
       );
     }
     const file = await gameCatalog.readPlayFile(id, relativePath);
-    if (matchesIfNoneMatch(c.req.header("if-none-match"), file.etag)) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ETag: file.etag,
-          "Cache-Control": file.cacheControl,
-          Vary: "Origin",
-        },
-      });
-    }
-    return new Response(c.req.method === "HEAD" ? null : new Uint8Array(file.bytes), {
-      status: 200,
-      headers: {
-        "Content-Type": file.mimeType,
-        "Content-Length": String(file.sizeBytes),
-        ETag: file.etag,
-        "Cache-Control": file.cacheControl,
-        "Cross-Origin-Resource-Policy": "cross-origin",
-        "Access-Control-Allow-Origin": "*",
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
+    return playFileResponse(c.req.method, c.req.header("if-none-match"), file);
   };
 
   app.get("/:id/play", handlePlay);
@@ -479,29 +487,7 @@ export function createIsolatedLegacyGamePlayRoutes(deps: GameCatalogRoutesDeps):
     const match = /^\/games\/[^/]+(?:\/(.*))?$/.exec(pathname);
     const relativePath = match?.[1] ? decodeURIComponent(match[1]) : "index.html";
     const file = await gameCatalog.readPlayFile(id, relativePath);
-    if (matchesIfNoneMatch(c.req.header("if-none-match"), file.etag)) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ETag: file.etag,
-          "Cache-Control": file.cacheControl,
-          Vary: "Origin",
-        },
-      });
-    }
-    return new Response(c.req.method === "HEAD" ? null : new Uint8Array(file.bytes), {
-      status: 200,
-      headers: {
-        "Content-Type": file.mimeType,
-        "Content-Length": String(file.sizeBytes),
-        ETag: file.etag,
-        "Cache-Control": file.cacheControl,
-        "Cross-Origin-Resource-Policy": "cross-origin",
-        "Access-Control-Allow-Origin": "*",
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
+    return playFileResponse(c.req.method, c.req.header("if-none-match"), file);
   };
 
   app.get("/:id", handleLegacyPlay);

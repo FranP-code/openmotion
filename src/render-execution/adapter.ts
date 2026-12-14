@@ -44,7 +44,7 @@ export interface RenderExecutionAdapter {
   readiness(): Promise<{ ffmpeg: boolean; ffprobe: boolean; chromium: boolean }>;
 }
 
-export async function hashFile(file: string): Promise<string> {
+async function hashFile(file: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");

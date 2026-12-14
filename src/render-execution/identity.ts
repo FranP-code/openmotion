@@ -30,7 +30,7 @@ function utcTime(time: number): Buffer {
   return der(0x17, Buffer.from(value, "ascii"));
 }
 
-export function transferName(attempt: string, side: "broker" | "guest"): string {
+function transferName(attempt: string, side: "broker" | "guest"): string {
   return `r1-${attemptIdSchema.parse(attempt)}.${side}.internal`;
 }
 

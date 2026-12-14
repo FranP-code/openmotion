@@ -10,7 +10,7 @@ import {
 } from "./upgrade-handoff.ts";
 import type { WebLoginStage } from "../../tracking/tool-fields.ts";
 import { createHmac, randomUUID } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { isCloudError } from "../contracts/errors.ts";
 import {
   sanitizeBrowserDeviceId,
@@ -155,6 +155,23 @@ const UPGRADE_NOTICE_CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'
  * session proof is invalid, expired or no longer matches the account (401 SESSION_PROOF_INVALID), or
  * the proof's account no longer exists (404 USER_NOT_FOUND).
  */
+function oneTapErrorResponse(c: Context, error: unknown): Response {
+  if (isAmrOneTapError(error)) {
+    return c.json(
+      {
+        ...error.toJSON(),
+        ...(error.reason ? { reason: error.reason } : {}),
+        ...(error.upstreamStatus !== undefined ? { upstreamStatus: error.upstreamStatus } : {}),
+      },
+      error.status,
+    );
+  }
+  if (isCloudError(error)) {
+    return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 409 | 500 | 503);
+  }
+  throw error;
+}
+
 function isTerminalSessionProofRejection(error: AmrOneTapError): boolean {
   return (
     (error.status === 401 && error.code === "SESSION_PROOF_INVALID") ||
@@ -1013,22 +1030,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           { status: 200, headers },
         );
       } catch (error) {
-        if (isAmrOneTapError(error)) {
-          return c.json(
-            {
-              ...error.toJSON(),
-              ...(error.reason ? { reason: error.reason } : {}),
-              ...(error.upstreamStatus !== undefined
-                ? { upstreamStatus: error.upstreamStatus }
-                : {}),
-            },
-            error.status,
-          );
-        }
-        if (isCloudError(error)) {
-          return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 409 | 500 | 503);
-        }
-        throw error;
+        return oneTapErrorResponse(c, error);
       }
     });
 
@@ -1254,22 +1256,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           { status: 200, headers },
         );
       } catch (error) {
-        if (isAmrOneTapError(error)) {
-          return c.json(
-            {
-              ...error.toJSON(),
-              ...(error.reason ? { reason: error.reason } : {}),
-              ...(error.upstreamStatus !== undefined
-                ? { upstreamStatus: error.upstreamStatus }
-                : {}),
-            },
-            error.status,
-          );
-        }
-        if (isCloudError(error)) {
-          return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 409 | 500 | 503);
-        }
-        throw error;
+        return oneTapErrorResponse(c, error);
       }
     });
 

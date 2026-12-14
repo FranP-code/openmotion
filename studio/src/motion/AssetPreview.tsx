@@ -38,7 +38,7 @@ export const AssetPreview = memo(function AssetPreview({
     />
   );
 });
-export function AssetPreviewContent({
+function AssetPreviewContent({
   asset,
   version,
   controls,

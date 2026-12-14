@@ -28,7 +28,7 @@ import { type ExecutionCompletion, type RenderArtifact } from "./results.ts";
 import type { LocalOperationInput, LocalOperationResult } from "./runner.ts";
 import { readBoundedJson, receiveVerifiedFile, requireExactLength, sendJson } from "./wire.ts";
 
-export const GUEST_PORT = 8443;
+const GUEST_PORT = 8443;
 type GuestState = "ready" | "receiving" | "running" | "completed" | "failed";
 export interface GuestOptions {
   role: ExecutionRole;

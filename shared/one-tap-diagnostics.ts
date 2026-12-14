@@ -3,7 +3,7 @@ export const ONE_TAP_CHALLENGE_TTL_SEC = 15 * 60;
 
 // Bounded diagnostic dimensions shared by the AMR adapter, Studio and telemetry registry.
 // Never forward raw upstream error text as a diagnostic reason.
-export const ONE_TAP_UPSTREAM_FAILURE_REASONS = [
+const ONE_TAP_UPSTREAM_FAILURE_REASONS = [
   "upstream_timeout",
   "upstream_network_error",
   "upstream_http_error",

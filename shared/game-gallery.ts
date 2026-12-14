@@ -38,7 +38,7 @@ export interface GameGalleryPage {
 }
 
 export const DEFAULT_GAME_GALLERY_PAGE_SIZE = 24;
-export const MAX_GAME_GALLERY_PAGE_SIZE = 100;
+const MAX_GAME_GALLERY_PAGE_SIZE = 100;
 
 /** Spreads portrait games through the list (one after every two landscape games) so both orientations show up together. */
 export function interleavePortrait<T extends Pick<GameCard, "orientation">>(
@@ -82,7 +82,7 @@ function normalizeLocale(raw?: string): string | undefined {
 }
 
 /** Keep only the requested locale translation on each card (English fields live on the card itself). */
-export function stripCardI18nForLocale<T extends GameCard>(card: T, locale?: string): T {
+function stripCardI18nForLocale<T extends GameCard>(card: T, locale?: string): T {
   if (!locale || !card.i18n) return card;
   const { i18n, ...rest } = card;
   if (locale.toLowerCase() === "en") return rest as T;

@@ -74,7 +74,7 @@ export function parseReadyMarker(raw: string): ReadyMarker | null {
   return null;
 }
 
-export async function computeDirectoryBytes(dir: string): Promise<number> {
+async function computeDirectoryBytes(dir: string): Promise<number> {
   let total = 0;
   // fail-open: a missing cache directory has no entries.
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);

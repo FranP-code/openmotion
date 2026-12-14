@@ -88,7 +88,7 @@ export interface WireClient {
   readonly idleMs?: number;
 }
 
-export function responseRequest(
+function responseRequest(
   client: WireClient,
   method: string,
   route: string,

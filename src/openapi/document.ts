@@ -11,12 +11,12 @@ export const documentedRoutes = [
   ...renderRoutes,
 ];
 
-export function openApiPath(honoPath: string): string {
+function openApiPath(honoPath: string): string {
   return honoPath.replace(/:([A-Za-z][A-Za-z0-9]*)(?:\{[^}]+\})?/g, "{$1}");
 }
 
 /** No clock, environment, credentials, git access, live server, or network. */
-export function motionOpenApi() {
+function motionOpenApi() {
   const paths: Record<string, Record<string, Operation>> = {};
   const ids = new Set<string>();
   for (const { method, honoPath, operation } of documentedRoutes) {

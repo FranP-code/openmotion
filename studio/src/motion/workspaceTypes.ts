@@ -1,9 +1,10 @@
+import type { SavedProject as SharedSavedProject } from "../../../shared/project-validation";
 import { type CreativeSession } from "../../../shared/session";
 
 export type SavedProject = {
   id: string;
   title: string;
-  titleKey?: "OpenMotion Sample Video" | null;
+  titleKey?: SharedSavedProject["titleKey"];
   templateId?: string;
   createdAt?: number;
   openedAt?: number;

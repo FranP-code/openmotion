@@ -49,7 +49,7 @@ export function parseGateTargets(value: unknown): GateTarget[] {
   return targets;
 }
 
-export function gateTargetsDigest(targets: GateTarget[]): string {
+function gateTargetsDigest(targets: GateTarget[]): string {
   return createHash("sha256")
     .update(JSON.stringify(parseGateTargets(targets)))
     .digest("hex");
@@ -69,7 +69,7 @@ const gateReportSchema = z.strictObject({
 export type GateReport = z.infer<typeof gateReportSchema>;
 
 /** Fixed, bounded connection-only check. It never sends an HTTP request or authenticates. */
-export function tcpConnectionDenied(target: GateTarget, timeoutMs: number): Promise<boolean> {
+function tcpConnectionDenied(target: GateTarget, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = new Socket();
     let complete = false;

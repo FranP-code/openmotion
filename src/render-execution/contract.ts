@@ -3,13 +3,13 @@ import { z } from "zod";
 import { isTextProjectPath, projectPath } from "../../shared/project-validation.ts";
 import type { ExportExpectation } from "../../shared/export-spec.ts";
 
-export const RENDER_EXECUTION_VERSION = 1 as const;
+const RENDER_EXECUTION_VERSION = 1 as const;
 export const MAX_RENDER_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_RENDER_INPUT_BYTES = 2 * 1024 * 1024 * 1024;
-export const MAX_RENDER_TEXT_BYTES = 16 * 1024 * 1024;
+const MAX_RENDER_TEXT_BYTES = 16 * 1024 * 1024;
 export const MAX_EXPORT_OUTPUT_BYTES = 512 * 1024 * 1024;
-export const MAX_THUMBNAIL_OUTPUT_BYTES = 8 * 1024 * 1024;
-export const MAX_FILMSTRIP_OUTPUT_BYTES = 512 * 1024;
+const MAX_THUMBNAIL_OUTPUT_BYTES = 8 * 1024 * 1024;
+const MAX_FILMSTRIP_OUTPUT_BYTES = 512 * 1024;
 export const MAX_FILMSTRIP_SLOTS = 128;
 export const MAX_RENDER_LOG_BYTES = 256 * 1024;
 
@@ -18,7 +18,7 @@ export const attemptIdSchema = z.string().regex(/^[a-f0-9]{32}$/);
 export const roleSchema = z.enum(["runner", "expectation", "verifier"]);
 export type ExecutionRole = z.infer<typeof roleSchema>;
 
-export const exportFormatSchema = z.enum(["mp4", "mov", "webm", "gif"]);
+const exportFormatSchema = z.enum(["mp4", "mov", "webm", "gif"]);
 export type ExportFormat = z.infer<typeof exportFormatSchema>;
 
 function isCanonicalInputPath(value: string): boolean {
@@ -76,7 +76,7 @@ function validFps(value: string | number): boolean {
   return Number.isFinite(rate) && rate >= 1 && rate <= 240;
 }
 
-export const executionSettingsSchema = z.strictObject({
+const executionSettingsSchema = z.strictObject({
   fps: z
     .union([z.number(), z.string().regex(/^\d{1,6}(?:\/\d{1,6})?$/)])
     .refine(validFps)

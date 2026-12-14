@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import type { motionOpenApi } from "../../src/openapi/document.ts";
-import type { Schema } from "../../src/openapi/schema.ts";
+import type { Operation, Schema } from "../../src/openapi/schema.ts";
+
+type OpenApiSpec = {
+  paths: Record<string, Record<string, Operation>>;
+  components: { schemas: Record<string, Schema> };
+};
 
 const spec = JSON.parse(
   readFileSync(new URL("../../openapi/motion.openapi.json", import.meta.url), "utf8"),
-) as ReturnType<typeof motionOpenApi>;
+) as OpenApiSpec;
 
 function inlineRefs(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(inlineRefs);

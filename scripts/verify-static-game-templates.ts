@@ -3,6 +3,7 @@ import { access, lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isMain } from "../shared/entry.ts";
+import { mapConcurrent } from "./lib/static-play-files.ts";
 import {
   assertDistinctCookielessPlayOrigin,
   auditStaticGameFiles,
@@ -145,23 +146,6 @@ async function pathExists(target: string): Promise<boolean> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     },
-  );
-}
-
-async function mapConcurrent<T>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let cursor = 0;
-  const count = Math.max(1, Math.min(concurrency, items.length));
-  await Promise.all(
-    Array.from({ length: count }, async () => {
-      while (cursor < items.length) {
-        const index = cursor++;
-        await worker(items[index]);
-      }
-    }),
   );
 }
 
