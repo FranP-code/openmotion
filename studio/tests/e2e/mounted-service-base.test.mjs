@@ -52,8 +52,19 @@ try {
         import { serviceEvents, serviceFetch } from "${shell}src/motion/runtime/diagnosticRequests.ts";
         import { assetDownloadUrl } from "${shell}@fs/${fileURLToPath(new URL("../../../shared/asset-library.ts", import.meta.url))}";
         import { designSystemAsset } from "${shell}src/utils/serviceAssets.ts";
+        const bridge = {};
+        if (location.pathname !== "/motion/explore") {
+          window.exits = [];
+          bridge.invoke = async (capability, method, params) => {
+            if (capability === "chrome@1" && method === "navigate") {
+              window.exits.push(params.to);
+              return { ok: true, data: null };
+            }
+            return { ok: false, error: { code: "UNSUPPORTED", message: "Test host" } };
+          };
+        }
         window.motion = mount(document.querySelector("#slot"), {
-          basePath: "/motion", locale: "en", bridge: {},
+          basePath: "/motion", locale: "en", bridge,
           env: ${JSON.stringify({ mode: "web", features: { diskless: true }, serviceBase })},
         });
         window.probe = async () => {
@@ -82,6 +93,7 @@ try {
           await serviceFetch("https://storage.example.test/api/signed?key=a%2Fb");
         };
       </script></body></html>`;
+    const entries = ["/motion/", "/motion/editor/11111111-1111-4111-8111-111111111111"];
     const requests = [],
       leaks = [],
       external = [];
@@ -94,7 +106,10 @@ try {
         return request.respond({ headers: { "access-control-allow-origin": "*" }, body: "" });
       }
       if (serviceBase && !url.pathname.startsWith("/motion/")) leaks.push(url.href);
-      if (request.isNavigationRequest() && url.pathname === "/motion/explore")
+      if (
+        request.isNavigationRequest() &&
+        (url.pathname === "/motion/explore" || entries.includes(url.pathname))
+      )
         return request.respond({ contentType: "text/html", body: fixture });
       if (url.pathname.startsWith(shell) && !url.pathname.startsWith(shell + "__od/"))
         return request.continue();
@@ -150,6 +165,24 @@ try {
     assert.ok(external.includes("https://storage.example.test/api/signed?key=a%2Fb"));
     assert.deepEqual(requests.slice(start), paths.map(scoped));
     console.log(serviceBase ?? "default", requests.length, "requests, all probes passed");
+    if (serviceBase) {
+      await page.setViewport({ width: 1600, height: 980 });
+      for (const entry of entries) {
+        await page.goto(origin + entry);
+        await page.waitForSelector('#slot button[aria-label="Game Studio"]', { timeout: 12000 });
+        const before = page.url();
+        for (const label of ["Explore", "OpenDesign · Back to Explore", "Game Studio"]) {
+          await page.click('#slot button[aria-label="' + label + '"]');
+        }
+        assert.deepEqual(
+          await page.evaluate(() => window.exits.map((to) => new URL(to, location.href).pathname)),
+          ["/motion/explore", "/motion/explore", "/motion/studios/game"],
+        );
+        assert.equal(page.url(), before);
+        assert.deepEqual(leaks, []);
+      }
+      console.log("Shell navigation passed from home and editor");
+    }
     await page.close();
   }
 } finally {

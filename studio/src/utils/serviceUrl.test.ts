@@ -117,3 +117,28 @@ it("keeps Studio transport and root service literals behind the resolver", () =>
   }
   expect(violations).toEqual([]);
 });
+
+it.for(["", "/motion/_svc"])("hands only complete shell alias segments and history sources to the mounted host (%s)", async (serviceBase) => {
+  disconnect = connectServiceBase(serviceBase);
+  const nav = createWorkspaceHistory();
+  const navigate = vi.fn();
+  const internal = vi.fn();
+  nav.registerWorkspaceHistoryBridge({
+    product: true, basename: "/motion", navigate: internal, getIndex: () => 2,
+    getLocationState: () => null, chrome: { navigate } as never,
+  });
+  const aliases = ["explore", "community", "settings", "studios/game", "game", "design", "agent", "super-agent", "pricing", "billing"];
+  for (const alias of aliases) {
+    const path = "/" + alias + "/detail?tab=latest#top";
+    await nav.navigateWorkspaceHistory(path, true);
+    if (serviceBase) expect(navigate).toHaveBeenLastCalledWith({ to: "/motion" + path, replace: true });
+    else expect(internal).toHaveBeenLastCalledWith(path, expect.objectContaining({ replace: true }));
+  }
+  expect(nav.restoreWorkspaceSource({ href: location.origin + "/motion/explore?medium=video", index: 1 })).toBe(true);
+  if (serviceBase) expect(navigate).toHaveBeenLastCalledWith({ to: "/motion/explore?medium=video", replace: false });
+  else expect(internal).toHaveBeenLastCalledWith(-1);
+  const local = ["/explorer", "/studios/gameplay", "/assets", "/editor/p", "/brand-kit", "/mcp-setup"];
+  for (const path of local) await nav.navigateWorkspaceHistory(path);
+  expect(navigate).toHaveBeenCalledTimes(serviceBase ? aliases.length + 1 : 0);
+  expect(internal).toHaveBeenCalledTimes(local.length + (serviceBase ? 0 : aliases.length + 1));
+});
