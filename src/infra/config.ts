@@ -1,4 +1,4 @@
-import { normalizePublicBasePath } from "./public-base.ts";
+import { motionMountPath, normalizePublicBasePath } from "./public-base.ts";
 import { z } from "zod";
 import { DEFAULT_TRACES_SAMPLE_RATE, parseSentryDsn } from "../../packages/observability/config.ts";
 import { parseTracertEndpoint, parseTracertSpmA } from "../../shared/tracking-runtime-config.ts";
@@ -125,7 +125,7 @@ const rawConfigSchema = z.object({
     .trim()
     .regex(/^[A-Za-z0-9_-]+$/)
     .default("om_"),
-  // Omission preserves the narrower legacy transaction and desktop paths.
+  // Standalone deployments retain their narrower transaction and desktop paths.
   AUTH_COOKIE_PATH: z
     .string()
     .trim()
@@ -270,6 +270,9 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const config: AppConfig = {
     ...parsed.data,
+    ...(parsed.data.MOTION_PUBLIC_BASE_PATH && !parsed.data.AUTH_COOKIE_PATH
+      ? { AUTH_COOKIE_PATH: motionMountPath(parsed.data.MOTION_PUBLIC_BASE_PATH) || "/" }
+      : {}),
     OPENDESIGN_CONSOLE_URL:
       parsed.data.OPENDESIGN_CONSOLE_URL ??
       deriveOpenDesignConsoleUrlFromOrigin(parsed.data.APP_PUBLIC_ORIGIN),

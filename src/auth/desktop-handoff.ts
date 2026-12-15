@@ -626,9 +626,7 @@ export function mountDesktopHandoffRoutes(
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
 
-    // Reject cross-site browser requests (login CSRF / session fixation) while
-    // still permitting native Electron `session.fetch` calls that send no Origin
-    // or Sec-Fetch-Site header.
+    // Only standalone deployments accept native Electron exchanges without Origin.
     const originHeader = c.req.raw.headers.get("origin");
     const secFetchSite = c.req.raw.headers.get("sec-fetch-site")?.trim().toLowerCase();
     const hasCrossSiteSignal =

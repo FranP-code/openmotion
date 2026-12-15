@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "node:test";
 import {
+  authCookies,
+  assertSafeReturnTo,
   InMemoryAuthCache,
   InMemoryAuthStore,
   OidcService,
@@ -225,4 +227,41 @@ it("normalizes configured service paths and rejects malformed settings", (t) => 
     () => makeConfig({ AUTH_COOKIE_PATH: "/motion; Domain=outside.test" }),
     /INVALID_CONFIG/,
   );
+});
+
+it("uses the navigation mount for transaction cookies when only a base is configured", () => {
+  for (const base of ["/motion/_svc", "/motion"]) {
+    const config = makeConfig({ MOTION_PUBLIC_BASE_PATH: base });
+    const { serializeCookie, clearCookie, OIDC_TX_COOKIE_NAME, silentSignInCookieName } =
+      authCookies(config);
+    for (const name of [OIDC_TX_COOKIE_NAME, silentSignInCookieName("example")]) {
+      assert.match(
+        serializeCookie(name, "test", { secure: true, path: "/auth" }),
+        /; Path=\/motion;/,
+      );
+      assert.match(clearCookie(name, true, "/auth"), /; Path=\/motion;/);
+    }
+    for (const path of ["/motion/editor?tab=1", "/motion/studios/game", "/motion#clip"]) {
+      assert.equal(assertSafeReturnTo(path, base), path);
+    }
+    assert.equal(assertSafeReturnTo(base + "/auth/login", base), "/motion");
+    assert.equal(assertSafeReturnTo(base + "/oauth/authorize?state=a&state=b", base), "/motion");
+  }
+});
+
+it("requires Origin for mounted desktop exchanges and preserves standalone native requests", async () => {
+  for (const base of ["", "/motion/_svc"]) {
+    const config = makeConfig({ MOTION_PUBLIC_BASE_PATH: base });
+    const app = createAuthRoutes({ config, store: new InMemoryAuthStore() });
+    const exchange = (headers: Record<string, string>) =>
+      app.request("/auth/desktop/exchange", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: "{}",
+      });
+    // A 400 means the request reached payload validation without consuming a handoff code.
+    assert.equal((await exchange({})).status, base ? 403 : 400);
+    assert.equal((await exchange({ origin: config.APP_PUBLIC_ORIGIN })).status, 400);
+    assert.equal((await exchange({ origin: "https://other.example.test" })).status, 403);
+  }
 });

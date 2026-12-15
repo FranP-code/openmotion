@@ -37,7 +37,11 @@ export function assertSafeReturnTo(
     const pathname = target.pathname;
     if (pathname !== mount && !pathname.startsWith(mount + "/")) return fallback;
     if (decoded === mount + "/_shell" || decoded.startsWith(mount + "/_shell/")) return fallback;
-    if (decoded === base || decoded.startsWith(base + "/")) {
+    const serviceTarget =
+      base === mount
+        ? /^\/(?:auth|oauth|api|motion-api|_svc)(?:\/|$)/.test(decoded.slice(mount.length))
+        : decoded === base || decoded.startsWith(base + "/");
+    if (serviceTarget) {
       if (decoded !== pathname) return fallback;
       const continuation = pathname.slice(base.length);
       if (
