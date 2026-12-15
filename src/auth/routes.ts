@@ -1,3 +1,4 @@
+import { mountOAuthDiscovery } from "./oauth-discovery.ts";
 import {
   extractLoginAttributionForOidc,
   SILENT_SIGNIN_STATE_PREFIX,
@@ -50,9 +51,7 @@ import {
   type AuthMiddlewareDeps,
 } from "./middleware.ts";
 import {
-  buildAuthorizationServerMetadata,
   buildOAuth21Config,
-  buildProtectedResourceMetadata,
   exchangeOAuthToken,
   formatRedirectHostLabel,
   httpsRedirectHostname,
@@ -337,43 +336,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     return localEpoch > startedEpoch;
   };
 
-  // -------------------------------------------------------------------------
-  // RFC 9728 & RFC 8414 Well-Known Metadata
-  // -------------------------------------------------------------------------
-
-  const serveProtectedResourceMetadata = (c: {
-    json: (data: unknown, status?: 200) => Response;
-    header: (k: string, v: string) => void;
-  }) => {
-    c.header("Cache-Control", "public, max-age=300");
-    return c.json(buildProtectedResourceMetadata(oauthCfg), 200);
-  };
-
-  app.get("/.well-known/oauth-protected-resource", (c) => serveProtectedResourceMetadata(c));
-  app.get("/.well-known/oauth-protected-resource/mcp", (c) => serveProtectedResourceMetadata(c));
-
-  const serveAuthorizationServerMetadata = (c: {
-    json: (data: unknown, status?: 200 | 404) => Response;
-    header: (k: string, v: string) => void;
-  }) => {
-    if (oauthCfg.mode !== "proxy") {
-      return c.json(
-        {
-          code: "NOT_FOUND",
-          error: "Authorization server metadata is delegated to the external OIDC issuer",
-          issuer: oauthCfg.issuer,
-        },
-        404,
-      );
-    }
-    c.header("Cache-Control", "public, max-age=300");
-    return c.json(buildAuthorizationServerMetadata(oauthCfg), 200);
-  };
-
-  app.get("/.well-known/oauth-authorization-server", (c) => serveAuthorizationServerMetadata(c));
-  app.get("/.well-known/oauth-authorization-server/mcp", (c) =>
-    serveAuthorizationServerMetadata(c),
-  );
+  mountOAuthDiscovery(app, oauthCfg);
 
   // -------------------------------------------------------------------------
   // Browser OIDC Login / Callback / Logout / Me
@@ -1751,12 +1714,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       userAvatarUrl = dev.user.avatarUrl;
     }
 
-    const currentPath = new URL(c.req.url).pathname + new URL(c.req.url).search;
+    const currentPath = base + "/oauth/authorize" + new URL(c.req.url).search;
     if (!userId || !workspaceId) {
-      return c.redirect(`/auth/login?returnTo=${encodeURIComponent(currentPath)}`, 302);
+      return c.redirect(`${base}/auth/login?returnTo=${encodeURIComponent(currentPath)}`, 302);
     }
 
-    const userWorkspaces = await deps.store.listUserWorkspaces(userId);
+    // Mounted consent follows the account and active workspace aligned by the gateway.
+    const userWorkspaces = base ? [] : await deps.store.listUserWorkspaces(userId);
 
     // Bind consent submission to a single-use CSRF token stored in cache.
     const consentToken = randomBase64Url(24);
@@ -1776,14 +1740,17 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         oauthCfg.verifiedHttpsHosts,
       ),
       workspaceName,
+      serviceBase: base,
       workspaceId,
       workspaces: userWorkspaces.map((w) => ({ id: w.id, name: w.name, role: w.role })),
       userEmail,
       userDisplayName,
       userAvatarUrl,
-      switchAccountUrl: `/auth/login?switch=1&returnTo=${encodeURIComponent(currentPath)}`,
+      switchAccountUrl: base
+        ? undefined
+        : `/auth/login?switch=1&returnTo=${encodeURIComponent(currentPath)}`,
       scopes: validated.scopes,
-      formAction: "/oauth/authorize",
+      formAction: base + "/oauth/authorize",
       hiddenFields: {
         consent_token: consentToken,
         client_id: validated.client.clientId,
@@ -1823,9 +1790,15 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     const rawSession = readBrowserSession(deps.config, cookies);
     let auth;
     if (rawSession) {
-      if (!verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)) {
+      if (!verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN, Boolean(base))) {
         return c.json(
           { error: "access_denied", error_description: "CSRF Origin check failed" },
+          403,
+        );
+      }
+      if (base && fields.selected_workspace_id !== undefined) {
+        return c.json(
+          { error: "access_denied", error_description: "Use the active workspace" },
           403,
         );
       }
@@ -1869,6 +1842,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: "access_denied", error_description: "Authentication required" }, 401);
     }
 
+    // Mounted consent must remain bound to the workspace displayed at approval time.
+    if (base && !deps.cache) {
+      return c.json({ error: "temporarily_unavailable" }, 503);
+    }
     // Require and verify single-use consent token whenever cache is available.
     if (deps.cache) {
       if (!fields.consent_token) {
@@ -1886,9 +1863,14 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           400,
         );
       }
-      const parsed = JSON.parse(stored) as { userId: string; clientId: string };
+      const parsed = JSON.parse(stored) as {
+        userId: string;
+        workspaceId: string;
+        clientId: string;
+      };
       if (
         !timingSafeStringEqual(parsed.userId, auth.userId) ||
+        (base && parsed.workspaceId !== auth.workspaceId) ||
         parsed.clientId !== fields.client_id
       ) {
         return c.json({ error: "access_denied", error_description: "Consent token mismatch" }, 403);

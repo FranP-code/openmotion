@@ -1,5 +1,6 @@
 import { resolveIncomingRequestHost, normalizeHostForOrigin } from "./request-host.ts";
 export { serveStaticAsset } from "./static-assets.ts";
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import {
   resolveSafeSubpath,
   readStaticResponse,
@@ -1387,6 +1388,10 @@ function createMcpDomainPorts(deps: {
   };
   cloudTracking?: CloudTrackingHandle;
 }): McpDomainPorts {
+  const { studioUrl, serviceUrl } = publicMcpUrls(
+    deps.config.APP_PUBLIC_ORIGIN,
+    deps.config.MOTION_PUBLIC_BASE_PATH,
+  );
   let editCli: Promise<{ url: string; sha256: string } | undefined> | undefined;
   function localEditCli() {
     if (!deps.files.textPatchWrites) return;
@@ -1398,10 +1403,7 @@ function createMcpDomainPorts(deps: {
         if (/^[a-f0-9]{64}$/.test(sha256))
           return {
             sha256,
-            url: new URL(
-              "/editor-assets/openmotion-edit-" + sha256 + ".cjs",
-              deps.config.APP_PUBLIC_ORIGIN,
-            ).href,
+            url: `${serviceUrl}/editor-assets/openmotion-edit-${sha256}.cjs`,
           };
       })
       .catch(() => undefined));
@@ -1666,7 +1668,7 @@ function createMcpDomainPorts(deps: {
             versionNumber: result.versionNumber,
           },
           replayed: result.replayed,
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, {
+          ...buildProjectPreviewHandoff(studioUrl, {
             id: result.projectId,
             sessionId: result.sessionId,
             revision: result.revision,
@@ -1858,22 +1860,21 @@ function createMcpDomainPorts(deps: {
           ...(args.edit !== undefined && { rebased: committed?.commandResult?.rebased === true }),
           changedFiles: committed?.changedPaths ?? (assetNamesResult ? ["motion-assets.json"] : []),
           replayed: committed?.replayed ?? false,
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, project, {
+          ...buildProjectPreviewHandoff(studioUrl, project, {
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
         };
       },
 
       async openPreview(auth, args) {
-        const origin = deps.config.APP_PUBLIC_ORIGIN.replace(/\/$/, "");
         if (args.target === "templates") {
-          return templateLibraryPreview(origin, {
+          return templateLibraryPreview(studioUrl, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           });
         }
         if (args.target === "providers") {
-          return providerSettingsPreview(origin, {
+          return providerSettingsPreview(studioUrl, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
             entry: typeof args.entry === "string" ? args.entry : undefined,
@@ -1901,7 +1902,7 @@ function createMcpDomainPorts(deps: {
             sessionId: active.sessionId,
             revision: active.revision,
             versionId: active.currentVersionId,
-            ...buildProjectPreviewHandoff(origin, active, {
+            ...buildProjectPreviewHandoff(studioUrl, active, {
               embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
               presentation: typeof args.presentation === "string" ? args.presentation : undefined,
             }),
@@ -1946,7 +1947,7 @@ function createMcpDomainPorts(deps: {
           sessionId: selected.sessionId,
           revision: selected.revision,
           versionId: selected.currentVersionId,
-          ...buildProjectPreviewHandoff(origin, selected, {
+          ...buildProjectPreviewHandoff(studioUrl, selected, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
@@ -2013,7 +2014,7 @@ function createMcpDomainPorts(deps: {
             versionId: restored.versionId,
             versionNumber: restored.versionNumber,
           },
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, project, {
+          ...buildProjectPreviewHandoff(studioUrl, project, {
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
         };
@@ -2429,6 +2430,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ? new OidcService(oidcConfigFromAppConfig(config), authCache)
       : undefined);
   const oauth21 = buildOAuth21Config(config);
+  const mcpUrls = publicMcpUrls(config.APP_PUBLIC_ORIGIN, config.MOTION_PUBLIC_BASE_PATH);
   const gateway =
     deps.gateway ??
     createPlatformModelGateway(config, {
@@ -3213,16 +3215,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const buildIntegrationPayload = (auth?: AuthContext) =>
     buildCloudIntegrationInfo({
-      publicOrigin: config.APP_PUBLIC_ORIGIN,
+      publicOrigin: mcpUrls.studioUrl,
+      serviceUrl: mcpUrls.serviceUrl,
       gamePlayOrigin: gameCatalog.playOrigin ?? config.GAME_PLAY_PUBLIC_ORIGIN,
       version: VERSION,
       ...(auth ? { workspaceId: auth.workspaceId } : {}),
       authMode: config.AUTH_MODE,
-      oauth2Enabled: true,
-      patEnabled: true,
       authorizationServerUrl: oauth21.issuer,
       resourceMetadataUrl: oauth21.resourceMetadataUrl,
-      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN).map((tool) => ({
+      tools: cloudPhase1Tools(mcpUrls.serviceUrl).map((tool) => ({
         name: tool.name,
         description: tool.description,
       })),
@@ -3256,10 +3257,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   });
 
-  // Backwards-compatible `/connect/guide` entry:
-  // - Browser HTML navigation redirects to the interactive `/mcp-setup` page.
-  // - Agent / CLI / non-HTML requests receive the public origin-bound `/install.md` guide directly
-  //   without requiring authentication so legacy handoff links still install cleanly.
   app.get("/connect/guide", async (c) => {
     const accept = (c.req.header("accept") ?? "").toLowerCase();
     const prefersHtml =
@@ -3273,10 +3270,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : "/mcp-setup";
       c.header("Vary", "Accept");
       c.header("Cache-Control", "no-store");
-      return c.redirect(target, 302);
+      return c.redirect(mcpUrls.studioPath + target, 302);
     }
     const markdown = await renderCloudInstallGuide({
       runtimeRoot,
+      serviceBase: config.MOTION_PUBLIC_BASE_PATH,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });
     return new Response(markdown, {

@@ -197,6 +197,7 @@ export function reviewCommentsPrompt(
     projectId?: string;
     dataDirectory?: string;
     previewUrl?: string;
+    mcpUrl?: string;
     sourceRevision?: string;
     comments?: ReviewComment[];
   } = {},
@@ -219,6 +220,7 @@ export function reviewCommentsPrompt(
   const origin = (() => {
     if (!input.previewUrl) return null;
     try {
+      if (input.mcpUrl) return new URL(".", input.mcpUrl).href.replace(/\/$/, "");
       return new URL(input.previewUrl).origin;
     } catch {
       return null;

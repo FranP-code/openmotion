@@ -1,3 +1,4 @@
+import { publicMcpUrls, mcpConnectionDetails } from "./public-urls.ts";
 import { randomUUID } from "node:crypto";
 import {
   installMotionComponent,
@@ -269,6 +270,7 @@ function formatErrorResult(error: unknown): McpToolCallResponse {
 
 export class McpToolDispatcher {
   private readonly config: AppConfig;
+  private readonly urls: ReturnType<typeof publicMcpUrls>;
   private readonly ports: McpDomainPorts;
   private readonly cloudTracking?: CloudTrackingHandle;
   private readonly phase1ByName: Map<string, { name: string; inputSchema: unknown }>;
@@ -279,11 +281,12 @@ export class McpToolDispatcher {
     options?: { readonly cloudTracking?: CloudTrackingHandle },
   ) {
     this.config = config;
+    this.urls = publicMcpUrls(config.APP_PUBLIC_ORIGIN, config.MOTION_PUBLIC_BASE_PATH);
     this.ports = ports;
     this.cloudTracking = options?.cloudTracking;
     // Listed tools plus hidden compatibility aliases (dispatchable, never in tools/list).
     this.phase1ByName = new Map<string, { name: string; inputSchema: unknown }>(
-      [...cloudPhase1Tools(config.APP_PUBLIC_ORIGIN), ...legacyGameCatalogTools].map((tool) => [
+      [...cloudPhase1Tools(this.urls.serviceUrl), ...legacyGameCatalogTools].map((tool) => [
         tool.name,
         tool,
       ]),
@@ -472,7 +475,7 @@ export class McpToolDispatcher {
       // Preserve the legacy import error before the cloud export-only schema runs.
       if (name === "openmotion_project_archive" && argsObj.action === "import") {
         requireToolScopes(ctx.auth, ["projects:write"]);
-        const instructions = cloudProjectArchiveImportInstructions(this.config.APP_PUBLIC_ORIGIN);
+        const instructions = cloudProjectArchiveImportInstructions(this.urls.serviceUrl);
         if (Object.hasOwn(argsObj, "sourcePath")) {
           throw new CloudError(
             "INVALID_ARGUMENT",
@@ -524,20 +527,13 @@ export class McpToolDispatcher {
         isCloudError(error) &&
         (error.code === "PROJECT_NOT_FOUND" || error.code === "SESSION_NOT_FOUND")
       ) {
-        const serverOrigin = this.config.APP_PUBLIC_ORIGIN.replace(/\/+$/, "");
         return formatErrorResult(
           new CloudError(error.code, error.message, {
             status: error.status,
             applied: error.applied ?? false,
             details: {
               ...error.details,
-              serverOrigin,
-              authMode: ctx.auth.authMode,
-              workspaceId: ctx.auth.workspaceId,
-              installGuideUrl: `${serverOrigin}/install.md`,
-              installGuideAudience: "agent",
-              connectPageUrl: `${serverOrigin}/mcp-setup`,
-              hint: `Connected to ${serverOrigin} (workspace:${ctx.auth.workspaceId}). Verify that the MCP server origin and signed-in workspace match the target project URL. For user-facing setup help, open ${serverOrigin}/mcp-setup.`,
+              ...mcpConnectionDetails(this.urls, ctx.auth),
             },
           }),
         );

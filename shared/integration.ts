@@ -67,6 +67,7 @@ export const hostDescriptions: Record<IntegrationHost, string> = {
 
 export function buildCloudIntegrationInfo(options: {
   publicOrigin: string;
+  serviceUrl?: string;
   gamePlayOrigin?: string | null;
   version: string;
   workspaceId?: string;
@@ -78,7 +79,7 @@ export function buildCloudIntegrationInfo(options: {
   tools: { name: string; description: string }[];
 }): IntegrationInfo {
   const origin = options.publicOrigin.replace(/\/$/, "");
-  const mcpUrl = `${origin}/mcp`;
+  const mcpUrl = `${options.serviceUrl ?? origin}/mcp`;
   const normalizedGamePlayOrigin = options.gamePlayOrigin?.trim().replace(/\/$/, "") || undefined;
   return {
     deployment: { type: "cloud" },
@@ -141,7 +142,9 @@ export function agentConnectionGuideUrl(
   host: IntegrationHost = "mcp",
 ): string {
   if (isCloudIntegration(info)) {
-    return cloudInstallGuideUrl(info.previewUrl);
+    return isStreamableHttpTransport(info.transport)
+      ? new URL("install.md", info.transport.url).href
+      : cloudInstallGuideUrl(info.previewUrl);
   }
   return guideUrl({ previewUrl: new URL(info.previewUrl).origin }, host);
 }
@@ -425,7 +428,8 @@ export function claudeDesktopManualConnection(
 
 export function apiDiscoveryCommand(info: IntegrationInfo) {
   if (isStreamableHttpTransport(info.transport)) {
-    return `curl --fail-with-body ${shellQuote(info.previewUrl + "/.well-known/oauth-protected-resource/mcp")}\ncurl --fail-with-body -H "Authorization: Bearer $OPENMOTION_TOKEN" ${shellQuote(info.previewUrl + "/motion-api/account/integration")}`;
+    const serviceUrl = new URL(".", info.transport.url).href.replace(/\/$/, "");
+    return `curl --fail-with-body ${shellQuote(info.transport.auth.resourceMetadataUrl ?? info.previewUrl + "/.well-known/oauth-protected-resource/mcp")}\ncurl --fail-with-body -H "Authorization: Bearer $OPENMOTION_TOKEN" ${shellQuote(serviceUrl + "/motion-api/account/integration")}`;
   }
   return `curl --fail-with-body ${shellQuote(info.previewUrl + "/api/integration")}\ncurl --fail-with-body ${shellQuote(info.previewUrl + "/api/project/status")}`;
 }
@@ -442,7 +446,7 @@ export const setupSkillUrl =
 export const setupReadmeUrl = "https://github.com/nexu-io/openmotion#quick-start";
 export function setupGuideUrl(info: IntegrationInfo | null) {
   if (info && isStreamableHttpTransport(info.transport)) {
-    return `${info.previewUrl.replace(/\/+$/, "")}/install.md`;
+    return agentConnectionGuideUrl(info);
   }
   if (info?.deployment?.type === "docker") {
     return "https://github.com/nexu-io/openmotion/blob/main/deploy/README.md";
@@ -466,7 +470,7 @@ export function cloudMcpPostAuthorizationInstructions(
   locale: "zh-CN" | "en" = "en",
   clientName = host ? hostNames[host] : undefined,
 ) {
-  const helpUrl = new URL("/mcp-setup", publicOrigin).href;
+  const helpUrl = new URL("mcp-setup", publicOrigin.replace(/\/+$/, "") + "/").href;
   if (locale === "zh-CN") {
     const newChatTarget = clientName ? `新的 ${clientName} 聊天` : "当前客户端的新聊天";
     return `授权成功后，如果工具已可用，请继续我已经提出的创作需求，或直接告诉我可以发送创作需求。安装文档 /install.md 仅供 Agent 内部阅读，请勿在回复里展示。如果当前聊天还没加载 OpenMotion 工具，请提示我打开${newChatTarget}并发送创作需求。如需分享接入帮助，请使用 ${helpUrl}。`;
@@ -501,7 +505,7 @@ export function setupPrompt(
         "不要安装 npm 包、克隆仓库、启动本地运行时或使用 docker exec。",
         "导入素材时使用 openmotion_import_assets 的 upload_ticket / url / library_asset 模式。",
         cloudSetupNote,
-        cloudMcpPostAuthorizationInstructions(mcpUrl, host, locale, clientName),
+        cloudMcpPostAuthorizationInstructions(info.previewUrl, host, locale, clientName),
       ];
       if (waitForBrief) lines.push("等我给出创作要求后再创建或修改工程。");
       return lines.filter(Boolean).join("\n");
@@ -512,7 +516,7 @@ export function setupPrompt(
       "Do not install an npm package, clone the repository, start a local runtime, or wrap commands with docker exec.",
       "Import media using openmotion_import_assets cloud modes (upload_ticket, public HTTPS url, or workspace library_asset).",
       cloudSetupNote,
-      cloudMcpPostAuthorizationInstructions(mcpUrl, host, locale, clientName),
+      cloudMcpPostAuthorizationInstructions(info.previewUrl, host, locale, clientName),
     ];
     if (waitForBrief)
       lines.push("Wait for my creative brief before creating or modifying a project.");
@@ -672,7 +676,7 @@ ${projectEditExample}
 - **Phase 1 Active**: OpenGame Stage 1 read-only official templates & 4 kits catalog (\`opendesign_catalog\`), stateless 2D/3D free asset library search (\`opendesign_catalog(kind=models_3d|models_2d)\`), public guest-accessible game catalog (\`GET /motion-api/games\`), full 21-section OpenGame skill resources (\`opendesign://workflow/game/*\`), unified OpenDesign AI multimodal generation (\`openmotion_media_use\` + \`openmotion_assets_use\`), plus OpenMotion projects, versions, revision-checked HTML/CSS/JS edits, S3 CAS assets & 3-way cloud import, templates, skills, and remote-worker MP4 exports.
 - **Phase 2 Planned (\`501 FEATURE_DEFERRED_P2\`)**: Cloud HTML Design Studio (\`openmotion_design_*\`), Workflows / Scenario runs (\`openmotion_assets_use\` with \`action=scenario\` and \`/motion-api/scenarios/*\`), cloud-hosted Game Studio mutations & sandbox runtime (mutating \`/motion-api/games/*\` endpoints return \`501 FEATURE_DEFERRED_P2\`), automated Brand Kit website capture, cloud ASR transcription jobs (manual captions & SRT/VTT import work in P1), and frame-anchored review comments.
 
-${reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl })}
+${reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl, mcpUrl: info.transport.url })}
 
 ${workflowEntryGuide}
 `;

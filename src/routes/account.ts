@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import { Hono } from "hono";
 import { buildCloudIntegrationInfo } from "../../shared/integration.ts";
 import { cloudPhase1Tools } from "../../shared/phase1-tools.ts";
@@ -33,6 +34,7 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>();
   const consoleUrl = deps.config.OPENDESIGN_CONSOLE_URL;
   const oauthCfg = buildOAuth21Config(deps.config);
+  const mcpUrls = publicMcpUrls(deps.config.APP_PUBLIC_ORIGIN, deps.config.MOTION_PUBLIC_BASE_PATH);
 
   app.get("/summary", async (c) => {
     try {
@@ -179,7 +181,8 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
   app.get("/integration", (c) => {
     const auth = getAuthContext(c);
     const info = buildCloudIntegrationInfo({
-      publicOrigin: deps.config.APP_PUBLIC_ORIGIN,
+      publicOrigin: mcpUrls.studioUrl,
+      serviceUrl: mcpUrls.serviceUrl,
       gamePlayOrigin: deps.config.GAME_PLAY_PUBLIC_ORIGIN,
       version: VERSION,
       workspaceId: auth.workspaceId,
@@ -188,7 +191,7 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
       patEnabled: true,
       authorizationServerUrl: oauthCfg.issuer,
       resourceMetadataUrl: oauthCfg.resourceMetadataUrl,
-      tools: cloudPhase1Tools(deps.config.APP_PUBLIC_ORIGIN).map((tool) => ({
+      tools: cloudPhase1Tools(mcpUrls.serviceUrl).map((tool) => ({
         name: tool.name,
         description: tool.description,
       })),

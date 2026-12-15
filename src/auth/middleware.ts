@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import { cloudMcpConflictPolicy } from "../../shared/cloud-mcp-connection-policy.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import { cloudMcpPostAuthorizationInstructions } from "../../shared/integration.ts";
@@ -76,16 +77,19 @@ function buildWwwAuthenticateHeader(resourceMetadataUrl: string, error?: string)
   return parts.join(", ");
 }
 
-function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string) {
-  const origin = publicOrigin.replace(/\/+$/, "");
+function buildMcpAuthGuidance(config: AppConfig, resourceMetadataUrl: string) {
+  const { serviceUrl, studioUrl } = publicMcpUrls(
+    config.APP_PUBLIC_ORIGIN,
+    config.MOTION_PUBLIC_BASE_PATH,
+  );
   return {
     preferred: "oauth2.1" as const,
-    mcpUrl: `${origin}/mcp`,
-    installGuideUrl: `${origin}/install.md`,
+    mcpUrl: `${serviceUrl}/mcp`,
+    installGuideUrl: `${serviceUrl}/install.md`,
     installGuideAudience: "agent" as const,
-    connectPageUrl: `${origin}/mcp-setup`,
-    postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(origin),
-    patSettingsUrl: `${origin}/settings/account#tokens`,
+    connectPageUrl: `${studioUrl}/mcp-setup`,
+    postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(studioUrl),
+    patSettingsUrl: `${studioUrl}/settings/account#tokens`,
     resourceMetadataUrl,
     configurationInstructions: `The CLI commands below only inspect existing configuration. Follow the install guide before any configuration change. ${cloudMcpConflictPolicy}`,
     cli: {
@@ -349,10 +353,7 @@ export function createMcpBearerAuthMiddleware(
     const authHeader = c.req.header("authorization");
     const cookies = parseCookies(c.req.header("cookie"));
     const hasSessionCookie = Boolean(readBrowserSession(deps.config, cookies));
-    const authGuidance = buildMcpAuthGuidance(
-      deps.config.APP_PUBLIC_ORIGIN,
-      oauthCfg.resourceMetadataUrl,
-    );
+    const authGuidance = buildMcpAuthGuidance(deps.config, oauthCfg.resourceMetadataUrl);
 
     // If an Authorization header is present, verify Bearer token strictly.
     if (authHeader !== undefined) {

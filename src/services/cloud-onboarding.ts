@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -347,6 +348,7 @@ function requirePublicOrigin(rawOrigin: string): string {
 export async function renderCloudInstallGuide(options: {
   runtimeRoot: string;
   publicOrigin: string;
+  serviceBase?: string;
 }): Promise<string> {
   const origin = requirePublicOrigin(options.publicOrigin);
   const guidePath = path.join(options.runtimeRoot, "docs/install.md");
@@ -363,8 +365,11 @@ export async function renderCloudInstallGuide(options: {
       },
     );
   }
+  const { serviceUrl, studioUrl, resourceMetadataUrl } = publicMcpUrls(origin, options.serviceBase);
   return raw
-    .replaceAll(CLOUD_ORIGIN_PLACEHOLDER, origin)
+    .replaceAll("{{ORIGIN}}/.well-known/oauth-protected-resource/mcp", resourceMetadataUrl)
+    .replaceAll(/\{\{ORIGIN\}\}(?=\/(?:api\/|mcp(?![\w-])))/g, serviceUrl)
+    .replaceAll(CLOUD_ORIGIN_PLACEHOLDER, studioUrl)
     .replaceAll("{{SKILL_USER_AGENT}}", programUserAgent("Skill", VERSION));
 }
 
@@ -412,6 +417,7 @@ export async function defaultDeterministicTemplateIds(): Promise<string[]> {
 export async function renderCloudOnboardingDocument(options: {
   runtimeRoot: string;
   publicOrigin: string;
+  serviceBase?: string;
   language: OnboardingLanguage;
   templateIds: readonly string[];
 }): Promise<RenderedOnboardingDocument> {
@@ -437,7 +443,8 @@ export async function renderCloudOnboardingDocument(options: {
     );
   }
 
-  const cacheKey = `${options.runtimeRoot}|${origin}|${presentation.resourceVersion}|${options.language}|${options.templateIds.join(",")}`;
+  const { studioUrl } = publicMcpUrls(origin, options.serviceBase);
+  const cacheKey = `${options.runtimeRoot}|${studioUrl}|${presentation.resourceVersion}|${options.language}|${options.templateIds.join(",")}`;
   const cached = documentCache.get(cacheKey);
   if (cached) return cached;
 
@@ -527,7 +534,7 @@ export async function renderCloudOnboardingDocument(options: {
     title: item.title,
     summary: item.summary,
     durationSeconds: item.durationSeconds,
-    previewUrl: `${origin}/?templates=1&template=${encodeURIComponent(item.templateId)}`,
+    previewUrl: `${studioUrl}/?templates=1&template=${encodeURIComponent(item.templateId)}`,
     posterUrl: item.posterUrl,
     videoUrl: item.videoUrl,
   }));
@@ -579,6 +586,7 @@ export function buildDshCardPresentation(
 export async function prepareCloudOnboarding(options: {
   runtimeRoot: string;
   publicOrigin: string;
+  serviceBase?: string;
   language?: string | null;
   templates?: string | null;
 }): Promise<CloudOnboardingPreparePayload> {
@@ -589,20 +597,22 @@ export async function prepareCloudOnboarding(options: {
     renderCloudOnboardingDocument({
       runtimeRoot: options.runtimeRoot,
       publicOrigin: origin,
+      serviceBase: options.serviceBase,
       language,
       templateIds,
     }),
     loadI18nModule(),
   ]);
 
-  const libraryUrl = `${origin}/?templates=1`;
-  const inlineHtmlUrl = `${origin}/api/onboarding/cards.html?lang=${encodeURIComponent(language)}&templates=${encodeURIComponent(templateIds.join(","))}`;
+  const { serviceUrl, studioUrl, resourceUrl } = publicMcpUrls(origin, options.serviceBase);
+  const libraryUrl = `${studioUrl}/?templates=1`;
+  const inlineHtmlUrl = `${serviceUrl}/api/onboarding/cards.html?lang=${encodeURIComponent(language)}&templates=${encodeURIComponent(templateIds.join(","))}`;
 
   return {
     schemaVersion: 1,
     language,
     origin,
-    mcpUrl: `${origin}/mcp`,
+    mcpUrl: resourceUrl,
     libraryUrl,
     templateIds: doc.templateIds,
     resourceVersion: doc.resourceVersion,

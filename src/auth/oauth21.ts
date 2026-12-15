@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import {
   DEFAULT_PAT_SCOPES,
   type AuthContext,
@@ -106,6 +107,7 @@ export type McpOAuthMode = "proxy" | "delegated";
 export interface OAuth21Config {
   mode: McpOAuthMode;
   publicOrigin: string;
+  serviceBase: string;
   issuer: string;
   resourceUrl: string;
   resourceMetadataUrl: string;
@@ -137,6 +139,7 @@ export function buildOAuth21Config(
     Partial<
       Pick<
         AppConfig,
+        | "MOTION_PUBLIC_BASE_PATH"
         | "OAUTH_DCR_ALLOWED_HTTPS_HOSTS"
         | "OAUTH_DCR_BLOCKED_HTTPS_HOSTS"
         | "OAUTH_DCR_RATE_LIMIT_PER_MIN"
@@ -144,19 +147,22 @@ export function buildOAuth21Config(
     >,
 ): OAuth21Config {
   const publicOrigin = config.APP_PUBLIC_ORIGIN.replace(/\/$/, "");
-  const resourceUrl = `${publicOrigin}/mcp`;
-  const resourceMetadataUrl = `${publicOrigin}/.well-known/oauth-protected-resource/mcp`;
-  const issuer = (
+  const serviceBase = config.MOTION_PUBLIC_BASE_PATH ?? "";
+  const { serviceUrl, resourceUrl, resourceMetadataUrl } = publicMcpUrls(publicOrigin, serviceBase);
+  const configuredIssuer = (
     config.MCP_OAUTH_ISSUER ??
-    (config.MCP_OAUTH_MODE === "delegated" && config.OIDC_ISSUER
-      ? config.OIDC_ISSUER
-      : publicOrigin)
+    (config.MCP_OAUTH_MODE === "delegated" && config.OIDC_ISSUER ? config.OIDC_ISSUER : serviceUrl)
   ).replace(/\/$/, "");
 
   return {
     mode: config.MCP_OAUTH_MODE,
     publicOrigin,
-    issuer,
+    serviceBase,
+    // A deployment may explicitly set its own origin as the proxy issuer.
+    issuer:
+      config.MCP_OAUTH_MODE === "proxy" && configuredIssuer === publicOrigin
+        ? serviceUrl
+        : configuredIssuer,
     resourceUrl,
     resourceMetadataUrl,
     supportedScopes: [...DEFAULT_PAT_SCOPES],
@@ -166,9 +172,6 @@ export function buildOAuth21Config(
   };
 }
 
-/**
- * RFC 9728 OAuth 2.0 Protected Resource Metadata document.
- */
 export function buildProtectedResourceMetadata(cfg: OAuth21Config): Record<string, unknown> {
   return {
     resource: cfg.resourceUrl,
@@ -179,11 +182,8 @@ export function buildProtectedResourceMetadata(cfg: OAuth21Config): Record<strin
   };
 }
 
-/**
- * RFC 8414 OAuth 2.0 Authorization Server Metadata document (proxy mode).
- */
 export function buildAuthorizationServerMetadata(cfg: OAuth21Config): Record<string, unknown> {
-  const base = cfg.publicOrigin;
+  const base = cfg.publicOrigin + cfg.serviceBase;
   return {
     issuer: cfg.issuer,
     authorization_endpoint: `${base}/oauth/authorize`,
@@ -320,10 +320,6 @@ export function parseScopeString(
   return scopes.length > 0 ? scopes : [...fallback];
 }
 
-// ---------------------------------------------------------------------------
-// RFC 7591 Dynamic Client Registration
-// ---------------------------------------------------------------------------
-
 export interface RegisterClientInput {
   client_name?: unknown;
   redirect_uris?: unknown;
@@ -421,10 +417,6 @@ export async function registerOAuthClient(
     client_id_issued_at: Math.floor(created.createdAt.getTime() / 1000),
   };
 }
-
-// ---------------------------------------------------------------------------
-// Authorization Code Validation & Issuance (OAuth 2.1 + Mandatory PKCE S256)
-// ---------------------------------------------------------------------------
 
 export interface ValidatedAuthorizeParams {
   client: OAuthClientRecord;
@@ -549,10 +541,6 @@ export async function issueAuthorizationCode(
   }
   return { code, redirectUrl: redirect.toString() };
 }
-
-// ---------------------------------------------------------------------------
-// Token Exchange & Rotation (`POST /oauth/token`)
-// ---------------------------------------------------------------------------
 
 export interface OAuthTokenRequest {
   grantType: string;
@@ -799,10 +787,6 @@ export async function verifyOAuthAccessToken(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Escaped HTML Consent Page for OAuth 2.1 Proxy Mode (OpenDesign Workbench)
-// ---------------------------------------------------------------------------
-
 function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
@@ -892,6 +876,7 @@ export function renderOAuthConsentHtml(input: {
   /** True when the HTTPS redirect host is on the verified platform list. */
   redirectHostVerified?: boolean;
   workspaceName: string;
+  serviceBase?: string;
   workspaceId?: string;
   workspaces?: ReadonlyArray<{ id: string; name: string; role: string }>;
   userEmail?: string | null;
@@ -947,10 +932,12 @@ export function renderOAuthConsentHtml(input: {
     ? `<img class="avatar-img" src="${escapeHtml(input.userAvatarUrl)}" alt="">`
     : `<span class="avatar-fallback" aria-hidden="true">${escapeHtml(avatarInitial)}</span>`;
 
-  const workspaceControl =
-    input.workspaces && input.workspaces.length > 1
+  const workspaceLabel = "授权工作区";
+  const workspaceControl = input.serviceBase
+    ? `<div class="meta-row"><span class="meta-label">${workspaceLabel}</span><span class="account-name">${escapeHtml(input.workspaceName)}</span></div>`
+    : input.workspaces && input.workspaces.length > 1
       ? `<div class="meta-row meta-row-select">
-          <label class="meta-label" for="selected_workspace_id">授权工作区</label>
+          <label class="meta-label" for="selected_workspace_id">${workspaceLabel}</label>
           <select id="selected_workspace_id" name="selected_workspace_id" class="ui-input ws-select">
             ${input.workspaces
               .map(
@@ -972,8 +959,8 @@ export function renderOAuthConsentHtml(input: {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>授权 ${escapeHtml(input.clientName)} — OpenDesign</title>
-  <link rel="icon" href="/design-system/brand/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/design-system/ui.css">
+  <link rel="icon" href="${escapeHtml((input.serviceBase ?? "") + "/design-system/brand/favicon.svg")}" type="image/svg+xml">
+  <link rel="stylesheet" href="${escapeHtml((input.serviceBase ?? "") + "/design-system/ui.css")}">
   <style>
     body {
       background-color: var(--motion-shell);
