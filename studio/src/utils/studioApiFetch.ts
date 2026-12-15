@@ -1,9 +1,10 @@
+import { serviceRoutePath, serviceUrl } from "../../../shared/motion-service-url";
 import { workspaceEditorProjectId } from "../motion/runtime/workspaceHistory";
 import { hasCloudShellSignal } from "../motion/runtime/cloudRuntime";
 import { STUDIO_API_SAME_ORIGIN_CREDENTIALS } from "../components/editor/manualEditingAvailability";
 import { projectSourceReadUrl } from '../../../shared/project-source-url';
 import { parseProjectIdFromHash } from './projectRouting';
-import { diagnosticFetch } from '../motion/runtime/diagnosticRequests';
+import { diagnosticFetch } from '../motion/runtime/diagnosticFetch';
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const prefetched = new Map<string, { response: Promise<Response | undefined>; controller: AbortController }>();
@@ -30,9 +31,14 @@ function hostedFileReadUrl(input: string, method = "GET"): string {
   }
 }
 
+function studioRequestUrl(input: string, method?: string): string {
+  const path = projectPath(serviceRoutePath(input));
+  return serviceUrl(hostedFileReadUrl(path, method));
+}
+
 /** Starts a GET that the next plain `studioApiFetch` of the same URL consumes, like a document preload. */
 export function prefetchStudioApi(input: string): () => void {
-  const target = hostedFileReadUrl(studioProjectUrl(input));
+  const target = studioRequestUrl(input);
   let early = prefetched.get(target);
   if (!early) {
     const controller = new AbortController();
@@ -53,7 +59,7 @@ export function prefetchStudioApi(input: string): () => void {
 }
 
 export async function studioApiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const target = typeof input === "string" ? hostedFileReadUrl(studioProjectUrl(input), init?.method) : input;
+  const target = typeof input === "string" ? studioRequestUrl(input, init?.method) : input;
   const read = () => diagnosticFetch(target, { ...init, credentials: studioApiCredentials() });
   if (typeof target !== "string" || init?.method || init?.headers || init?.body) return read();
   const early = prefetched.get(target);
@@ -77,6 +83,10 @@ export async function studioApiFetch(input: RequestInfo | URL, init?: RequestIni
 }
 
 export function studioProjectUrl(input: string, projectId?: string | null): string {
+  return serviceUrl(projectPath(serviceRoutePath(input), projectId));
+}
+
+function projectPath(input: string, projectId?: string | null): string {
   if (!input.startsWith('/api/') || input === '/api/projects' || input.startsWith('/api/projects/')) return input;
   const location = globalThis.location;
   const id = projectId ?? (location && (workspaceEditorProjectId(location.pathname) ?? new URLSearchParams(location.search).get('project') ?? parseProjectIdFromHash(location.hash)));

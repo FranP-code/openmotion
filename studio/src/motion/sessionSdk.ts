@@ -1,3 +1,4 @@
+import { connectServiceSession, serviceAccountChanged } from "./runtime/diagnosticRequests";
 import type { MountContext, SessionAccount, SignInRequest } from "@opendesignai/contracts";
 import { createShellSdk } from "@opendesignai/shell-sdk";
 import { useEffect, useSyncExternalStore } from "react";
@@ -48,6 +49,7 @@ function createSessionBinding(
   };
   const unsubscribe = sdk.session.on("accountChanged", (account) => {
     revision++;
+    serviceAccountChanged(sdk.session, account.state);
     if (isCurrentCache()) invalidateGatewayCache();
     publish(account);
   });
@@ -96,6 +98,7 @@ export function connectMotionSession(
   deferred = false,
 ) {
   const binding = createSessionBinding(bridge, standalone, diskless);
+  const disconnectService = standalone ? undefined : connectServiceSession(binding.sdk.session);
   const connect = () => {
     bindings.add(binding);
     notify();
@@ -103,6 +106,7 @@ export function connectMotionSession(
   if (!deferred) connect();
   return Object.assign(
     () => {
+      disconnectService?.();
       binding.dispose();
       if (bindings.delete(binding)) {
         invalidateGatewayCache();

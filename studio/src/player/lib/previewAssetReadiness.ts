@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { isLottieAnimationLoaded } from "@hyperframes/core/runtime/lottie-readiness";
 import { previewAssetName } from "../../../../shared/preview-asset-name";
 export { isDisplayablePreviewAssetName } from "../../../../shared/preview-asset-name";
@@ -162,7 +163,7 @@ async function isUrlRetryable(
   if (target.protocol !== "http:" && target.protocol !== "https:") return false;
   if (!sameOrigin || target.origin !== sameOrigin) return true;
   try {
-    const response = await fetchImpl(target.href, {
+    const response = await fetchImpl(serviceUrl(target.href), {
       method: "HEAD",
       redirect: "manual",
       signal,

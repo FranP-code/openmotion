@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import {
   isStreamableHttpTransport,
   supportsChatgptCloud,
@@ -108,7 +109,7 @@ export function resolveDynamicMcpUrl(
       : null);
   if (!rawOrigin) return null;
   try {
-    return `${new URL(rawOrigin).origin}/mcp`;
+    return serviceUrl(`${new URL(rawOrigin).origin}/mcp`);
   } catch {
     return null;
   }

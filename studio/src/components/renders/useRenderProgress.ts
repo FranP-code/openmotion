@@ -1,3 +1,4 @@
+import { serviceEvents } from "../../motion/runtime/diagnosticRequests";
 import { getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { useCallback, useEffect, useRef } from "react";
 import { studioProjectUrl } from "../../utils/studioApiFetch";
@@ -33,7 +34,7 @@ export function useRenderProgress(projectId: string | null, jobs: RenderJob[], u
     if (!projectId || owner.aborted) return;
     for (const job of jobs) {
       if (!watching.has(job.id) || !job.nativeJobId || streams.current.has(job.id)) continue;
-      const stream = new EventSource(studioProjectUrl(`/api/render/${encodeURIComponent(job.nativeJobId)}/progress`, projectId));
+      const stream = serviceEvents(studioProjectUrl(`/api/render/${encodeURIComponent(job.nativeJobId)}/progress`, projectId));
       streams.current.set(job.id, stream);
       const current = () => !owner.aborted && project.current === projectId && streams.current.get(job.id) === stream;
       stream.addEventListener("progress", event => {

@@ -3287,9 +3287,6 @@
     }
   },
   "studio/src/design/designClient.ts": {
-    "od/no-raw-fetch": {
-      "count": 2
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -3383,9 +3380,6 @@
   "studio/src/hooks/cloudProjectUpload.ts": {
     "od/no-api-path-literal": {
       "count": 8
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 9
@@ -3995,9 +3989,6 @@
   "studio/src/legacy-shell/chrome/ApplicationChrome.tsx": {
     "od/no-product-token": {
       "count": 1
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     }
   },
   "studio/src/legacy-shell/runtime/localConnectBridge.ts": {
@@ -4025,9 +4016,6 @@
     "od/no-product-token": {
       "count": 1
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-raw-storage": {
       "count": 4
     },
@@ -4052,9 +4040,6 @@
   "studio/src/legacy-shell/settings/AccountSettings.tsx": {
     "od/no-product-token": {
       "count": 10
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -4115,9 +4100,6 @@
     "od/no-product-token": {
       "count": 3
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -4138,9 +4120,6 @@
   "studio/src/legacy-shell/tracking/tracking.ts": {
     "od/no-api-path-literal": {
       "count": 2
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     }
   },
   "studio/src/legacy-shell/tracking/trackingDeviceId.ts": {
@@ -4299,9 +4278,6 @@
     "od/no-api-path-literal": {
       "count": 1
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     },
@@ -4310,9 +4286,6 @@
     }
   },
   "studio/src/motion/BrandStories.tsx": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     },
@@ -4438,9 +4411,6 @@
     "od/no-product-token": {
       "count": 6
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "unicorn/no-new-array": {
       "count": 1
     }
@@ -4525,9 +4495,6 @@
     "od/no-product-token": {
       "count": 1
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     },
@@ -4564,9 +4531,6 @@
   },
   "studio/src/motion/MotionHistoryPanel.tsx": {
     "od/no-api-path-literal": {
-      "count": 1
-    },
-    "od/no-raw-fetch": {
       "count": 1
     }
   },
@@ -4687,9 +4651,6 @@
     "od/no-product-token": {
       "count": 3
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     },
@@ -4708,9 +4669,6 @@
     }
   },
   "studio/src/motion/SoundPlayerDock.tsx": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
@@ -4739,9 +4697,6 @@
     "od/no-product-token": {
       "count": 2
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -4752,9 +4707,6 @@
     }
   },
   "studio/src/motion/TemplateDetailReview.tsx": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -4787,9 +4739,6 @@
     "od/no-product-token": {
       "count": 2
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     },
@@ -4813,9 +4762,6 @@
   "studio/src/motion/TemplateMotionGuide.tsx": {
     "od/no-product-token": {
       "count": 5
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -4850,9 +4796,6 @@
     }
   },
   "studio/src/motion/WebBrowser.tsx": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     }
@@ -4890,9 +4833,6 @@
     "od/no-product-token": {
       "count": 1
     },
-    "od/no-raw-fetch": {
-      "count": 7
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -4918,9 +4858,6 @@
   "studio/src/motion/brandKitClient.ts": {
     "od/no-api-path-literal": {
       "count": 3
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -5080,9 +5017,6 @@
     },
     "od/no-process-env": {
       "count": 2
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -5269,9 +5203,6 @@
     "od/no-api-path-literal": {
       "count": 1
     },
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-raw-storage": {
       "count": 2
     },
@@ -5282,9 +5213,6 @@
   "studio/src/motion/runtime/githubRepository.ts": {
     "od/no-product-token": {
       "count": 3
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "od/no-raw-storage": {
       "count": 2
@@ -5440,9 +5368,6 @@
     }
   },
   "studio/src/motion/useAudioWaveforms.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -5458,9 +5383,6 @@
     },
     "od/no-process-env": {
       "count": 2
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     }
   },
   "studio/src/motion/useMediaCatalog.ts": {
@@ -5523,9 +5445,6 @@
     }
   },
   "studio/src/motion/voicePreviews.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     },
@@ -5977,11 +5896,6 @@
       "count": 5
     }
   },
-  "studio/src/player/lib/mediaFetch.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
-    }
-  },
   "studio/src/player/lib/playbackAdapter.ts": {
     "od/no-swallowed-catch": {
       "count": 2
@@ -6056,9 +5970,6 @@
     }
   },
   "studio/src/player/lib/thumbnailDiskCache.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 2
     }
@@ -6123,9 +6034,6 @@
     }
   },
   "studio/src/render/audioMixer.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -6140,9 +6048,6 @@
   },
   "studio/src/render/browserExport.ts": {
     "od/no-product-token": {
-      "count": 1
-    },
-    "od/no-raw-fetch": {
       "count": 1
     },
     "od/no-swallowed-catch": {
@@ -6245,9 +6150,6 @@
       "count": 2
     },
     "od/no-product-token": {
-      "count": 1
-    },
-    "od/no-raw-fetch": {
       "count": 1
     }
   },
@@ -6417,9 +6319,6 @@
     },
     "od/no-product-token": {
       "count": 6
-    },
-    "od/no-raw-fetch": {
-      "count": 1
     },
     "od/no-swallowed-catch": {
       "count": 3
@@ -7668,11 +7567,6 @@
   "tests/tracking-types.ts": {
     "od/no-product-token": {
       "count": 2
-    }
-  },
-  "tracking/browser.ts": {
-    "od/no-raw-fetch": {
-      "count": 1
     }
   },
   "tracking/core.ts": {

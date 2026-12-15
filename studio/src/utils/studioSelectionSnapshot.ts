@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import type { StudioSelectionSnapshot } from "@hyperframes/studio-server";
 import type { DomEditSelection } from "../components/editor/domEditing";
 
@@ -24,7 +25,7 @@ function thumbnailUrl({
   });
   if (selection.selector) params.set("selector", selection.selector);
   if (selection.selectorIndex != null) params.set("selectorIndex", String(selection.selectorIndex));
-  return `/api/projects/${encodeURIComponent(projectId)}/thumbnail/${compPath}?${params.toString()}`;
+  return serviceUrl(`/api/projects/${encodeURIComponent(projectId)}/thumbnail/${compPath}?${params.toString()}`);
 }
 
 export function buildStudioSelectionSnapshot({

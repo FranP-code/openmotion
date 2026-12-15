@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { safeSessionStorage } from "../../utils/safeStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -197,7 +198,7 @@ export function useCutoverStatus(options: UseCutoverStatusOptions = {}): Cutover
     inFlightRef.current = true;
     setChecking(true);
     try {
-      const response = await activeFetch(CUTOVER_STATUS_PATH, {
+      const response = await activeFetch(serviceUrl(CUTOVER_STATUS_PATH), {
         method: "GET",
         cache: "no-store",
         headers: { Accept: "application/json" },

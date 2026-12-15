@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { motionPortalContainer, motionPortalSignal } from "../../utils/motionDomTarget";
 import { useSyncExternalStore } from "react";
 import {
@@ -77,14 +78,14 @@ export function isOdSilentSignInOptedOut(): boolean {
 
 export function silentSignInFrameUrl(): string {
   const params = new URLSearchParams({
-    returnTo: OD_SILENT_SIGNIN_COMPLETE_PATH,
+    returnTo: serviceUrl(OD_SILENT_SIGNIN_COMPLETE_PATH),
     prompt: "none",
     hook_id: "silent_sync",
   });
   if (typeof window !== "undefined" && canAttachAutomaticSignInDeviceId()) {
     params.set("device_id", getBrowserTrackingDeviceId());
   }
-  return `/auth/login?${params.toString()}`;
+  return serviceUrl(`/auth/login?${params.toString()}`);
 }
 
 /** Observe the final redirect for up to the lifetime of the silent OIDC cookie. */
@@ -116,7 +117,7 @@ export const odSilentSignInFrame = {
           const landing = href ? new URL(href) : null;
           if (
             landing?.origin === window.location.origin &&
-            landing.pathname === OD_SILENT_SIGNIN_COMPLETE_PATH
+            landing.pathname === serviceUrl(OD_SILENT_SIGNIN_COMPLETE_PATH)
           ) {
             const result = landing.searchParams.get(OD_SILENT_SIGNIN_RESULT_PARAM);
             finish(result === "login_required" ? result : result === null ? "complete" : "unknown");

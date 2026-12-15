@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import type { ClipManifestClip } from '../../player/lib/playbackTypes';
 import type { TimelineElement } from '../../player/store/timelineElement';
 
@@ -19,10 +20,12 @@ export function assetSourcePath(source: string, sourceFile = 'index.html', proje
     if (/^[a-z][a-z\d+.-]*:/i.test(path)) {
       const url = new URL(path);
       if (!/^https?:$/.test(url.protocol)) return null;
-      if (!url.pathname.startsWith('/api/projects/')) return null;
+      const pathname = serviceRoutePath(url.pathname);
+      if (!pathname.startsWith('/api/projects/')) return null;
       if (globalThis.location?.origin && url.origin !== globalThis.location.origin) return null;
       path = url.pathname;
     }
+    path = serviceRoutePath(path);
     const served = path.match(/^\/api\/projects\/([^/]+)\/preview\/(?:comp\/)?(.*)$/);
     if (served) {
       if (projectId && decodeURIComponent(served[1]) !== projectId) return null;

@@ -1,3 +1,4 @@
+import { serviceBase, serviceUrl } from "../../../shared/motion-service-url";
 export type GuideAppearance = {
   theme: "light" | "dark";
   background: string;
@@ -36,6 +37,18 @@ export function prepareMotionGuide(
   base.href = new URL(base.getAttribute("href") ?? url, url).href;
   if (!base.parentNode) doc.head.prepend(base);
   const root = doc.documentElement;
+  // A sandboxed guide has its own JS realm. Carry the host setting into our viewer
+  // and scope its chrome resources without changing any authored demo URLs.
+  if (serviceBase() && new URL(base.href).origin === location.origin) {
+    root.dataset.motionServiceBase = serviceBase();
+    for (const link of doc.querySelectorAll('link[rel="stylesheet"][href]')) {
+      link.setAttribute("href", serviceUrl(link.getAttribute("href")!));
+    }
+    for (const script of doc.querySelectorAll("script[src]")) {
+      const src = script.getAttribute("src");
+      if (src === "/guide-assets/viewer.js") script.setAttribute("src", serviceUrl(src));
+    }
+  }
   root.dataset.openmotionGuide = appearance.theme;
   if (locale) root.dataset.guideLocale = locale;
   root.style.setProperty("--om-guide-scheme", appearance.theme);

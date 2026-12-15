@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../shared/motion-service-url";
 import { motionPortalContainer } from "../utils/motionDomTarget";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import type { CanvasResolution } from "@hyperframes/parsers";
@@ -90,12 +91,13 @@ export function buildIsolatedExportPreviewUrl(options: {
   const { projectId, previewOrigin, token, liveIframe, activeCompPath } = options;
   const expectedOrigin = new URL(previewOrigin).origin;
   const rawSrc = liveIframe?.getAttribute("src")?.trim() || liveIframe?.src?.trim() || "";
-  const previewBase = buildProjectApiPath(projectId, "/preview");
+  const previewBase = serviceRoutePath(buildProjectApiPath(projectId, "/preview"));
 
   let target: URL;
   if (rawSrc && rawSrc !== "about:blank" && rawSrc !== "about:srcdoc") {
     try {
       const parsed = new URL(rawSrc, expectedOrigin);
+      parsed.pathname = serviceRoutePath(parsed.pathname);
       if (parsed.pathname === previewBase || parsed.pathname.startsWith(`${previewBase}/`)) {
         target = new URL(parsed.pathname, expectedOrigin);
         target.search = parsed.search;
@@ -124,7 +126,7 @@ function buildDefaultCompositionUrl(
     normalizedComp && normalizedComp !== "index.html"
       ? buildProjectApiPath(projectId, `/preview/comp/${normalizedComp}`)
       : buildProjectApiPath(projectId, "/preview");
-  const url = new URL(route, expectedOrigin);
+  const url = new URL(serviceRoutePath(route), expectedOrigin);
   applyPreviewVariablesToUrl(url);
   return url;
 }

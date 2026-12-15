@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../shared/motion-service-url";
+import { connectMotionSession } from "../motion/sessionSdk";
 import { createFakeHost } from "@opendesignai/contracts/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -85,3 +87,26 @@ it("sends standalone shell events without a mounted Motion", async () => {
   );
   expect(await trackMotion("page_view", view)).toBe("config_unavailable");
 });
+
+it.each(["", "/motion/_svc"])(
+  "resolves the tracking destination at flush time (%s)",
+  async (base) => {
+    const host = createFakeHost({ product: "motion" });
+    cleanups.push(connectMotionSession(host.bridge, false), connectServiceBase(base));
+    const send = vi.fn(
+      async (_url: URL, _init: RequestInit) => new Response(null, { status: 403 }),
+    );
+    vi.stubGlobal("fetch", send);
+    transport.setMotionTrackingEnabled(true);
+    expect(await transport.trackMotion("page_view", view)).toBe("queued");
+    await transport.flushMotionTracking();
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, options] = send.mock.calls[0];
+    expect(url.href).toBe(`${location.origin}${base}/motion-api/tracking`);
+    expect(options).toMatchObject({ method: "POST", keepalive: true, redirect: "error" });
+    const reports = host.calls.filter(
+      (call) => call.kind === "invoke" && call.method === "reportAuthFailure",
+    );
+    expect(reports).toHaveLength(base ? 1 : 0);
+  },
+);

@@ -1,3 +1,8 @@
+import {
+  mountedServiceSession,
+  retryServiceRead,
+  serviceReadsPaused,
+} from "./runtime/diagnosticRequests";
 export type * from "./workspaceTypes";
 import {
   type SavedProject,
@@ -5,7 +10,7 @@ import {
   type ProjectCatalog,
   type MotionApiRequestInit,
 } from "./workspaceTypes";
-import { motionApiError } from "./motionApiError";
+import { motionApiError, pendingAuthFailure } from "./motionApiError";
 import { useSessionClient } from "./sessionSdk";
 import { preloadStudioEditor } from "./editorPreload";
 import { useStudioHost } from "./StudioHost";
@@ -32,7 +37,7 @@ import {
   workspaceConnection,
 } from "./workspaceRefresh";
 import { getStudioSaveSnapshot, subscribeStudioSaves } from "../utils/studioSaveState";
-import { diagnosticFetch } from "./runtime/diagnosticRequests";
+import { diagnosticFetch } from "./runtime/diagnosticFetch";
 import { useWorkspaceHistory, type WorkspaceHistory } from "./runtime/workspaceHistory";
 import { readWorkspacePage } from "./navigation/workspacePageRouting";
 import { hasCloudShellSignal } from "./runtime/cloudRuntime";
@@ -54,6 +59,7 @@ import {
 
 const WORKSPACE_CATALOG_CACHE_KEY = "workspace-catalog";
 const workspaceStatusPath = "/project/status?view=summary";
+const pendingDraftRequest = { suppressAuthRecovery: true, deferUnauthorized: true };
 
 export async function motionApi<T>(
   path: string,
@@ -61,7 +67,7 @@ export async function motionApi<T>(
   projectId?: string,
 ): Promise<T> {
   const epoch = getPrivateCacheEpoch();
-  const { suppressAuthRecovery, ...fetchInit } = init ?? {};
+  const { suppressAuthRecovery, deferUnauthorized, ...fetchInit } = init ?? {};
   const isCurrentCache = captureSwrCache();
   const response = await diagnosticFetch(
     "/motion-api" +
@@ -70,6 +76,7 @@ export async function motionApi<T>(
         ? (path.includes("?") ? "&" : "?") + "projectId=" + encodeURIComponent(projectId)
         : ""),
     fetchInit,
+    deferUnauthorized,
   );
   let data: Record<string, unknown> = {};
   try {
@@ -90,6 +97,7 @@ export async function motionApi<T>(
     const method = (fetchInit.method ?? "GET").toUpperCase();
     const isMutating = method !== "GET" && method !== "HEAD";
     if (
+      !mountedServiceSession() &&
       authRecovery &&
       (authRecovery.kind === "auth_unavailable" || (!suppressAuthRecovery && isMutating))
     ) {
@@ -181,7 +189,10 @@ export function useWorkspace(
   const [statusRead, setStatusRead] = useState(idleWorkspaceRead);
   const [catalogRead, setCatalogRead] = useState(idleWorkspaceRead);
   const connection = workspaceConnection([statusRead, catalogRead], connectionCheck);
-  const retryConnection = useCallback(() => setConnectionCheck((value) => value + 1), []);
+  const retryConnection = useCallback(
+    () => retryServiceRead(() => setConnectionCheck((value) => value + 1)),
+    [],
+  );
   const refreshWorkspaceCatalog = useRef<((delay: number) => void) | null>(null);
   const knownCatalog = useRef<readonly SavedProject[] | null>(null);
   const acting = useRef(false);
@@ -330,7 +341,7 @@ export function useWorkspace(
           }
           throw err;
         }
-        if (controller.signal.aborted) return Infinity;
+        if (controller.signal.aborted || serviceReadsPaused()) return Infinity;
         if (epoch !== getPrivateCacheEpoch()) return 0;
         setAuthRequired(false);
         setCatalogLoaded(true);
@@ -384,7 +395,9 @@ export function useWorkspace(
           data = await request<WorkspaceStatus>(workspaceStatusPath, { signal: controller.signal });
         } catch (err) {
           if (epoch !== getPrivateCacheEpoch()) return 0;
-          const statusCode = (err as { status?: number } | null)?.status;
+          const error = err as ReturnType<typeof motionApiError>;
+          if (error?.gatewayPause) throw err;
+          const statusCode = error?.status;
           if (statusCode === 401) {
             if (!controller.signal.aborted) {
               setAuthRequired(true);
@@ -407,7 +420,7 @@ export function useWorkspace(
           }
           throw err;
         }
-        if (controller.signal.aborted) return Infinity;
+        if (controller.signal.aborted || serviceReadsPaused()) return Infinity;
         if (epoch !== getPrivateCacheEpoch()) return 0;
         if (
           effectiveProjectId &&
@@ -455,6 +468,7 @@ export function useWorkspace(
       setSessions([]);
       setAuthRequired(false);
       setCatalogLoaded(false);
+      if (serviceReadsPaused()) return;
       refreshStatus(0);
       refreshWorkspaceCatalog.current?.(0);
     };
@@ -495,7 +509,7 @@ export function useWorkspace(
         if (route.existing && onNavigate && hasCloudShellSignal("editorOpen")) {
           const opening = request<OpenedPreview>(path + "?view=editor", {
             method: "POST",
-            suppressAuthRecovery: true,
+            ...pendingDraftRequest,
             ...jsonBody(options ?? {}),
           });
           const target = route.existing;
@@ -525,12 +539,14 @@ export function useWorkspace(
           navigate(href, false, resolved ?? undefined);
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath);
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, {
+          deferUnauthorized: true,
+        });
         if (effectiveProjectId && current.projectId !== effectiveProjectId)
           throw new Error("当前项目已切换，请刷新后重试。");
         const next = await request<WorkspaceStatus>(path, {
           method: "POST",
-          suppressAuthRecovery: true,
+          ...pendingDraftRequest,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -548,18 +564,15 @@ export function useWorkspace(
         );
         return true;
       } catch (err) {
-        const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
-        if (
-          apiErr.status === 401 &&
-          (apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
-        ) {
+        const failure = pendingAuthFailure(err);
+        if (failure) {
           await savePendingDraft({
             action: options?.templateId ? "use_template" : "create_project",
             templateId: options?.templateId,
             instruction: options?.instruction,
             projectId: options?.projectId ?? effectiveProjectId,
           });
-          await reportAuthFailure({ status: 401, code: "auth_required", message: apiErr.message });
+          await reportAuthFailure(failure);
         }
         setError((err as Error).message);
         return false;
@@ -629,7 +642,7 @@ export function useWorkspace(
           "/sessions",
           {
             method: "POST",
-            suppressAuthRecovery: true,
+            ...pendingDraftRequest,
             ...jsonBody({ ...options, id: pendingSession.current.id }),
           },
         );
@@ -643,10 +656,12 @@ export function useWorkspace(
           navigate(sessionHref(createdId, existing.projectId, true));
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath);
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, {
+          deferUnauthorized: true,
+        });
         const next = await request<WorkspaceStatus>(`/sessions/${createdId}/artifacts`, {
           method: "POST",
-          suppressAuthRecovery: true,
+          ...pendingDraftRequest,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -657,18 +672,15 @@ export function useWorkspace(
         navigate(sessionHref(createdId, next.projectId, true));
         return true;
       } catch (err) {
-        const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
-        if (
-          apiErr.status === 401 &&
-          (apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
-        ) {
+        const failure = pendingAuthFailure(err);
+        if (failure) {
           await savePendingDraft({
             action: templateId ? "use_template" : "start_session",
             idempotencyKey: pendingSession.current?.id,
             templateId,
             instruction: instruction?.trim() || undefined,
           });
-          await reportAuthFailure({ status: 401, code: "auth_required", message: apiErr.message });
+          await reportAuthFailure(failure);
         }
         if (createdId) {
           void motionSessionStorage.setItem(sessionErrorKey(createdId), (err as Error).message);

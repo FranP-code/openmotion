@@ -1,3 +1,4 @@
+import { serviceInstallUrl } from "../../../shared/motion-service-url";
 import { cloudMcpConflictPolicy } from "../../../shared/cloud-mcp-connection-policy.ts";
 import { translate, type Locale } from "./i18n/messages";
 import { motionSessionStorage } from "./storage";
@@ -217,9 +218,7 @@ export function templateHandoffPrompt(
   const editable = isEditableTemplate(template);
   const isCloud =
     info?.transport?.type === "streamable-http" || (!info && getCachedCloudDisklessMode());
-  const cloudSetupUrl = isCloud
-    ? `${(info?.previewUrl || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "")}/install.md`
-    : undefined;
+  const cloudSetupUrl = isCloud ? serviceInstallUrl(info?.previewUrl || undefined) : undefined;
   const localized = formatLocalizedTemplateHandoff(template, editable, locale, cloudSetupUrl);
   const policy = cloudSetupUrl ? translate(locale, cloudMcpConflictPolicy) : undefined;
   if (localized !== undefined) return policy ? `${policy}\n\n${localized}` : localized;

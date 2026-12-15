@@ -1,3 +1,4 @@
+import { serviceRoutePath, serviceUrl } from "../../../../shared/motion-service-url";
 /**
  * Shared frame-extraction loader for `VideoFrameThumbnail`:
  * - Isolates cloud redirected video routes with `?frame=1` so CORS canvas frame
@@ -53,13 +54,13 @@ export function resolveVideoFrameUrl(src: string, retryAttempt = 0): string {
   const baseOrigin = hasOrigin ? window.location.origin : "http://localhost";
   let resolved: URL;
   try {
-    resolved = new URL(trimmed, baseOrigin);
+    resolved = new URL(serviceUrl(trimmed), baseOrigin);
   } catch {
     return src;
   }
   if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return src;
   if (resolved.origin !== baseOrigin) return src;
-  if (!ISOLATABLE_VIDEO_ROUTE_RE.test(resolved.pathname)) return src;
+  if (!ISOLATABLE_VIDEO_ROUTE_RE.test(serviceRoutePath(resolved.pathname))) return serviceUrl(src);
 
   resolved.searchParams.set("frame", "1");
   if (retryAttempt > 0) {

@@ -1,3 +1,4 @@
+import { isMountedServicePath, serviceBase, serviceUrl } from "../../../../shared/motion-service-url";
 import { createContext, useContext } from "react";
 import { editorProjectIdFromPath } from '../../../../shared/spa-routes';
 
@@ -53,10 +54,18 @@ export function createWorkspaceHistory() {
   }
 
   function isGatewayPath(pathname: string): boolean {
-    return /^\/(?:auth|mcp|motion-api)(?:\/|$)/.test(pathname);
+    return isMountedServicePath(pathname) || /^\/(?:auth|mcp|motion-api)(?:\/|$)/.test(pathname);
+  }
+
+  // Keep mounted aliases intact so the shell's motionExit can map them and attach returnTo.
+  function isShellExit(pathname: string): boolean {
+    return Boolean(activeBridge?.product && serviceBase() &&
+      /^\/(?:explore|community|settings|studios\/game|game|design|agent|super-agent|pricing|billing)(?:\/|$)/.test(pathname));
   }
 
   function workspaceHref(href: string): string {
+    const resolved = serviceUrl(href);
+    if (resolved !== href) return resolved;
     const basename = activeBridge?.basename;
     if (!basename || basename === '/' || !href.startsWith('/') || href.startsWith('//')) return href;
     const url = new URL(href, location.origin);
@@ -171,6 +180,10 @@ export function createWorkspaceHistory() {
   function restoreWorkspaceSource(source: WorkspaceSource): boolean {
     const index = workspaceHistoryIndex();
     if (index === null || index <= source.index) return false;
+    if (serviceBase() && isShellExit(workspacePathname(new URL(source.href).pathname))) {
+      void navigateWorkspaceHistory(source.href);
+      return true;
+    }
     const delta = source.index - index;
     moveWorkspaceHistory(delta);
     return true;
@@ -186,11 +199,11 @@ export function createWorkspaceHistory() {
     sources?: { page: WorkspaceSource | null; settings: WorkspaceSource | null },
   ): Promise<void> {
     if (!activeBridge && !nativeHistoryEnabled) return Promise.resolve();
-    const url = new URL(typeof target === 'string' ? workspaceHref(target) : target, location.href);
+    const url = new URL(typeof target === 'string' ? workspaceHref(target) : serviceUrl(target.href), location.href);
     if (url.origin !== location.origin) throw new Error('Workspace navigation must stay on this origin');
     const pathname = workspacePathname(url.pathname);
     if (
-      isGatewayPath(url.pathname) ||
+      isGatewayPath(url.pathname) || isShellExit(pathname) ||
       (activeBridge?.product && activeBridge.basename !== '/' &&
         pathname === url.pathname && url.pathname !== activeBridge.basename)
     ) {

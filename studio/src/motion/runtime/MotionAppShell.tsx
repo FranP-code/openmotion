@@ -1,3 +1,4 @@
+import { serviceBase } from "../../../../shared/motion-service-url";
 import "../sceneDiscovery.css";
 import "../../styles/studio.css";
 import "../styles/theme.css";
@@ -75,7 +76,10 @@ function NativeWebMcpRegistrar() {
               context,
               buildOpenMotionWebMcpTools(studioApiFetch, {
                 cloud: resolvedCloudMode,
-                publicOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+                publicOrigin:
+                  typeof window !== "undefined"
+                    ? window.location.origin + serviceBase()
+                    : undefined,
               }),
               controller.signal,
             );

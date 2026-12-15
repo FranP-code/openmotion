@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { notifyLegacyAccountChanged } from "../../legacy-host/accountChanges";
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { setObservabilityContext } from '@openmotion/observability/browser';
@@ -92,10 +93,6 @@ function isUpdateState(value: unknown): value is DesktopUpdateState {
   return typeof record.status === 'string' && typeof record.currentVersion === 'string';
 }
 
-/**
- * Returns the Electron desktop universal bridge when present, otherwise falls back
- * to an active in-memory Web Connect Script bridge when connected.
- */
 export function getActiveHostBridge(): UniversalHostBridge | undefined {
   return getDesktopHostBridge() ?? getLocalConnectBridge();
 }
@@ -523,7 +520,7 @@ export async function startDesktopBrowserLogin(
       ? `${window.location.pathname}${window.location.search}${window.location.hash}` || '/'
       : '/');
   const targetUrl =
-    options?.loginUrl ?? `/auth/login?returnTo=${encodeURIComponent(fallbackReturnTo)}`;
+    serviceUrl(options?.loginUrl ?? `/auth/login?returnTo=${encodeURIComponent(fallbackReturnTo)}`);
 
   const bridge = getDesktopHostBridge();
   if (bridge && (await hasHostCapability(HOST_CAPABILITIES.ACCOUNT, '1.0.0', bridge))) {

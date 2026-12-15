@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import { getPrivateCacheEpoch, getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { studioApiFetch } from "../../utils/studioApiFetch";
 
@@ -237,7 +238,8 @@ export function bindPreviewLease(
   prepared?: PreparedPreviewLease,
   retired: () => void = () => {},
 ) {
-  const project = /^\/api\/projects\/([^/]+)\/preview(?:\/|$)/.exec(source.pathname)?.[1];
+  const previewPath = serviceRoutePath(source.pathname);
+  const project = /^\/api\/projects\/([^/]+)\/preview(?:\/|$)/.exec(previewPath)?.[1];
   const epoch = getPrivateCacheEpoch();
   const scope = prepared?.project === project && prepared?.origin === origin && prepared.epoch === epoch ? prepared : undefined;
   const controller = new AbortController();
@@ -295,7 +297,7 @@ export function bindPreviewLease(
       if (controller.signal.aborted || epoch !== getPrivateCacheEpoch()) return;
       recordSharedGrant(project, origin, grant);
       if (navigateOnGrant || assetLease !== grant.assetLease) {
-        const url = new URL(source.pathname, origin);
+        const url = new URL(previewPath, origin);
         url.search = source.search;
         url.searchParams.set("pt", grant.token);
         navigate(url);

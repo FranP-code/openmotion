@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSessionClient, useStandaloneSession } from "./sessionSdk";
-import { diagnosticFetch } from "./runtime/diagnosticRequests";
+import { diagnosticFetch } from "./runtime/diagnosticFetch";
 
 const nodeId = "motion.platform.flag-probe";
 const intervalMs = 5_000;

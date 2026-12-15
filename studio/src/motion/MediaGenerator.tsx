@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useWorkspaceHistory } from "./runtime/workspaceHistory";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -424,7 +425,9 @@ export function MediaGenerator({
           {request.target && (
             <img
               alt={t("Reference image")}
-              src={`/api/projects/${encodeURIComponent(request.target.projectId)}/preview/${request.selection!.path}`}
+              src={serviceUrl(
+                `/api/projects/${encodeURIComponent(request.target.projectId)}/preview/${request.selection!.path}`,
+              )}
             />
           )}
           <span>
@@ -595,7 +598,9 @@ export function MediaGenerator({
                     asset.mimeType.startsWith("image/") && (
                       <img
                         alt={job.prompt}
-                        src={`/api/projects/${encodeURIComponent(nativeProjectId)}/preview/${asset.path}`}
+                        src={serviceUrl(
+                          `/api/projects/${encodeURIComponent(nativeProjectId)}/preview/${asset.path}`,
+                        )}
                       />
                     )}
                   <span>

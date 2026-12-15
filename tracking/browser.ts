@@ -4,6 +4,7 @@ import type { BrowserAttribution } from "./attribution.ts";
 import { isDesktopAnalyticsEvent } from "./desktop-events.ts";
 export function createBrowserTracking<const R extends Registry>(options: {
   endpoint: string;
+  transport: typeof fetch;
   registry: R;
   enabled: boolean;
   flushIntervalMs?: number;
@@ -34,7 +35,7 @@ export function createBrowserTracking<const R extends Registry>(options: {
         if (deviceId) bodyPayload.device_id = deviceId;
         if (attribution) bodyPayload.attribution = attribution;
         if (options.getClientType?.() === "desktop") bodyPayload.client_type = "desktop";
-        const response = await fetch(endpoint, {
+        const response = await options.transport(endpoint, {
           method: "POST",
           redirect: "error",
           headers: { "content-type": "application/json" },

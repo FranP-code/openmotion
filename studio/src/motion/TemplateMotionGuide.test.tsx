@@ -1,3 +1,4 @@
+import { connectServiceBase } from "../../../shared/motion-service-url";
 // @vitest-environment happy-dom
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -27,6 +28,24 @@ const appearance: GuideAppearance = {
 const source =
   '<html><head><link rel="stylesheet" href="guide.css"></head><body style="--paper:#96d93c"><h1>Guide</h1><iframe src="demo.html"></iframe><script src="runtime.js"></script></body></html>';
 const url = "https://example.com/guides/one.html";
+
+it("scopes only the mounted guide viewer and leaves relative demo artwork alone", () => {
+  const disconnect = connectServiceBase("/motion/_svc");
+  try {
+    const html = prepareMotionGuide(
+      '<link rel="stylesheet" href="/design-system/ui.css"><script src="/guide-assets/viewer.js"></script><iframe src="demo.html"></iframe>',
+      location.origin + "/motion/_svc/api/template-source/a/preview.html",
+      appearance,
+    );
+    expect(html).toContain('data-motion-service-base="/motion/_svc"');
+    expect(html).toContain('href="/motion/_svc/design-system/ui.css"');
+    expect(html).toContain('src="/motion/_svc/guide-assets/viewer.js"');
+    expect(html).toContain('src="demo.html"');
+  } finally {
+    disconnect();
+  }
+});
+
 let host: HTMLDivElement, root: Root;
 let blobs: Blob[];
 beforeEach(() => {

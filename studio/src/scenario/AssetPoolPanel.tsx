@@ -1,3 +1,4 @@
+import { serviceMountPath } from "../../../shared/motion-service-url";
 import {
   useCallback,
   useEffect,
@@ -231,7 +232,6 @@ export function AssetPoolPanel({
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipRenameBlurRef = useRef(false);
 
-  // Sync draft selection when pick mode activates or changes.
   useEffect(() => {
     setPickFilters(EMPTY_POOL_FILTERS);
     if (pickRequest) {
@@ -600,7 +600,7 @@ export function AssetPoolPanel({
     } else if (item.ref.type === "motion") {
       void onOpenMotionProject(item.ref.projectId);
     } else if (item.ref.type === "asset") {
-      const url = `/assets/${encodeURIComponent(item.ref.assetId)}`;
+      const url = `${serviceMountPath()}/assets/${encodeURIComponent(item.ref.assetId)}`;
       window.open(url, "_blank", "noopener,noreferrer");
     }
   };

@@ -219,3 +219,12 @@ export function recordBrandReview(event: string, fields: Record<string, string |
     /* Review telemetry must never interrupt browsing. */
   }
 }
+
+export const compactPurpose: Record<string, string> = {
+  "Product launch films": "Product launches",
+  "Product demos & explainers": "Product demos",
+  "Brand & company films": "Company introductions",
+  "Fundraising announcements": "Fundraising",
+  "Event & campaign films": "Events and campaigns",
+  "Milestones & results": "Milestones",
+};

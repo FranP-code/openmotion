@@ -1,3 +1,4 @@
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import { motionPortalContainer } from "../utils/motionDomTarget";
 import { CANVAS_DIMENSIONS, type CanvasResolution } from "@hyperframes/parsers/composition";
 import type { KeyframeCacheEntry } from "../player/store/keyframeSlice";
@@ -204,7 +205,7 @@ async function loadImageSource(
   url: string,
   signal?: AbortSignal,
 ): Promise<{ source: ImageBitmap | HTMLImageElement; width: number; height: number; close: () => void } | null> {
-  const response = await fetch(url, { credentials: fetchMediaCredentials(), signal });
+  const response = await serviceFetch(url, { credentials: fetchMediaCredentials(), signal });
   if (!response.ok) return null;
   const blob = await response.blob();
   throwIfAborted(signal);
@@ -317,8 +318,7 @@ export function resolveIsolatablePreviewUrl(
   _projectId?: string,
   origin: string | undefined = globalThis.location?.origin,
 ): string | null {
-  // Never downgrade a cookie-less isolated preview iframe (e.g. PREVIEW_PUBLIC_ORIGIN)
-  // back onto the authenticated app origin; keep untrusted project scripts isolated.
+  // Keep untrusted preview scripts on the cookie-less preview origin.
   if (!iframe || isIsolatedPreviewIframe(iframe, origin)) {
     return null;
   }

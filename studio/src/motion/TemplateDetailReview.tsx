@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { useEffect, useState } from "react";
 import { isEditableTemplate, type GalleryTemplate } from "../../../shared/catalog";
@@ -38,7 +40,7 @@ export function TemplateDetailReview({
   useEffect(() => {
     if (!template.motionGuideUrl) return;
     const controller = new AbortController();
-    void fetch(template.motionGuideUrl, { signal: controller.signal, credentials: "omit" })
+    void serviceFetch(template.motionGuideUrl, { signal: controller.signal, credentials: "omit" })
       .then(async (response) => {
         if (!response.ok) return;
         const value = templateGuideFacts(await response.text());
@@ -221,7 +223,7 @@ export function TemplateGuideReview({
         </div>
         <a
           className="om-button"
-          href={template.motionGuideUrl}
+          href={serviceUrl(template.motionGuideUrl)}
           target="_blank"
           rel="noreferrer"
           onClick={onFullPage}

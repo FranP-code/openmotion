@@ -1,3 +1,4 @@
+import { serviceRoutePath, serviceUrl } from "../../../../shared/motion-service-url";
 import { getCachedCloudDisklessMode } from "../../motion/runtime/cloudRuntime";
 import type { ThumbnailLoadedResult } from "./thumbnailScheduler";
 import { TIMELINE_VIEWPORT_BUDGETS } from "./timelineViewportBudgets";
@@ -6,12 +7,12 @@ function thumbnailSource(source: string): string {
   const url = new URL(source, window.location.href);
   if (getCachedCloudDisklessMode()) return source;
   const pattern = /^\/api\/projects\/[^/]+\/preview\/.+\.jpe?g$/i;
-  if (url.origin !== window.location.origin || !pattern.test(url.pathname))
+  if (url.origin !== window.location.origin || !pattern.test(serviceRoutePath(url.pathname)))
     return source;
-  url.pathname = url.pathname.replace(
+  url.pathname = serviceUrl(serviceRoutePath(url.pathname).replace(
     /^(\/api\/projects\/[^/]+)\/preview\//,
     "$1/image-thumbnail/",
-  );
+  ));
   return url.href;
 }
 

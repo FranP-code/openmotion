@@ -1,3 +1,4 @@
+import { serviceInstallUrl } from "./motion-service-url.ts";
 import { cloudMcpConflictPolicyZh } from "./cloud-mcp-connection-policy.ts";
 export type SessionMessage = {
   id: string;
@@ -25,7 +26,7 @@ function originInstallGuide(url: string): string | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return `${parsed.origin}/install.md`;
+      return serviceInstallUrl(parsed.origin);
     }
   } catch {
     // Ignore non-URL strings.

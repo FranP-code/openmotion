@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import type { OpeningHead } from '../motion/workspaceRouting';
 import { buildProjectApiPath, isValidProjectId } from './projectRouting';
 import { prefetchStudioApi } from './studioApiFetch';
@@ -154,7 +155,7 @@ export async function readEditorOpeningTree<T extends OpeningTree>(projectId: st
 }
 
 export async function readEditorOpeningSource(projectId: string, url: string, read: (base?: { content: string; version: string }) => Promise<SourceRead>, knownVersion?: string): Promise<SourceRead> {
-  if (!isValidProjectId(projectId) || url !== buildProjectApiPath(projectId, "/files/index.html")) return read();
+  if (!isValidProjectId(projectId) || serviceUrl(url) !== buildProjectApiPath(projectId, "/files/index.html")) return read();
   const opening = openingFor(projectId);
   if (!opening || opening.sourceConsumed) return read();
   const early = await read();

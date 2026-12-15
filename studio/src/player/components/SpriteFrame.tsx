@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { memo, type CSSProperties } from "react";
 import type { ThumbnailValue } from "../lib/thumbnailScheduler";
 
@@ -39,7 +40,7 @@ export function computeSpriteFrameBackground(
   const posY = safeRows > 1 ? (row / (safeRows - 1)) * 100 : 0;
   return {
     clampedIndex,
-    backgroundImage: `url("${sprite.url}")`,
+    backgroundImage: `url("${serviceUrl(sprite.url)}")`,
     backgroundSize: `${safeCols * 100}% ${safeRows * 100}%`,
     backgroundPosition: `${posX}% ${posY}%`,
     backgroundRepeat: "no-repeat",

@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
+import { cloudProjectArchiveImportInstructions } from "../../../../shared/project-archive";
+import { connectServiceBase } from "../../../../shared/motion-service-url";
 import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { declareCloudDisklessMode } from "./cloudRuntime";
 import { MotionAppShell } from "./MotionAppShell";
 import { StudioHostContext, type StudioHost } from "../StudioHost";
 
@@ -91,3 +94,33 @@ it("allows editor warm open without waiting for deferred glyphs that stall or re
     await act(async () => root.unmount());
   }
 });
+
+it.for(["", "/motion/_svc"])(
+  "provides the archive import URL to native WebMCP (%s)",
+  async (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
+    onTestFinished(declareCloudDisklessMode(true));
+    const registerTool = vi.fn();
+    Object.defineProperty(document, "modelContext", {
+      value: { registerTool },
+      configurable: true,
+    });
+    vi.stubGlobal("requestIdleCallback", undefined);
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(<MotionAppShell>Workspace</MotionAppShell>));
+      await vi.waitFor(() => {
+        const archive = registerTool.mock.calls.find(
+          ([tool]) => tool.name === "openmotion_project_archive",
+        );
+        expect(archive?.[0].description).toContain(
+          cloudProjectArchiveImportInstructions(location.origin + base),
+        );
+      });
+    } finally {
+      await act(async () => root.unmount());
+      Reflect.deleteProperty(document, "modelContext");
+      vi.unstubAllGlobals();
+    }
+  },
+);

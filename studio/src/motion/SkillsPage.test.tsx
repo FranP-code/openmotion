@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -560,5 +561,29 @@ it.each(["image", "video", "audio"] as const)(
     expect(draft.prompt).toContain("A ceramic vase");
     expect(draft.prompt).toContain("Warm sidelight");
     expect(draft.prompt).not.toContain("openmotion_assets_use");
+  },
+);
+
+it.each(["", "/motion/_svc"])(
+  "uses the service mount for Skills discovery and copy (%s)",
+  async (base) => {
+    const disconnect = connectServiceBase(base);
+    try {
+      vi.mocked(fetch).mockResolvedValue(
+        Response.json({
+          transport: { type: "streamable-http", url: location.origin + base + "/mcp" },
+          previewUrl: location.origin + (base ? "/motion" : ""),
+        }),
+      );
+      await act(async () =>
+        root.render(<SkillsPage skillId={motionSkills[0].id} onSkillChange={vi.fn()} />),
+      );
+      expect(fetch).toHaveBeenCalledWith(base + "/connect/integration");
+      expect(container.querySelector(".om-skill-prompt pre")?.textContent).toContain(
+        location.origin + base + "/install.md",
+      );
+    } finally {
+      disconnect();
+    }
   },
 );

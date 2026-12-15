@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createFakeHost } from "@opendesignai/contracts/testing";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { buildCloudIntegrationInfo } from "../../../../shared/integration";
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import { gameCatalogPath } from "../../../../shared/game-contract";
 import { connectLegacyTracking } from "../../legacy-host/tracking";
 import { StudioRouterProvider } from "../router/createAppRouter";
@@ -176,6 +177,7 @@ it.each([
 
 async function withMountedEditor(
   check: (target: HTMLDivElement, shell: ReturnType<typeof createFakeHost>) => Promise<void>,
+  options?: { serviceBase: string; home: boolean },
 ) {
   const projectId = "11111111-1111-1111-1111-111111111111";
   const artifact = { id: projectId, projectId, kind: "motion-project", title: "First project" };
@@ -183,7 +185,7 @@ async function withMountedEditor(
   const fallback = vi.mocked(fetch).getMockImplementation()!;
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), location.origin);
-    const [, prefix, resource, id, action] = pathname.split("/");
+    const [, prefix, resource, id, action] = serviceRoutePath(pathname).split("/");
     if (prefix !== "motion-api") return fallback(input, init);
     if (resource === "projects" && !id) {
       return Response.json({ activeId: projectId, projects: [artifact], sessions: [session] });
@@ -194,7 +196,7 @@ async function withMountedEditor(
     }
     return fallback(input, init);
   });
-  history.replaceState(null, "", `/motion/editor/${projectId}`);
+  history.replaceState(null, "", options?.home ? "/motion" : `/motion/editor/${projectId}`);
   const target = document.createElement("div");
   target.dataset.odProduct = "motion";
   document.body.append(target);
@@ -207,7 +209,9 @@ async function withMountedEditor(
   });
   try {
     await act(async () => {
-      unmount = mount(target, shell.context()).unmount;
+      const ctx = shell.context();
+      const env = options ? { ...ctx.env, serviceBase: options.serviceBase } : ctx.env;
+      unmount = mount(target, { ...ctx, env }).unmount;
     });
     await check(target, shell);
   } finally {
@@ -443,3 +447,36 @@ it("opens Super Agent and the MCP catalogue link within the Motion mount", async
     expect(location.pathname).toBe("/motion/studios/game");
   });
 });
+
+it.each([false, true])(
+  "hands off mounted Explore, brand and Game Studio clicks without committing a local route (home: %s)",
+  async (home) => {
+    await withMountedEditor(
+      async (target, shell) => {
+        const before = location.href;
+        const push = vi.spyOn(history, "pushState");
+        const replace = vi.spyOn(history, "replaceState");
+        for (const [label, path] of [
+          ["Explore", "/motion/explore"],
+          ["OpenDesign · Back to Explore", "/motion/explore"],
+          ["Game Studio", "/motion/studios/game"],
+        ] as const) {
+          const button = target.querySelector<HTMLButtonElement>(
+            'button[aria-label="' + label + '"]',
+          );
+          expect(button, label).toBeTruthy();
+          shell.state.chrome.length = 0;
+          await act(async () => button!.click());
+          const exits = shell.state.chrome.filter(({ method }) => method === "navigate");
+          expect(exits, label).toHaveLength(1);
+          const to = (exits[0].params as { to: string }).to;
+          expect(new URL(to, location.href).pathname).toBe(path);
+          expect(location.href).toBe(before);
+          expect(push).not.toHaveBeenCalled();
+          expect(replace).not.toHaveBeenCalled();
+        }
+      },
+      { serviceBase: "/motion/_svc", home },
+    );
+  },
+);

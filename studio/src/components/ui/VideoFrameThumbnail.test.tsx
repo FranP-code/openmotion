@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../../shared/motion-service-url";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -211,6 +212,15 @@ describe("VideoFrameThumbnail", () => {
     act(() => videos[1].dispatch("error"));
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("Preview unavailable");
+  });
+
+  it.for(["", "/motion/_svc"])("isolates both original and resolved frame URLs (%s)", (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
+    const signed = "https://cdn.example.test/motion-api/assets/a/versions/v/file?key=x%2Fy";
+    const path = new URL(signed).pathname;
+    expect(resolveVideoFrameUrl(path)).toBe(base + path + "?frame=1");
+    expect(resolveVideoFrameUrl(base + path, 2)).toBe(base + path + "?frame=1&retry=2");
+    expect(resolveVideoFrameUrl(signed)).toBe(signed);
   });
 
   it("isolates cloud storage redirect URLs with ?frame=1 and leaves non-cloud URLs untouched", () => {

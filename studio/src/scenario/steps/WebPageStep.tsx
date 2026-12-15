@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -241,7 +242,6 @@ export function WebPageStep({
     }
   }, [savedDraftPrompt, defaultPagePrompt, promptTouched]);
 
-  // Linked project state
   const [project, setProject] = useState<DesignProjectDetail | null>(null);
   const [currentHtml, setCurrentHtml] = useState("");
   const [projectLoading, setProjectLoading] = useState(false);
@@ -933,7 +933,7 @@ export function WebPageStep({
                       onClick={() => void handleCreateFromTemplate(tpl.id)}
                     >
                       <ScaledPreviewThumb
-                        src={tpl.previewUrl}
+                        src={serviceUrl(tpl.previewUrl)}
                         title={tpl.title}
                         badge={recommended ? t("Recommended") : undefined}
                       />

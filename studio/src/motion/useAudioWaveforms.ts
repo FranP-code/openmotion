@@ -1,3 +1,4 @@
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useEffect, useState } from "react";
 import { resampleWaveform } from "./soundPresets";
 
@@ -83,7 +84,7 @@ async function decodeWaveform(src: string): Promise<number[] | null> {
     const timer = window.setTimeout(() => controller.abort(), 15_000);
     let ctx: AudioContext | undefined;
     try {
-      const response = await fetch(src, { signal: controller.signal });
+      const response = await serviceFetch(src, { signal: controller.signal });
       if (!response.ok) return null;
       const arrayBuffer = await response.arrayBuffer();
       if (arrayBuffer.byteLength === 0) return null;

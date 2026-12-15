@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -363,6 +364,35 @@ describe("AssetPoolPanel", () => {
     });
     expect(container.querySelectorAll("[data-pool-item]")).toHaveLength(3);
   });
+
+  it.for(["", "/motion/_svc"])(
+    "opens the asset on the workspace mount (%s)",
+    async (base, { onTestFinished }) => {
+      onTestFinished(connectServiceBase(base));
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      await act(async () =>
+        root.render(
+          <I18nProvider initialLocale="en">
+            <AssetPoolPanel {...baseProps()} />
+          </I18nProvider>,
+        ),
+      );
+      const card = container.querySelector<HTMLElement>(
+        '[data-pool-item="' + IMG_ITEM_1.id + '"]',
+      )!;
+      const trigger = card.querySelector<HTMLButtonElement>('button[aria-label="Asset actions"]')!;
+      await act(async () => trigger.click());
+      const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (node) => node.textContent?.includes("Open"),
+      );
+      await act(async () => item!.click());
+      expect(open).toHaveBeenCalledWith(
+        (base ? "/motion" : "") + "/assets/11111111-1111-4111-8111-111111111111",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    },
+  );
 
   it("removes only the workflow binding via card menu and notifies user the original workspace asset was kept", async () => {
     const props = baseProps();

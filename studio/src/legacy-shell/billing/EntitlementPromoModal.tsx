@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { useRequestSignIn } from "../../motion/shell/chromeActions";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "open-design-ui/button";
@@ -17,7 +18,7 @@ import productShowcase from "../../motion/scene-art/light-shadow-product.webp";
 import "./EntitlementPromoModal.css";
 
 const MEDIA_BASE = "/editor-assets/epm-";
-const mediaUrl = (name: string) => `${MEDIA_BASE}${name}`;
+const mediaUrl = (name: string) => serviceUrl(`${MEDIA_BASE}${name}`);
 /** Show the starter trial credits banner for guest sign-in (without image-generation claims). */
 const SHOW_STARTER_GIFT_BAR = true;
 

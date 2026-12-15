@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 const PROJECT_HASH_PREFIX = "#project/";
 
 export interface ProjectHashRoute {
@@ -83,5 +84,5 @@ export function optionalProjectSourceUrl(projectId: string, path: string): strin
 
 export function buildProjectApiPath(projectId: string, suffix = ""): string {
   const normalizedSuffix = suffix && !suffix.startsWith("/") ? `/${suffix}` : suffix;
-  return `/api/projects/${encodeProjectId(projectId)}${normalizedSuffix}`;
+  return serviceUrl(`/api/projects/${encodeProjectId(projectId)}${normalizedSuffix}`);
 }

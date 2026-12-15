@@ -1,3 +1,4 @@
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { createMotionPortal } from "../utils/motionDom";
 import { useDialogBehavior } from "../components/ui/useDialogBehavior";
 import { useToast } from "../hooks/useToast";
@@ -23,10 +24,8 @@ import { newCampaignEntryId } from "./campaignAttribution";
 import { useTemplateImpressions } from "./useTemplateImpressions";
 import { X_VIDEO_ESCAPE_EVENT, isXVideoUrl, xVideoDocument } from "./xVideoEmbed";
 
-// Session-scoped showcase card impression deduplication keyed by `<hubId>:<selectedTag>`.
-// Persisting across remounts prevents bouncing between ModelHub and Studio from re-reporting the same fold.
+// Keep impression ids across remounts to avoid reporting the same fold twice.
 const seenShowcaseImpressions = new Map<string, Set<string>>();
-/** Test hook: clear page-session showcase card impression deduplication between renders. */
 export function resetModelHubCaseImpressions() {
   seenShowcaseImpressions.clear();
 }
@@ -41,9 +40,7 @@ function useMasonryColumns(containerRef: React.RefObject<HTMLElement | null>) {
   );
   useEffect(() => {
     const sync = () => {
-      const width = containerRef.current?.clientWidth || window.innerWidth;
-      const next = columnsForWidth(width);
-      setCount((prev) => (prev === next ? prev : next));
+      setCount(columnsForWidth(containerRef.current?.clientWidth || window.innerWidth));
     };
     sync();
     const el = containerRef.current;
@@ -213,7 +210,10 @@ export function ModelHub({
       return;
     }
     const controller = new AbortController();
-    void fetch("/motion-api/connections", { credentials: "same-origin", signal: controller.signal })
+    void serviceFetch("/motion-api/connections", {
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { IconButton } from "open-design-ui/icon-button";
 import { Button } from "open-design-ui/button";
 import { Tooltip } from "../components/ui/Tooltip";
@@ -54,7 +55,10 @@ export function AgentConnectionDialog({
         filename: cfg.filename,
       };
     }
-    return { href: `/connect/config?host=${host}`, filename: undefined as string | undefined };
+    return {
+      href: serviceUrl(`/connect/config?host=${host}`),
+      filename: undefined as string | undefined,
+    };
   })();
 
   async function copy(value: string) {
@@ -127,7 +131,12 @@ export function AgentConnectionDialog({
               {t("Copy connection instruction")}
             </Button>
           )}
-          <a className="om-text-link" href={setupGuideUrl(info)} target="_blank" rel="noreferrer">
+          <a
+            className="om-text-link"
+            href={serviceUrl(setupGuideUrl(info))}
+            target="_blank"
+            rel="noreferrer"
+          >
             {t("Connection guide")}
             <RemixIcon name="external-link-line" size={14} />
           </a>
@@ -172,7 +181,7 @@ export function AgentConnectionDialog({
                   )}
                   <a
                     className="om-text-link"
-                    href={setupGuideUrl(info)}
+                    href={serviceUrl(setupGuideUrl(info))}
                     target="_blank"
                     rel="noreferrer"
                   >

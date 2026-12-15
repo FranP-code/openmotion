@@ -1,3 +1,4 @@
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import type { RuntimeEnv } from "@opendesignai/contracts";
 import { workspacePathname } from "./runtime/workspaceHistory";
 import {
@@ -97,19 +98,35 @@ export function afterHostRuntime(callback: () => void): void {
   });
 }
 
+export function motionBasePath(env: RuntimeEnv & { serviceBase?: string }, path: string) {
+  return env.serviceBase ? path.replace(/\/+$/, "") || "/" : path;
+}
+
 export function connectHostRuntime(
-  env: RuntimeEnv,
+  env: RuntimeEnv & { serviceBase?: string; shellAssetPrefix?: string },
   product: boolean,
   basePath?: string,
 ): () => void {
   const previous = disconnectActive;
-  const disconnect = product ? connectProduct(env, basePath) : connectEnv(env);
+  if (basePath) basePath = motionBasePath(env, basePath);
+  const releaseBase = connectServiceBase(
+    env.serviceBase,
+    env.shellAssetPrefix ?? (basePath && basePath !== "/" ? basePath + "/_shell" : undefined),
+  );
+  let disconnect: () => void;
+  try {
+    disconnect = product ? connectProduct(env, basePath) : connectEnv(env);
+  } catch (error) {
+    releaseBase();
+    throw error;
+  }
   let connected = true;
   const release = () => {
     if (!connected) return;
     connected = false;
     if (disconnectActive === release) disconnectActive = undefined;
     disconnect();
+    releaseBase();
   };
   disconnectActive = release;
   previous?.();
@@ -140,15 +157,22 @@ function connectProduct(env: RuntimeEnv, basePath?: string): () => void {
         };
   const restoreMode = declareCloudDisklessMode(diskless !== false, readGamePlayOrigin);
   hosted = runtime;
-  if (diskless === false) runtime.descriptor = { previewOrigin: null, gamePlayOrigin: null };
-  else void requestDescriptor(runtime);
-  const projectId = directEditorProject(basePath);
-  const releaseBootstrap = projectId ? prefetchEditorBootstrap(projectId) : undefined;
-  return () => {
+  let releaseBootstrap: (() => void) | undefined;
+  const dispose = () => {
     releaseBootstrap?.();
     if (hosted === runtime) hosted = undefined;
     runtime.controller?.abort();
     releaseEnv();
     restoreMode();
   };
+  try {
+    if (diskless === false) runtime.descriptor = { previewOrigin: null, gamePlayOrigin: null };
+    else void requestDescriptor(runtime);
+    const projectId = directEditorProject(basePath);
+    if (projectId) releaseBootstrap = prefetchEditorBootstrap(projectId);
+    return dispose;
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 }

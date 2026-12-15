@@ -1,58 +1,174 @@
-import { diagnosticsActive, nextDiagnosticRequest, recordBrowserDiagnostic } from "./diagnostics";
+import type { ShellSdk } from "@opendesignai/shell-sdk";
+import {
+  isMountedServicePath,
+  serviceBase,
+  serviceRoutePath,
+  serviceUrl,
+} from "../../../../shared/motion-service-url";
 
-// Only fixed route names survive; IDs, file names, queries, bodies and headers never enter the log.
-function routeName(input: RequestInfo | URL): string | undefined {
-  if (typeof input !== "string" || input.length > 4096) return;
-  const path = input.split(/[?#]/, 1)[0];
-  const workspace = path.match(
-    /^\/(motion|design)-api\/(project\/status|projects|sessions|runtime|preview\/open|tracking\/preferences|template-catalog|integration)$/,
-  );
-  if (workspace) return `workspace.${workspace[2]}`;
-  const transition = path.match(
-    /^\/(?:motion|design)-api\/(projects|templates|sessions)\/[^/]+(?:\/(open|artifacts|messages))?$/,
-  );
-  if (transition) return `workspace.${transition[1]}.${transition[2] ?? "item"}`;
-  const native = path.match(
-    /^\/api\/projects\/[^/]+(?:\/(files|upload|render|renders|history|file-mutations|gsap-mutations|gsap-mutations-batch|gsap-mutation-rollback|rename-file|delete-file|duplicate-file)(?:\/.*)?)?$/,
-  );
-  if (native) return `native.${native[1] ?? "project"}`;
-  if (/^\/api\/render\/[^/]+(?:\/cancel)?$/.test(path)) return "native.render-job";
+type ReadPause = { state: string; reportedAt: number };
+type ServiceSession = {
+  client: ShellSdk["session"];
+  accountBlocked: boolean;
+  pause?: ReadPause;
+  listeners: Set<() => void>;
+};
+let session: ServiceSession | undefined;
+
+export function connectServiceSession(client: ShellSdk["session"]): () => void {
+  session = { client, accountBlocked: false, listeners: new Set() };
+  return () => {
+    if (session?.client === client) session = undefined;
+  };
 }
 
-export function diagnosticFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const route = diagnosticsActive() ? routeName(input) : undefined;
-  if (!route) return globalThis.fetch(input, init);
-  const method = (init?.method ?? "GET").toUpperCase();
-  const write = !["GET", "HEAD"].includes(method);
-  const safeMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)
-    ? method
-    : "OTHER";
-  const request = nextDiagnosticRequest(),
-    start = performance.now();
-  const context = `request=${request} method=${safeMethod} route=${route}`;
-  if (write) recordBrowserDiagnostic("activity_request", `${context} outcome=started`);
-  return (async () => {
-    try {
-      const response = await globalThis.fetch(input, init);
-      const durationMs = Math.round(performance.now() - start);
-      if (write || !response.ok || durationMs >= 2000)
-        recordBrowserDiagnostic(
-          response.ok ? "activity_request" : "request_failed",
-          `${context} outcome=${response.ok ? "response" : "http_error"} status=${response.status} durationMs=${durationMs}`,
-          "",
-          !response.ok || !write ? `${safeMethod}:${route}:${response.status}` : undefined,
-        );
-      return response;
-    } catch (error) {
-      const aborted = (error as { name?: string })?.name === "AbortError";
-      if (!aborted || write)
-        recordBrowserDiagnostic(
-          aborted ? "activity_request" : "request_failed",
-          `${context} outcome=${aborted ? "aborted" : (error as { name?: string })?.name === "TimeoutError" ? "timeout" : "network_error"} durationMs=${Math.round(performance.now() - start)}`,
-          "",
-          `${safeMethod}:${route}:${aborted ? "aborted" : "network_error"}`,
-        );
-      throw error;
+export function serviceAccountChanged(client: ShellSdk["session"], state: string) {
+  if (session && client === mountedServiceSession()) {
+    session = { client, accountBlocked: state !== "signed-in", listeners: session.listeners };
+  }
+}
+
+export function mountedServiceSession() {
+  return serviceBase() ? session?.client : undefined;
+}
+
+export function serviceReadsPaused() {
+  return Boolean(serviceBase() && (session?.accountBlocked || session?.pause));
+}
+
+export function subscribeServiceResume(listener: () => void) {
+  if (!session || !serviceBase()) return;
+  const { listeners } = session;
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function resume(current: ServiceSession, pause: ReadPause | undefined) {
+  if (!pause || current !== session || current.pause !== pause || !serviceBase()) return;
+  current.pause = undefined;
+  if (!current.accountBlocked) {
+    for (const listener of current.listeners) listener();
+  }
+}
+
+export function retryServiceRead(retry: () => void) {
+  const current = session;
+  if (!current || !serviceBase()) return retry();
+  const pause = current.pause;
+  return current.client.getAccount({ refresh: true }).then(
+    (result) => {
+      if (current !== session || !serviceBase() || !result.ok || result.data.state !== "signed-in")
+        return;
+      if (current.pause && current.pause !== pause) return;
+      current.accountBlocked = false;
+      resume(current, pause);
+      retry();
+    },
+    () => {
+      console.warn("Motion could not refresh the shell account");
+    },
+  );
+}
+
+export function isGatewayPause(status: number | undefined, state: unknown): state is string {
+  return (
+    (status === 403 && (state === "account_mismatch" || state === "workspace_mismatch")) ||
+    (status === 503 && state === "unavailable")
+  );
+}
+
+export function serviceFailureCode(data: Record<string, unknown>) {
+  const nested = data?.error as { code?: unknown } | undefined;
+  const code = data?.state ?? data?.errorCode ?? data?.code ?? nested?.code;
+  return typeof code === "string" && /^[a-z0-9_]{1,64}$/i.test(code) ? code : undefined;
+}
+
+function businessRequest(url: string): boolean {
+  if (!globalThis.location) return false;
+  const target = new URL(url, location.href);
+  return (
+    target.origin === location.origin &&
+    isMountedServicePath(target.pathname) &&
+    /^\/(?:api|motion-api|design-api|connect)(?:\/|$)/.test(serviceRoutePath(target.pathname))
+  );
+}
+
+async function notifySession(current: ServiceSession, status: number, response?: Response) {
+  let data: Record<string, unknown> = {};
+  if (response?.headers.get("content-type")?.includes("application/json")) {
+    data = await response
+      .clone()
+      .json()
+      .catch(() => ({ code: undefined }));
+  }
+  if (current !== session || !serviceBase()) return;
+  const state = data?.state;
+  let pause: ReadPause | undefined;
+  if (isGatewayPause(status, state)) {
+    const reportedAt = Date.now();
+    if (current.pause?.state === state && reportedAt - current.pause.reportedAt < 5000) return;
+    pause = { state, reportedAt };
+    current.pause = pause;
+  }
+  // Report only the bounded machine code, never service messages or request URLs.
+  void reportFailure(current, status, serviceFailureCode(data), pause);
+}
+
+async function reportFailure(
+  current: ServiceSession,
+  status: number,
+  code: string | undefined,
+  pause?: ReadPause,
+) {
+  try {
+    const result = await current.client.reportAuthFailure({ status, code });
+    if (result.ok && result.data.handled) return;
+  } catch {
+    console.warn("Motion could not report the service status to the shell", status);
+  }
+  resume(current, pause);
+}
+
+export function observeServiceStatus(target: string, deferUnauthorized = false) {
+  const current = session;
+  if (!current || !serviceBase() || !businessRequest(target)) return;
+  return (status: number, response?: Response) => {
+    if (status >= 200 && status < 300) resume(current, current.pause);
+    if (status === 403 || status === 503 || (status === 401 && !deferUnauthorized)) {
+      return notifySession(current, status, response).catch(() => {
+        console.warn("Motion could not read the service status", status);
+      });
     }
-  })();
+  };
+}
+
+function send(input: RequestInfo | URL, init?: RequestInit) {
+  return init === undefined ? globalThis.fetch(input) : globalThis.fetch(input, init);
+}
+
+export function serviceFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  deferUnauthorized = false,
+): Promise<Response> {
+  if (!serviceBase()) return send(input, init);
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const target = serviceUrl(url);
+  let request = input;
+  if (target !== url) {
+    if (typeof input === "string") request = target;
+    else if (input instanceof URL) request = new URL(target);
+    else request = new Request(target, input);
+  }
+  const observe = observeServiceStatus(target, deferUnauthorized);
+  const pending = send(request, init);
+  if (!observe) return pending;
+  return pending.then(async (response) => {
+    await observe(response.status, response);
+    return response;
+  });
+}
+
+export function serviceEvents(url: string): EventSource {
+  return new EventSource(serviceUrl(url));
 }

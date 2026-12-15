@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../../shared/motion-service-url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearClientCompositionCaptureCacheForTest, createClientCompositionCaptureRequest, evictStaleCompositionCaptures, getCompositionCacheKeyRevision, getCompositionCacheRevision, getProgressiveCompositionCapture, IDB_MAX_BYTES, peekCachedCompositionCapture, peekFallbackCompositionCapture, readClientCompositionStripFromIdbForTest, retainCachedCompositionCapture, seedClientCompositionCaptureForTest, seedClientCompositionSpriteForTest, selectPriorityCompositionPaths, setCachedProjectRevision, setClientCompositionCaptureCapabilityForTest, setClientCompositionIdbMaxBytesForTest, subscribeCompositionCacheRevision, subscribeProgressiveCompositionCapture, updateCachedCompositionRevisions, withPreviewRedirectSafeFetch, writeClientCompositionStripToIdbForTest } from "./clientCompositionCapture";
 import { bindPreviewLease } from "./previewLease";
@@ -12,7 +13,6 @@ afterEach(() => {
 });
 
 describe("clientCompositionCapture", () => {
-
   it("includes project revision and frame count in scheduler request identity", () => {
     setCachedProjectRevision("proj-1", "rev-a");
     const reqA = createClientCompositionCaptureRequest({
@@ -1046,7 +1046,8 @@ describe("clientCompositionCapture", () => {
     unsub();
   });
 
-  it("reuses a single warm isolated capture iframe across sibling selector clips of the same composition without reloading", async () => {
+  it.for(["", "/motion/_svc"])("reuses one isolated iframe across sibling clips (%s)", async (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
     const meta = document.createElement("meta");
     meta.name = "openmotion-preview-origin";
     meta.content = "https://preview.example.test";
@@ -1089,9 +1090,9 @@ describe("clientCompositionCapture", () => {
 
     try {
       const selectors = ['[data-hf-id="clip-1"]', '[data-hf-id="clip-2"]', '[data-hf-id="clip-3"]'];
-      const pending = selectors.map((selector) =>
+      const pending = selectors.map((selector, index) =>
         createClientCompositionCaptureRequest({
-          previewUrl: "/api/projects/proj-reuse/preview/comp/compositions/chart.html",
+          previewUrl: (index === 1 ? "" : base) + "/api/projects/proj-reuse/preview/comp/compositions/chart.html",
           projectId: "proj-reuse",
           sessionEpoch: 1,
           contentRevision: 4,
@@ -1107,9 +1108,8 @@ describe("clientCompositionCapture", () => {
         const frames = document.querySelectorAll<HTMLIFrameElement>('iframe[data-openmotion-thumb-capture="true"]');
         expect(frames).toHaveLength(1);
         iframe = frames[0]!;
-        expect(iframe.src).toContain("compositions/chart.html");
+        expect(iframe.src).toContain("https://preview.example.test/api/projects/proj-reuse/preview/comp/compositions/chart.html");
       });
-
       const postedSelectors: string[] = [];
       const fakeWin = {
         postMessage: (msg: Record<string, unknown>) => {

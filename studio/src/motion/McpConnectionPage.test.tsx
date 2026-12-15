@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import englishReadme from "../../../README.md?raw";
 import chineseReadme from "../../../README.zh-CN.md?raw";
 import { I18nProvider, languages, translate, type Locale } from "../legacy-shell/i18n/I18n";
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { McpConnectionPage } from "./McpConnectionPage";
 import { setCloudFeatureOverridesForTest } from "./runtime/cloudFeatures";
 import { setCachedCloudDisklessMode } from "./runtime/cloudRuntime";
@@ -1422,3 +1423,30 @@ it("keeps local stdio client tabs free of cloud-only hosts before and after disc
     setCachedCloudDisklessMode(null);
   }
 });
+
+it.for(["", "/motion/_svc"])(
+  "copies the mounted setup URL in skill prompts (%s)",
+  async (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
+    const cloud = buildCloudIntegrationInfo({
+      publicOrigin: location.origin,
+      version: "1",
+      workspaceId: "w",
+      authMode: "oidc",
+      tools: info.tools,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(cloud)),
+    );
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await mount();
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-mcp-scenario="spatial-scene"] button',
+    )!;
+    await act(async () => button.click());
+    expect(copy).toHaveBeenCalledWith(
+      expect.stringContaining(location.origin + base + "/install.md"),
+    );
+  },
+);

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { studioApiFetch } from "../../utils/studioApiFetch";
 
 const MAX_REMOTE_FILMSTRIP_FRAMES = 8;
@@ -147,7 +148,7 @@ export function buildCompositionFilmstripUrl(
   if (compRev) params.set("rev", compRev);
   if (contentRevision > 0) params.set("cr", String(contentRevision));
   const query = params.toString();
-  return `/api/projects/${encodeURIComponent(projectId)}/composition-filmstrip/${encodedPath}${query ? `?${query}` : ""}`;
+  return serviceUrl(`/api/projects/${encodeURIComponent(projectId)}/composition-filmstrip/${encodedPath}${query ? `?${query}` : ""}`);
 }
 
 /** Evenly subsample a canonical frame array (e.g. 8 pre-baked frames) down to a smaller target frame count. */

@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { observeServiceStatus, serviceFetch, serviceEvents } from "../motion/runtime/diagnosticRequests";
 import { type PresignedTicketPayload, type MultipartPartsPayload, type ConfirmUploadPayload, type SavedMultipartSession } from "./cloudProjectUploadTypes";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import { MAX_ASSET_BYTES } from "../../../shared/asset-limits";
@@ -135,7 +137,7 @@ function putBlobWithProgress(
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; status: number; etag: string | null }> {
   if (typeof XMLHttpRequest === "undefined") {
-    return fetch(uploadUrl, {
+    return serviceFetch(uploadUrl, {
       method,
       headers: contentType ? { "Content-Type": contentType } : undefined,
       body,
@@ -148,6 +150,8 @@ function putBlobWithProgress(
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const target = serviceUrl(uploadUrl);
+    const observe = observeServiceStatus(target);
     const onAbort = () => {
       xhr.abort();
       reject(new DOMException("Aborted", "AbortError"));
@@ -165,6 +169,7 @@ function putBlobWithProgress(
     };
     xhr.onload = () => {
       signal?.removeEventListener("abort", onAbort);
+      observe?.(xhr.status);
       const ok = xhr.status >= 200 && xhr.status < 300;
       if (ok) onLoadedBytes?.(body.size);
       resolve({ ok, status: xhr.status, etag: xhr.getResponseHeader("ETag") });
@@ -178,7 +183,7 @@ function putBlobWithProgress(
       reject(new Error("Direct storage upload timed out"));
     };
 
-    xhr.open(method || "PUT", uploadUrl, true);
+    xhr.open(method || "PUT", target, true);
     if (contentType) {
       xhr.setRequestHeader("Content-Type", contentType);
     }
@@ -426,7 +431,7 @@ async function waitForMediaCommitJob(
       | { done: false }
     >((resolve) => {
       let settled = false;
-      const es = new EventSource(studioProjectUrl(`/api/media-jobs/${encodeURIComponent(jobId)}/progress`, projectId));
+      const es = serviceEvents(studioProjectUrl(`/api/media-jobs/${encodeURIComponent(jobId)}/progress`, projectId));
       const cleanup = () => {
         window.clearTimeout(timeoutId);
         signal?.removeEventListener("abort", onAbort);
@@ -534,13 +539,7 @@ async function waitForMediaCommitJob(
   return { state: "timeout" };
 }
 
-/**
- * Upload one binary media/font file directly to S3:
- * 1. Computes constant-memory streaming SHA-256 to attempt same-workspace CAS instant commit ("秒传").
- * 2. Files < 50 MiB use single Presigned PUT with real-time XHR byte progress.
- * 3. Files >= 50 MiB use resumable S3 Multipart Upload (8 MiB parts, 3-way concurrency, localStorage resume).
- * Never falls back to `/api/projects/:id/upload` (K8s Ingress caps body size at 16m).
- */
+// Ingress caps request size, so direct storage uploads cannot fall back to the project API.
 export async function uploadCloudProjectFile(params: {
   projectId: string;
   file: File;

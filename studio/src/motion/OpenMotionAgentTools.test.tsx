@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -155,42 +156,48 @@ it("skips native document.modelContext when polyfillOnly is set while still fall
   await vi.waitFor(() => expect(fallback.registered.size).toBe(22));
 });
 
-it("still registers cloud export-only archive tools when polyfillOnly mounts after StudioAgentTools installed the polyfill or remounts on project switch", async () => {
-  const meta = document.createElement("meta");
-  meta.setAttribute("name", "openmotion-runtime");
-  meta.setAttribute("content", "cloud-diskless");
-  document.head.append(meta);
+it.for(["", "/motion/_svc"])(
+  "registers cloud archive tools on polyfill mount and project switch (%s)",
+  async (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "openmotion-runtime");
+    meta.setAttribute("content", "cloud-diskless");
+    document.head.append(meta);
 
-  // Simulate StudioAgentTools loading @mcp-b/global before OpenMotionAgentTools mounts.
-  const polyfilled = context();
-  markModelContextPolyfilled(polyfilled);
-  Object.defineProperty(document, "modelContext", { value: polyfilled, configurable: true });
-  loadPolyfill.mockResolvedValue(polyfilled);
+    // Simulate StudioAgentTools loading @mcp-b/global before OpenMotionAgentTools mounts.
+    const polyfilled = context();
+    markModelContextPolyfilled(polyfilled);
+    Object.defineProperty(document, "modelContext", { value: polyfilled, configurable: true });
+    loadPolyfill.mockResolvedValue(polyfilled);
 
-  await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
-  await vi.waitFor(() => expect(polyfilled.registered.size).toBe(22));
+    await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
+    await vi.waitFor(() => expect(polyfilled.registered.size).toBe(22));
 
-  const archiveTool = polyfilled.registered.get("openmotion_project_archive")!;
-  expect(archiveTool).toBeDefined();
-  expect(archiveTool.inputSchema).toMatchObject({
-    properties: { action: { enum: ["export"] } },
-  });
-  expect(
-    (archiveTool.inputSchema as { properties?: Record<string, unknown> }).properties,
-  ).not.toHaveProperty("sourcePath");
-  expect(archiveTool.description).toContain("/motion-api/project-archives/import");
-  expect(archiveTool.description).not.toContain("sourcePath");
+    const archiveTool = polyfilled.registered.get("openmotion_project_archive")!;
+    expect(archiveTool).toBeDefined();
+    expect(archiveTool.inputSchema).toMatchObject({
+      properties: { action: { enum: ["export"] } },
+    });
+    expect(
+      (archiveTool.inputSchema as { properties?: Record<string, unknown> }).properties,
+    ).not.toHaveProperty("sourcePath");
+    expect(archiveTool.description).toContain(
+      location.origin + base + "/motion-api/project-archives/import",
+    );
+    expect(archiveTool.description).not.toContain("sourcePath");
 
-  // Switching projects unmounts and remounts MotionEditorHost / OpenMotionAgentTools.
-  await act(async () => root.unmount());
-  expect(polyfilled.registered.size).toBe(0);
-  root = createRoot(container);
-  await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
-  await vi.waitFor(() => expect(polyfilled.registered.size).toBe(22));
-  expect(polyfilled.registered.get("openmotion_project_archive")?.inputSchema).toMatchObject({
-    properties: { action: { enum: ["export"] } },
-  });
-});
+    // Switching projects unmounts and remounts MotionEditorHost / OpenMotionAgentTools.
+    await act(async () => root.unmount());
+    expect(polyfilled.registered.size).toBe(0);
+    root = createRoot(container);
+    await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
+    await vi.waitFor(() => expect(polyfilled.registered.size).toBe(22));
+    expect(polyfilled.registered.get("openmotion_project_archive")?.inputSchema).toMatchObject({
+      properties: { action: { enum: ["export"] } },
+    });
+  },
+);
 
 it("awaits a pending startup cloud runtime probe before registering WebMCP archive schema", async () => {
   let resolveConfig!: (response: Response) => void;

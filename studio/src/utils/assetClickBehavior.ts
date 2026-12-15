@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../shared/motion-service-url";
 /**
  * Pure helpers for CapCut-style asset card click behavior.
  *
@@ -48,7 +49,7 @@ function normalizeSrc(src: string): string {
   } catch {
     // Not an absolute URL — leave as-is
   }
-  s = s
+  s = serviceRoutePath(s)
     .replace(/^\/api\/projects\/[^/]+\/preview\//, "")
     .replace(/^\.?\//, "")
     .split(/[?#]/)[0];

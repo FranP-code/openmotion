@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../shared/motion-service-url";
 import type { TimelineElement } from "../player";
 import type { SelectedMedia } from "./MediaGatewayContext";
 
@@ -10,6 +11,7 @@ export function projectMediaPath(src: string, sourceFile?: string): string | nul
     value = url.pathname;
   }
   if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(value)) return null;
+  value = serviceRoutePath(value);
   const preview = /^\/api\/projects\/[^/]+\/preview\//.test(value);
   value = value.replace(/^\/api\/projects\/[^/]+\/preview\//, "").split(/[?#]/)[0];
   if (sourceFile && !preview && !value.startsWith("/"))

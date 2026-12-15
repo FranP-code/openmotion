@@ -1,3 +1,4 @@
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Model } from "../../../shared/gateway";
 import { generationOptions } from "../../../shared/generation-options";
@@ -242,7 +243,7 @@ export function useVoiceAudition({
       abortRef.current = controller;
       setResolvedSrc("");
       setLoading(true);
-      fetch(source.src, {
+      serviceFetch(source.src, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
       })
         .then((response) => {

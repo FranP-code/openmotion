@@ -1,3 +1,4 @@
+import { retryServiceRead, serviceReadsPaused } from "./runtime/diagnosticRequests";
 import { useSessionClient } from "./sessionSdk";
 import {
   isolatedPreviewOrigin,
@@ -34,13 +35,17 @@ function classifyRouteError(err: unknown): MotionRouteError {
   const apiErr = err as Error & {
     status?: number;
     code?: string;
+    gatewayPause?: boolean;
     authRecovery?: MotionAuthFailure;
   };
   const message = apiErr?.message || "Workspace connection failed";
   if (apiErr?.authRecovery?.kind === "auth_required") {
     return { kind: "auth_required", sessionExpired: Boolean(apiErr.authRecovery.sessionExpired) };
   }
-  if (apiErr?.authRecovery?.kind === "auth_unavailable") {
+  if (
+    apiErr?.authRecovery?.kind === "auth_unavailable" ||
+    (apiErr?.status === 503 && apiErr.gatewayPause)
+  ) {
     return { kind: "auth_unavailable" };
   }
   if (apiErr?.status === 404 && /not found in this workspace/i.test(message)) {
@@ -107,6 +112,7 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
     return id && origin ? preparePreviewLease(id, origin) : undefined;
   }, [ready]);
   const [routeError, setRouteError] = useState<MotionRouteError | null>(null);
+  const [sessionPaused, setSessionPaused] = useState(false);
   const [attempt, retry] = useState(0);
   const onNavigate = useCallback(
     (targetHref?: string, opened?: WorkspaceRoute) => {
@@ -138,12 +144,14 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
       setRoute((previous) => (previous.opened ? { ...previous, opened: undefined } : previous));
       setReady(null);
       setRouteError(null);
-      retry((value) => value + 1);
+      const paused = serviceReadsPaused();
+      setSessionPaused(paused);
+      if (!paused) retry((value) => value + 1);
     };
     return session?.on("accountChanged", onAccountChanged);
   }, [session]);
   useEffect(() => {
-    if (ready || settingsPage) return;
+    if (ready || settingsPage || sessionPaused) return;
     const controller = new AbortController();
     let previewLease: PreparedPreviewLease | undefined;
     setRouteError(null);
@@ -193,7 +201,16 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
       void host?.preloadEditorHost?.().catch(() => {}); // The mounted host retries the import.
     }
     return () => controller.abort();
-  }, [workspaceHref, writeWorkspaceHistory, route, attempt, libraryOnly, settingsPage, host]);
+  }, [
+    workspaceHref,
+    writeWorkspaceHistory,
+    route,
+    attempt,
+    libraryOnly,
+    settingsPage,
+    host,
+    sessionPaused,
+  ]);
   const closeLibrary = () => {
     setLibraryOnly(false);
   };
@@ -258,7 +275,12 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
         shellLoading={shellLoading}
         libraryOnly={libraryOnly}
         settingsPage={settingsPage}
-        retry={() => retry((value) => value + 1)}
+        retry={() =>
+          retryServiceRead(() => {
+            setSessionPaused(false);
+            retry((value) => value + 1);
+          })
+        }
       />
     </WorkspaceFrame>
   );

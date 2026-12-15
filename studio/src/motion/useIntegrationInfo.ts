@@ -1,3 +1,4 @@
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { useEffect, useState } from "react";
 import { isIntegrationInfo, type IntegrationInfo } from "../../../shared/integration";
@@ -28,7 +29,7 @@ async function fetchIntegration(signal: AbortSignal): Promise<IntegrationInfo> {
     "/connect/integration",
   ]) {
     try {
-      const response = await fetch(endpoint, { signal: combined });
+      const response = await serviceFetch(endpoint, { signal: combined });
       if (!response.ok) continue;
       const value = (await response.json()) as IntegrationInfo;
       if (combined.aborted || epoch !== getPrivateCacheEpoch())

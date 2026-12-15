@@ -1,3 +1,4 @@
+import { serviceRoutePath } from '../../../shared/motion-service-url';
 import { useEffect, useRef } from 'react';
 import type { TimelineElement } from '../player/store/timelineElement';
 import type { TimelineEditCallbacks } from '../player/components/timelineCallbacks';
@@ -27,11 +28,11 @@ function savedLocks(
   if (!iframe.contentDocument) {
     const { clipManifest } = usePlayerStore.getState();
     if (!isCurrentIsolatedManifest(iframe, clipManifest)
-        || new URL(iframe.src).pathname !== previewPath) return null;
+        || serviceRoutePath(new URL(iframe.src).pathname) !== previewPath) return null;
     return elements.filter(element => element.timelineLocked);
   }
 
-  if (new URL(iframe.contentDocument.URL).pathname !== previewPath) return null;
+  if (serviceRoutePath(new URL(iframe.contentDocument.URL).pathname) !== previewPath) return null;
   const resolved = elements.map(element => ({
     element, node: findTimelineElementInIframe(iframe, element, activeCompPath),
   }));
@@ -52,8 +53,8 @@ export function useTimelineSessionLocks({ projectId, activeCompPath, elements, i
     // still hold the old elements, even after that effect has run.
     if (usePlayerStore.getState().elements !== elements) return;
     const path = activeCompPath || 'index.html';
-    const previewPath = buildProjectApiPath(projectId, path === 'index.html'
-      ? '/preview' : `/preview/comp/${encodePreviewPath(path)}`);
+    const previewPath = serviceRoutePath(buildProjectApiPath(projectId, path === 'index.html'
+      ? '/preview' : `/preview/comp/${encodePreviewPath(path)}`));
     const key = JSON.stringify([projectId, path]);
     if (initialized.current.has(key)) return;
     const locked = savedLocks(iframe, previewPath, elements, activeCompPath);

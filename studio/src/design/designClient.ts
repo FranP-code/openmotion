@@ -1,3 +1,4 @@
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import { clickMotionDownload, motionPortalContainer } from "../utils/motionDomTarget";
 import {
   designRoutes,
@@ -31,7 +32,7 @@ export function makeRequestId(prefix = "design") {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await serviceFetch(url, {
     ...init,
     headers: {
       ...(init?.body && !(init.body instanceof FormData)
@@ -258,7 +259,7 @@ export const designClient = {
     input: { format: DesignExportFormat; versionId?: string | null; filePath?: string | null },
   ) => {
     const target = motionPortalContainer();
-    const res = await fetch(designRoutes.exportProject(id), {
+    const res = await serviceFetch(designRoutes.exportProject(id), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),

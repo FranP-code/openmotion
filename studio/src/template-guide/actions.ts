@@ -1,3 +1,6 @@
+import { guideLibraryPath } from "./guideService";
+import { serviceBase, serviceInstallUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import { motionLocalStorage } from "../motion/storage";
 import {
   parseTemplateGuideDraft,
@@ -48,10 +51,9 @@ export async function handleGuideAction(
 ) {
   if (!/^[a-z][a-z0-9-]+$/.test(id)) throw new Error("INVALID_TEMPLATE_ID");
   const key = guideDraftKey(id);
-  if (action === "library")
-    return { url: `${location.origin}/?templates=1&template=${encodeURIComponent(id)}` };
+  if (action === "library") return { url: location.origin + guideLibraryPath(id) };
   if (action === "download") {
-    const response = await fetch(`/api/template-source/${encodeURIComponent(id)}/motion.md`);
+    const response = await serviceFetch(`/api/template-source/${encodeURIComponent(id)}/motion.md`);
     if (!response.ok) throw new Error("GUIDE_DOCUMENT_UNAVAILABLE");
     const { blob, filename } = await prepareMotionDocumentDownload(response);
     const url = URL.createObjectURL(blob),
@@ -88,9 +90,8 @@ export async function handleGuideAction(
     return true;
   }
   if (action === "copy") {
-    const installUrl = getCachedCloudDisklessMode()
-      ? `${location.origin.replace(/\/+$/, "")}/install.md`
-      : undefined;
+    const installUrl =
+      serviceBase() || getCachedCloudDisklessMode() ? serviceInstallUrl() : undefined;
     const text =
       formatTemplatePrompt({ id, title: template.title }, locale, installUrl) +
       (draft

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useEffect, useRef, type ComponentPropsWithoutRef } from "react";
 
 // Website artwork can wait on remote hosts even though its URL is local.
@@ -73,7 +74,7 @@ export function BrandArtworkImage({
       active = true;
       queue.inFlight++;
       stop();
-      node.src = src;
+      node.src = serviceUrl(src);
     };
     finish.current = release;
     stop = observeVisibility(node, (visible) => {

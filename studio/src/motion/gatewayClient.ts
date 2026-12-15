@@ -1,3 +1,4 @@
+import { mountedServiceSession, serviceFetch } from "./runtime/diagnosticRequests";
 import type { GatewayStatus, Model, GenerationJob, GenerateInput } from "../../../shared/gateway";
 import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { classifyAuthFailure, reportAuthFailure } from "./sessionIntents";
@@ -48,7 +49,7 @@ export function invalidateGatewayCache(): void {
 subscribePrivateCacheInvalidation(invalidateGatewayCache);
 
 function requestMotionApi(path: string, method: string, body: unknown) {
-  return fetch("/motion-api/" + path, {
+  return serviceFetch("/motion-api/" + path, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -98,6 +99,7 @@ export async function gatewayRequest<T>(
     const authRecovery = classifyAuthFailure(response.status, data, message, code);
     const isMutating = method.toUpperCase() !== "GET" && method.toUpperCase() !== "HEAD";
     if (
+      !mountedServiceSession() &&
       authRecovery &&
       (authRecovery.kind === "auth_unavailable" || (isMutating && !options?.suppressAuthRecovery))
     ) {

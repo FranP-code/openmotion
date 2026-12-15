@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { motionLocalStorage } from "../../motion/storage";
 import type { SourceInfo } from "./thumbnailSourcePool";
 
@@ -116,7 +117,7 @@ export const storedVersion = (source: string) =>
   quietly(async (): Promise<StoredSource | undefined> => {
     const etag = loadIndex().etags[await digest(source)];
     if (!etag) return undefined;
-    const response = await fetch(source, {
+    const response = await serviceFetch(source, {
       headers: { Range: "bytes=0-0", "If-None-Match": etag },
     });
     await response.body?.cancel();

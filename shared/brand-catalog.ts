@@ -1,3 +1,4 @@
+import { serviceUrl } from "./motion-service-url.ts";
 import { brandKitShowcase, type BrandSample } from "./brand-kit.ts";
 
 export type BrandCatalogEntry = {
@@ -30,4 +31,6 @@ export const brandCatalogFile = (
   id: string,
   file: "poster.svg" | "style-cover.svg" | "showcase" | "cover" | "favicon",
 ) =>
-  `/motion-api/brand-kits/catalog/${encodeURIComponent(id)}/${file}?v=${file === "showcase" ? brandCatalogShowcaseRevision : file === "poster.svg" ? brandKitShowcase.revision : brandCoverRevision}`;
+  serviceUrl(
+    `/motion-api/brand-kits/catalog/${encodeURIComponent(id)}/${file}?v=${file === "showcase" ? brandCatalogShowcaseRevision : file === "poster.svg" ? brandKitShowcase.revision : brandCoverRevision}`,
+  );

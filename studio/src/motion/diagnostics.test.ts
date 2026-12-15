@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let diagnostics: typeof import("./runtime/diagnostics");
-let request: typeof import("./runtime/diagnosticRequests");
+let request: typeof import("./runtime/diagnosticFetch");
 let stop: () => void;
 beforeEach(async () => {
   vi.resetModules();
@@ -19,7 +19,7 @@ beforeEach(async () => {
     vi.fn(async () => new Response("ok")),
   );
   diagnostics = await import("./runtime/diagnostics");
-  request = await import("./runtime/diagnosticRequests");
+  request = await import("./runtime/diagnosticFetch");
   stop = diagnostics.initializeDiagnostics();
   await diagnostics.flushBrowserDiagnostics();
   vi.clearAllMocks();

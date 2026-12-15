@@ -1,3 +1,4 @@
+import { serviceEvents } from "../motion/runtime/diagnosticRequests";
 import { getPrivateSwrIdentity, subscribePrivateCacheInvalidation } from "../motion/swrCache";
 import { trackSourceReadStream } from "../utils/confirmedTextSources";
 import { hasEditorOpeningPreload, leaveEditorOpening, noteOpeningConnection, noteOpeningFileChange, watchOpeningDeadline } from "../utils/editorOpeningValidation";
@@ -90,16 +91,7 @@ interface ExternalFileChangeCoordinatorOptions {
     affectedCompositions: readonly string[] | null,
     ownWrite?: { token: string; version: string },
   ) => void;
-  /**
-   * Called alongside `reloadPreview`/`refreshFileViews` on every accepted
-   * external change. The file tree (`useFileTree`) is only ever refreshed
-   * from Studio's OWN file operations (create/delete/rename/upload) — an
-   * external change (an agent writing outside Studio) reloads the preview
-   * and the SDK session but, without this, never the listing. A composition
-   * an agent removed or replaced then stays in the tree until the user does
-   * a Studio-side file op or reloads the tab; clicking it opens a session
-   * that can never resolve (`reason: "absent"`, proven stale-tree 2026-09-23).
-   */
+  // External edits bypass Studio file operations, so the tree must refresh alongside the preview.
   refreshFileTree?: () => void | Promise<void>;
   /** Refresh the server-backed history view when another actor changes history without a file event. */
   onHistoryChanged?: (writeToken?: string) => void | Promise<void>;
@@ -165,7 +157,7 @@ export function sseFileChangeChannel(
   function connect() {
     let revision: string | null = null;
     const bootstrap = project && hasEditorOpeningPreload(project);
-    const eventSource = new EventSource(bootstrap ? url + "&openingHead=1" : url);
+    const eventSource = serviceEvents(bootstrap ? url + "&openingHead=1" : url);
     // Ignore queued deliveries from a replaced stream (offline, project switch,
     // or StrictMode replay), even when the new editor has the same project ID.
     const listen = (type: string, handler: (delivery: Event) => void) => eventSource.addEventListener(type, event => {

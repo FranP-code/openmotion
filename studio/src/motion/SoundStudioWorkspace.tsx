@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import "./assets.css";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -579,8 +580,7 @@ export function SoundStudioWorkspace({
       : undefined,
   );
 
-  // Seed parameter drafts once per draftKey transition (e.g. cross-tab starter or Recreate),
-  // splitting structured fields from raw Advanced JSON so local JSON edits never leak into values.
+  // Seed once per draftKey so local JSON edits stay separate from structured values.
   useEffect(() => {
     if (seededDraftKeyRef.current === currentDraftKey) return;
     if (!draft.parameters || Object.keys(draft.parameters).length === 0) {
@@ -1270,7 +1270,7 @@ export function SoundStudioWorkspace({
           <Tooltip label={t("Download")}>
             <a
               className="om-nav-item om-sound-row-action"
-              href={track.downloadUrl}
+              href={serviceUrl(track.downloadUrl)}
               download
               aria-label={t("Download")}
               onClick={onDownload}

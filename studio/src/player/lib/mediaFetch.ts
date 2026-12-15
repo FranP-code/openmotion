@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { captureBrowserException } from "@openmotion/observability/browser";
 
 export type MediaReader = "probe" | "thumbnail";
@@ -149,7 +150,7 @@ async function typedFetch(
 ): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(input, { ...sent, signal: request.signal });
+    response = await serviceFetch(input, { ...sent, signal: request.signal });
   } catch (error) {
     request.done();
     throw request.failure(error, asked);

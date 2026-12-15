@@ -1,3 +1,4 @@
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { trackStudioClick, trackVersionHistoryResult } from "./editorTracking";
 import { Tooltip } from "../components/ui/Tooltip";
@@ -36,17 +37,20 @@ export async function historyRequest<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/history${action}`, {
-    method: body ? "POST" : "GET",
-    ...(body
-      ? {
-          headers: { "Content-Type": "application/json", ...studioWriteHeaders() },
-          body: JSON.stringify(body),
-        }
-      : {}),
-    signal,
-    cache: "no-store",
-  });
+  const response = await serviceFetch(
+    `/api/projects/${encodeURIComponent(projectId)}/history${action}`,
+    {
+      method: body ? "POST" : "GET",
+      ...(body
+        ? {
+            headers: { "Content-Type": "application/json", ...studioWriteHeaders() },
+            body: JSON.stringify(body),
+          }
+        : {}),
+      signal,
+      cache: "no-store",
+    },
+  );
   const data = await response.json();
   if (!response.ok) throw new Error(data?.error || "Could not read version history");
   return data as T;

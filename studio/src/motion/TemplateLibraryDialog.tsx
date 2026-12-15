@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { IconButton } from "open-design-ui/icon-button";
 import { CategoryStrip } from "./CategoryStrip";
 import { TemplateIndustryMenu } from "./TemplateIndustryMenu";
@@ -181,7 +183,7 @@ function DetailMedia({ template }: { template: GalleryTemplate }) {
       {template.previewUrl && !failed && (
         <video
           key={attempt}
-          src={template.previewUrl}
+          src={serviceUrl(template.previewUrl)}
           controls
           autoPlay
           muted
@@ -842,8 +844,7 @@ export function TemplateLibraryDialog(props: Props) {
   );
   const currentSearchContext = useRef(searchContext);
   currentSearchContext.current = searchContext;
-  // A search id belongs to exactly one keyword: once the box holds something else, events stop carrying it.
-  // The list state is read when a handler, timer or effect fires, not when it was scheduled.
+  // Read the latest list when tracking so a stale search id cannot follow the next query.
   const galleryItems = blackFriday ? campaignItems : visible;
   const mountedItems = progressive ? galleryItems.slice(0, limit) : galleryItems;
   const mountedKey = mountedItems.map((item) => item.id).join(",");
@@ -877,8 +878,7 @@ export function TemplateLibraryDialog(props: Props) {
       ...currentSearchContext.current.read(),
     };
   }, []);
-  // One search report per settled query: 500 ms after typing stops, or right before the user acts on the results,
-  // and never mid-composition or before the catalogue has loaded. Each new keyword gets a new search id.
+  // Defer search reporting until composition and catalog loading have settled.
   const settleSearch = () => {
     const keyword = normalizedTemplateQuery(query);
     if (!keyword) {
@@ -1569,7 +1569,7 @@ export function TemplateLibraryDialog(props: Props) {
     let errorCode = "FETCH_ERROR";
     setDownloading(true);
     try {
-      const response = await fetch(template.motionDocumentUrl, { credentials: "omit" });
+      const response = await serviceFetch(template.motionDocumentUrl, { credentials: "omit" });
       if (!response.ok) {
         errorCode = `HTTP_${response.status}`;
         throw new Error(`Download HTTP ${response.status}`);
@@ -2166,7 +2166,7 @@ export function TemplateLibraryDialog(props: Props) {
                     {preview.posterUrl && (
                       <img
                         className={styles.ambient}
-                        src={preview.posterUrl}
+                        src={serviceUrl(preview.posterUrl)}
                         alt=""
                         aria-hidden="true"
                       />
@@ -2621,7 +2621,7 @@ export function TemplateLibraryDialog(props: Props) {
                       {preview.projectFileUrl && (
                         <div className={styles.projectActions}>
                           <a
-                            href={preview.projectFileUrl}
+                            href={serviceUrl(preview.projectFileUrl)}
                             target="_blank"
                             rel="noreferrer"
                             onClick={() =>
@@ -2668,7 +2668,7 @@ export function TemplateLibraryDialog(props: Props) {
                                   />
                                 )}
                                 <a
-                                  href={preview.motionGuideUrl}
+                                  href={serviceUrl(preview.motionGuideUrl)}
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={() =>

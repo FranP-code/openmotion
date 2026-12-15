@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { clickMotionDownload, motionPortalContainer } from "../utils/motionDomTarget";
 import { IconButton } from "open-design-ui/icon-button";
 import * as tracking from "./pageTracking";
@@ -25,9 +26,7 @@ type ExportResult = { downloadUrl: string; filename: string; projects: { project
 type LifecycleAction = "trash" | "restore" | "delete";
 type ProjectTarget = { projectId: string; title: string };
 type LifecycleRequest = ProjectTarget & { requestId: string };
-type RenameDraft = {
-  projectId: string;
-  title: string;
+type RenameDraft = ProjectTarget & {
   expectedTitle: string;
   returnFocus: HTMLElement | null;
 };
@@ -90,7 +89,7 @@ export function useProjectArchives(
   const downloadTarget = motionPortalContainer();
   const download = (result: ExportResult) => {
     const link = document.createElement("a");
-    link.href = result.downloadUrl;
+    link.href = serviceUrl(result.downloadUrl);
     link.download = result.filename;
     clickMotionDownload(link, downloadTarget);
   };
