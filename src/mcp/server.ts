@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "./public-urls.ts";
 import { Server } from "@modelcontextprotocol/server";
 import { createToolRegistry } from "../../shared/mcp-registry.ts";
 import {
@@ -33,6 +34,7 @@ export interface CreatePerRequestMcpServerOptions {
   sessionState: McpSessionState | null;
   dispatcher: McpToolDispatcher;
   publicOrigin: string;
+  serviceBase?: string;
   templatePresentation?: McpTemplatePresentation | null;
   onBindSelection?: (selection: { projectId: string; sessionId: string }) => Promise<void> | void;
 }
@@ -105,13 +107,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     ? [...(templatePresentation ? [templatePresentation.tool] : []), finalVideoTool]
     : [];
 
-  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), "phase1", extensions);
+  const { serviceUrl, studioUrl } = publicMcpUrls(options.publicOrigin, options.serviceBase);
+  const registry = createToolRegistry(cloudPhase1Tools(serviceUrl), "phase1", extensions);
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, "")} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = [
     registry.instructions,
     envLine,
-    cloudMcpLocalMigrationInstructions(options.publicOrigin),
-    cloudMcpPostAuthorizationInstructions(options.publicOrigin),
+    cloudMcpLocalMigrationInstructions(serviceUrl),
+    cloudMcpPostAuthorizationInstructions(studioUrl),
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -163,6 +163,7 @@ export interface ReadGameAssetResult {
 }
 
 export interface GameCatalogServiceOptions {
+  serviceBase?: string;
   runtimeRoot: string;
   publicOrigin?: string;
   gamePlayPublicOrigin?: string | null;

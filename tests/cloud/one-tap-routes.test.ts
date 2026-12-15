@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -27,52 +26,20 @@ import {
   type ApiEventBusPort,
   type ApiQueuesPort,
 } from "../../src/entrypoints/api.ts";
-import { parseConfig, type AppConfig } from "../../src/infra/config.ts";
+import {
+  makeConfig,
+  extractCookieValue,
+  sha256Hex,
+  PUBLIC_ORIGIN,
+  AMR_API_URL,
+  AMR_INTERNAL_ONE_TAP_URL,
+  INTERNAL_TOKEN,
+  ONE_TAP_INTERNAL_TOKEN,
+} from "./one-tap.fixture.ts";
 import { createAccountRoutes } from "../../src/routes/account.ts";
 import { MockModelGateway } from "../../src/services/mock-model-adapter.ts";
 import type { StoragePort } from "../../src/contracts/storage.ts";
 import type { Database } from "../../src/db/client.ts";
-
-const PUBLIC_ORIGIN = "https://app.open-design.ai";
-const AMR_API_URL = "https://amr-api.open-design.ai";
-const AMR_INTERNAL_ONE_TAP_URL = "http://amr-api.internal.svc.cluster.local:8080";
-const INTERNAL_TOKEN = "test-internal-s2s-token";
-const ONE_TAP_INTERNAL_TOKEN = "test-dedicated-onetap-s2s-token";
-
-function makeConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
-  return parseConfig({
-    NODE_ENV: "test",
-    WORKER_ROLE: "api",
-    APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
-    AUTH_MODE: "oidc",
-    OIDC_ISSUER: "https://amr-api.open-design.ai/oauth",
-    OIDC_CLIENT_ID: "openmotion-cloud-client",
-    OIDC_CLIENT_SECRET: "ephemeral-test-client-secret",
-    SESSION_SECRET: "0".repeat(32),
-    MODEL_GATEWAY_MODE: "mock",
-    OPENDESIGN_API_URL: AMR_API_URL,
-    OPENDESIGN_ONE_TAP_INTERNAL_URL: AMR_INTERNAL_ONE_TAP_URL,
-    OPENDESIGN_ONE_TAP_INTERNAL_TOKEN: ONE_TAP_INTERNAL_TOKEN,
-    OPENDESIGN_CONSOLE_URL: "https://open-design.ai/cloud",
-    OPENDESIGN_PRICING_URL: "https://open-design.ai/pricing",
-    OPENDESIGN_INTERNAL_API_TOKEN: INTERNAL_TOKEN,
-    DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/openmotion",
-    REDIS_URL: "redis://127.0.0.1:6379",
-    ...overrides,
-  });
-}
-
-function extractCookieValue(setCookieHeaders: string[], name: string): string | null {
-  for (const header of setCookieHeaders) {
-    const match = new RegExp(`^${name}=([^;]*)`).exec(header.trim());
-    if (match) return decodeURIComponent(match[1]);
-  }
-  return null;
-}
-
-function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
 
 const TRACKING_TEST_ENV: NodeJS.ProcessEnv = {
   OPENMOTION_TRACKING_ENABLED: "1",
@@ -171,10 +138,18 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.equal(noAmrRes.headers.get("cache-control"), "no-store");
   });
 
-  async function verifyOneTapFlow(origin: string) {
+  async function verifyOneTapFlow(origin: string, mounted = false) {
     const config =
       origin === PUBLIC_ORIGIN
-        ? makeConfig()
+        ? makeConfig(
+            mounted
+              ? {
+                  MOTION_PUBLIC_BASE_PATH: "/motion/_svc",
+                  AUTH_COOKIE_PREFIX: "omm_",
+                  AUTH_COOKIE_PATH: "/motion",
+                }
+              : {},
+          )
         : makeConfig({
             OIDC_TRUSTED_HOSTS: JSON.stringify([
               {
@@ -302,6 +277,21 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
       }),
     );
 
+    if (mounted) {
+      const notice = await app.request("/auth/upgrade-handoff?requireAuth=1", {
+        headers: { accept: "text/html" },
+      });
+      assert.equal(notice.status, 401);
+      const html = await notice.text();
+      assert.ok(html.includes('href="/motion/_svc/design-system/ui.css"'));
+      assert.ok(
+        html.includes(
+          'href="/motion/_svc/auth/login?returnTo=%2Fmotion%2F_svc%2Fauth%2Fupgrade-handoff',
+        ),
+      );
+      assert.ok(html.includes('href="/motion"'));
+    }
+
     // 1. CSRF Origin rejection on challenge
     const badOriginChallenge = await app.request(origin + "/auth/one-tap/challenge", {
       method: "POST",
@@ -348,12 +338,15 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     });
 
     const challengeCookies = challengeRes.headers.getSetCookie();
-    const expectedCookieName = oneTapChallengeCookieName("otc_motion_123");
+    const expectedCookieName = oneTapChallengeCookieName("otc_motion_123").replace(
+      /^om_/,
+      mounted ? "omm_" : "om_",
+    );
     const ctxHeader = challengeCookies.find((h) => h.startsWith(`${expectedCookieName}=`))!;
     assert.ok(ctxHeader, "Expected per-challenge om_onetap_ctx_* cookie");
     assert.ok(ctxHeader.includes("HttpOnly"));
     assert.ok(ctxHeader.includes("SameSite=Lax"));
-    assert.ok(ctxHeader.includes("Path=/auth"));
+    assert.ok(ctxHeader.includes(mounted ? "Path=/motion;" : "Path=/auth;"));
     assert.ok(ctxHeader.includes("Secure"));
     assert.doesNotMatch(ctxHeader, /(?:^|;)\s*Domain=/i);
     assert.ok(ctxHeader.includes("Max-Age=900"));
@@ -406,7 +399,10 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.equal(exchangeRes.headers.get("cache-control"), "no-store");
     const exchangeCookies = exchangeRes.headers.getSetCookie();
     for (const cookie of exchangeCookies) assert.doesNotMatch(cookie, /(?:^|;)\s*Domain=/i);
-    const sessionToken = extractCookieValue(exchangeCookies, SESSION_COOKIE_NAME)!;
+    if (mounted)
+      for (const cookie of exchangeCookies) assert.match(cookie, /^omm_.*; Path=\/motion;/);
+    const sessionName = mounted ? "omm_session" : SESSION_COOKIE_NAME;
+    const sessionToken = extractCookieValue(exchangeCookies, sessionName)!;
     assert.ok(sessionToken && sessionToken.length >= 32);
     const clearedCtx = exchangeCookies.find((h) => h.startsWith(`${expectedCookieName}=`))!;
     assert.ok(
@@ -431,7 +427,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
 
     // 5. GET /auth/me exposes user.appUserId
     const meRes = await app.request(origin + "/auth/me", {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      headers: { Cookie: `${sessionName}=${sessionToken}` },
     });
     assert.equal(meRes.status, 200);
     assert.equal(meRes.headers.get("cache-control"), "no-store");
@@ -441,7 +437,7 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
 
     // 6. GET /motion-api/account/summary exposes user.appUserId
     const summaryRes = await app.request(origin + "/motion-api/account/summary", {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      headers: { Cookie: `${sessionName}=${sessionToken}` },
     });
     assert.equal(summaryRes.status, 200);
     const summaryBody = (await summaryRes.json()) as {
@@ -451,6 +447,8 @@ describe("Same-Origin Google One Tap & Upgrade Handoff Routes", () => {
     assert.equal(summaryBody.user.appUserId, "usr_app_777");
   }
 
+  it("scopes mounted One Tap challenge, exchange and session cookies", () =>
+    verifyOneTapFlow(PUBLIC_ORIGIN, true));
   it("runs full challenge -> exchange -> session projection -> /auth/me & account/summary with appUserId", () =>
     verifyOneTapFlow(PUBLIC_ORIGIN));
   it("uses the mapped host for One Tap challenge, exchange, and session resolution", () =>

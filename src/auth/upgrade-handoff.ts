@@ -245,6 +245,7 @@ function escapeHtmlText(value: string): string {
 const UPGRADE_NOTICE_STYLESHEET_PATH = "/design-system/ui.css";
 
 export function renderUpgradeHandoffNoticeHtml(options: {
+  serviceBase?: string;
   title: string;
   heading: string;
   message: string;
@@ -265,7 +266,7 @@ export function renderUpgradeHandoffNoticeHtml(options: {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${escapeHtmlText(options.title)}</title>
-    <link rel="stylesheet" href="${UPGRADE_NOTICE_STYLESHEET_PATH}" />
+    <link rel="stylesheet" href="${options.serviceBase ?? ""}${UPGRADE_NOTICE_STYLESHEET_PATH}" />
     <style>
       body { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: var(--motion-space-24) var(--motion-space-16); background: var(--motion-shell); }
       main { width: 100%; max-width: 440px; padding: var(--motion-space-28) var(--motion-space-32); border: 1px solid var(--motion-border); border-radius: var(--motion-radius-lg); background: var(--motion-raised); box-shadow: var(--motion-shadow-md); text-align: center; }
@@ -287,8 +288,9 @@ export function renderUpgradeHandoffNoticeHtml(options: {
 </html>`;
 }
 
-export function renderUpgradeHandoffUnavailableHtml(retryPath: string): string {
+export function renderUpgradeHandoffUnavailableHtml(retryPath: string, serviceBase = ""): string {
   return renderUpgradeHandoffNoticeHtml({
+    serviceBase,
     title: "OpenDesign Account Verification Required",
     heading: "Unable to verify billing handoff",
     message:

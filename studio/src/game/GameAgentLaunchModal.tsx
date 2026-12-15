@@ -106,8 +106,7 @@ export function GameAgentLaunchModal({
   const prompt = useMemo(() => {
     if (target.kind === "connect") {
       return buildGameConnectPrompt({
-        mcpUrl: endpoints.mcpUrl,
-        installGuideUrl: endpoints.installGuideUrl,
+        ...endpoints,
         clientId,
         locale: promptLocale,
       });

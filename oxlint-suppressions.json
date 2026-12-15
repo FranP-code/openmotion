@@ -1978,7 +1978,7 @@
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 16
+      "count": 15
     }
   },
   "src/auth/session.ts": {
@@ -2019,7 +2019,7 @@
       "count": 20
     },
     "od/no-swallowed-catch": {
-      "count": 11
+      "count": 10
     }
   },
   "src/entrypoints/worker.ts": {
@@ -2167,9 +2167,6 @@
     }
   },
   "src/services/catalog-service.ts": {
-    "od/no-api-path-literal": {
-      "count": 6
-    },
     "od/no-product-token": {
       "count": 4
     },
@@ -2197,9 +2194,6 @@
     }
   },
   "src/services/game-catalog-service.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -2221,9 +2215,6 @@
     }
   },
   "src/services/project-archive-service.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    },
     "od/no-product-token": {
       "count": 5
     },
@@ -2306,7 +2297,7 @@
       "count": 1
     },
     "od/no-api-path-literal": {
-      "count": 5
+      "count": 4
     },
     "od/no-process-env": {
       "count": 1
@@ -2405,16 +2396,13 @@
     }
   },
   "src/studio/routes/media.ts": {
-    "od/no-api-path-literal": {
-      "count": 1
-    },
     "od/no-swallowed-catch": {
       "count": 7
     }
   },
   "src/studio/routes/preview.ts": {
     "od/no-api-path-literal": {
-      "count": 6
+      "count": 4
     },
     "od/no-product-token": {
       "count": 5
@@ -7341,9 +7329,6 @@
       "count": 2
     },
     "typescript/no-non-null-asserted-optional-chain": {
-      "count": 1
-    },
-    "unicorn/no-useless-spread": {
       "count": 1
     }
   },

@@ -115,6 +115,7 @@ export interface BundlePreviewOptions {
   readonly studioOrigin?: string;
   /** Serve large project scripts through the authorized, versioned asset base. */
   readonly cacheProjectScripts?: boolean;
+  readonly serviceBase?: string;
   readonly runtimeUrl?: string;
   readonly baseHref?: string;
   readonly gsapBaseUrl?: string;
@@ -163,8 +164,6 @@ function isProjectLocalMediaUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (isRelativeUrl(trimmed)) return true;
-  // Same-origin app paths (e.g. /api/projects/:id/preview/..., /motion-api/..., /assets/...),
-  // excluding protocol-relative external URLs (`//cdn.example.com/...`).
   return trimmed.startsWith("/") && !trimmed.startsWith("//");
 }
 
@@ -454,12 +453,17 @@ function joinJsChunks(chunks: readonly string[]): string {
     .join("\n");
 }
 
-function withRootPathsRelative(html: string, baseHref: string): string {
+const defaultPreviewBase = (project: VirtualProjectReader) =>
+  `/api/projects/${encodeURIComponent(project.projectId)}/preview/`;
+
+function withRootPathsRelative(html: string, baseHref: string, serviceBase = ""): string {
   const normalizedBase = baseHref.endsWith("/") ? baseHref : `${baseHref}/`;
   return html.replace(
     /\b(src|href|poster|data-composition-src)\s*=\s*(["'])\/(?!\/|api\/|__hyperframes|motion-api\/|design-api\/)([^"']*)\2/gi,
-    (_full, attr: string, quote: string, rest: string) =>
-      `${attr}=${quote}${normalizedBase}${rest}${quote}`,
+    (full, attr: string, quote: string, rest: string) =>
+      serviceBase && rest.startsWith(serviceBase.slice(1) + "/")
+        ? full
+        : `${attr}=${quote}${normalizedBase}${rest}${quote}`,
   );
 }
 
@@ -505,8 +509,8 @@ function withRootImportMap(html: string, base: string): string {
   }
 }
 
-function withPreviewBase(html: string, baseHref: string): string {
-  const mapped = withRootImportMap(withRootPathsRelative(html, baseHref), baseHref);
+function withPreviewBase(html: string, baseHref: string, serviceBase = ""): string {
+  const mapped = withRootImportMap(withRootPathsRelative(html, baseHref, serviceBase), baseHref);
   const doc = parseHTMLContent(mapped);
   const base = doc.querySelector("base[href]");
   if (!base) return injectTagsAtHeadStart(mapped, `<base href="${baseHref}">`);
@@ -936,10 +940,7 @@ async function applyStudioPreviewAugmentations(
     : out;
 }
 
-/**
- * Pure in-memory equivalent of `@hyperframes/core`'s `bundleToSingleHtml` + Studio preview
- * augmentations. Performs ZERO local filesystem reads or writes.
- */
+/** Bundle a Studio preview in memory without local filesystem access. */
 export async function bundlePreviewInMemory(
   project: VirtualProjectReader,
   options: BundlePreviewOptions = {},
@@ -949,8 +950,7 @@ export async function bundlePreviewInMemory(
   if (rawEntry === null) return null;
 
   const runtimeUrl = options.runtimeUrl ?? "/api/runtime.js";
-  const baseHref =
-    options.baseHref ?? `/api/projects/${encodeURIComponent(project.projectId)}/preview/`;
+  const baseHref = options.baseHref ?? defaultPreviewBase(project);
   const gsapBaseUrl = resolvePreviewGsapBaseUrl(options.gsapBaseUrl);
 
   // If entry is a <template> sub-composition, mount it inside index.html shell if present.
@@ -1231,7 +1231,7 @@ export async function bundlePreviewInMemory(
   ensurePreviewMediaCrossOrigin(document, Boolean(options.capture));
 
   let html = document.toString();
-  html = withPreviewBase(html, baseHref);
+  html = withPreviewBase(html, baseHref, options.serviceBase);
   html = await applyDeterministicFonts(html, options);
   html = ensureHfIds(html);
   html = await applyStudioPreviewAugmentations(html, project, entryFile, {
@@ -1284,8 +1284,7 @@ export async function buildSubCompositionHtmlInMemory(
   if (rawComp === null) return null;
 
   const runtimeUrl = options.runtimeUrl ?? "/api/runtime.js";
-  const baseHref =
-    options.baseHref ?? `/api/projects/${encodeURIComponent(project.projectId)}/preview/`;
+  const baseHref = options.baseHref ?? defaultPreviewBase(project);
   const gsapBaseUrl = resolvePreviewGsapBaseUrl(options.gsapBaseUrl);
   const stamped = ensureHfIds(rawComp);
 
@@ -1379,7 +1378,7 @@ export async function buildSubCompositionHtmlInMemory(
 
   let html = `<!DOCTYPE html>\n${htmlOpen}\n<head>\n${headContent}\n</head>\n${bodyOpen}\n<script>window.__timelines=window.__timelines||{};</script>\n${rewrittenContent}\n</body>\n</html>`;
 
-  html = withPreviewBase(html, baseHref);
+  html = withPreviewBase(html, baseHref, options.serviceBase);
   html = await applyDeterministicFonts(html, options);
   html = ensureHfIds(html);
   html = await applyStudioPreviewAugmentations(html, project, compPath, {
