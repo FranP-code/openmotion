@@ -1,3 +1,4 @@
+import { serviceRoutePath, serviceUrl } from "../../../shared/motion-service-url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "../components/ui/Skeleton";
 import { CoverPlaceholder } from "../components/ui/CoverPlaceholder";
@@ -6,7 +7,7 @@ const VIRTUAL_WIDTH = 960;
 const VIRTUAL_HEIGHT = 600;
 
 function withThumbParam(src: string): string {
-  if (!src.startsWith("/motion-api/design/")) return src;
+  if (!serviceRoutePath(src).startsWith("/motion-api/design/")) return src;
   return src.includes("?") ? `${src}&thumb=1` : `${src}?thumb=1`;
 }
 
@@ -31,7 +32,7 @@ export function ScaledPreviewThumb({
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const waitForReady = brandedFallback && src?.startsWith("/motion-api/design/catalog/templates/");
+  const waitForReady = brandedFallback && serviceRoutePath(src).startsWith("/motion-api/design/catalog/templates/");
   const thumbSrc = useMemo(
     () => (src ? withThumbParam(src) + (waitForReady ? "&thumbReady=1" : "") : ""),
     [src, waitForReady],
@@ -124,7 +125,7 @@ export function ScaledPreviewThumb({
         <iframe
           ref={iframeRef}
           title={title}
-          src={thumbSrc}
+          src={serviceUrl(thumbSrc)}
           loading="lazy"
           sandbox="allow-scripts"
           tabIndex={-1}

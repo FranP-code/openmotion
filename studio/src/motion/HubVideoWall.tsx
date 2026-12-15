@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -25,7 +26,7 @@ const motionDocuments: Record<string, string> = Object.fromEntries(Object.entrie
   .map(([path, url]) => [path.split('/').pop()!.replace(/\.md$/, ''), url]));
 
 /** The X mark tinted by the surrounding text color. */
-const xMark = <span className="om-hub-x-mark" aria-hidden="true" style={{ ['--mark' as string]: `url(${designSystemAsset(platformIcons.x)})` }} />;
+const XMark = () => <span className="om-hub-x-mark" aria-hidden="true" style={{ ['--mark' as string]: `url(${designSystemAsset(platformIcons.x)})` }} />;
 
 /** Same clamp as template cards so the waterfall keeps their rhythm. */
 const aspect = (video: HubVideo) => { const [w, h] = video.ratio.split('/').map(Number); return Math.max(0.8, Math.min(1.9, w / h)); };
@@ -99,7 +100,7 @@ export function HubVideoWall({ hubId, signedIn, videos, title, query = '' }: { h
 
   return <section className="om-hub-videos" aria-label={t('Made with {model}', { model: title })}>
     <div className="om-discovery-heading"><div className="om-hub-video-title">
-      <h2 className="om-subtitle">{t('Made with {model}', { model: title })}</h2><span className="om-hub-video-sort">{xMark}{t('Ranked by X popularity')}</span>
+      <h2 className="om-subtitle">{t('Made with {model}', { model: title })}</h2><span className="om-hub-video-sort"><XMark />{t('Ranked by X popularity')}</span>
     </div>
       <div className="om-hub-video-filters">
       <nav className="om-choice-tabs" aria-label={t('Filter videos')}>{tabs.map(([id, label]) => <Button variant="plain" key={id} className="om-nav-item" aria-pressed={filter === id}
@@ -116,7 +117,7 @@ export function HubVideoWall({ hubId, signedIn, videos, title, query = '' }: { h
           <div className="om-gallery-poster" data-loaded="true"><img src={video.poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /></div>
           <span className="om-gallery-card-shade" />
           <span className="om-gallery-card-top"><span>{video.variant}</span>{video.code && <span>{t('Made in code')}</span>}<span>{t('{value}s', { value: video.duration })}</span></span>
-          {video.platform === 'x' && <span className="om-hub-video-heat" aria-label={t('{count} views on X', { count: compact.format(video.views) })}>{xMark}<RemixIcon name="eye-line" size={12} />{compact.format(video.views)}</span>}
+          {video.platform === 'x' && <span className="om-hub-video-heat" aria-label={t('{count} views on X', { count: compact.format(video.views) })}><XMark /><RemixIcon name="eye-line" size={12} />{compact.format(video.views)}</span>}
           <span className="om-gallery-card-bottom">
             <span className="om-gallery-avatar" aria-hidden="true">{video.authorName.slice(0, 1).toUpperCase()}{video.avatar && <img src={video.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" />}</span>
             <span className="om-gallery-card-caption"><strong>{t(video.title)}</strong><small>{video.author}{video.platform === 'x' && <> · {t('{count} views', { count: compact.format(video.views) })}</>}</small></span>
@@ -175,7 +176,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
     track('download_guide', { video: video.id });
     setDownloading(true);
     try {
-      const response = await fetch(url); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const response = await serviceFetch(url); if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const href = URL.createObjectURL(await response.blob());
       const link = document.createElement('a'); link.href = href; link.download = 'motion.md'; link.click();
       setTimeout(() => URL.revokeObjectURL(href), 60_000);
@@ -258,7 +259,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
                 <Tooltip withinDialog wrap label={t('Source')}><a className={styles.sourceLink} href={video.post} target="_blank" rel="noreferrer" onClick={() => track('view_source', { video: video.id })} aria-label={t('Source')}><MotionIcon name="arrow-up-right" size={18} /></a></Tooltip>
               </div>
               <section className={styles.reviewResources} aria-label={t('Video info')}>
-                <a className={`om-text-link ${styles.repositoryLink}`} data-quiet href={video.post} target="_blank" rel="noreferrer" onClick={() => track('view_source', { video: video.id })}>{video.platform === 'x' ? <>{xMark}{t('View on X')}</> : <><MotionIcon name="arrow-up-right" size={16} />{t('View original')}</>}</a>
+                <a className={`om-text-link ${styles.repositoryLink}`} data-quiet href={video.post} target="_blank" rel="noreferrer" onClick={() => track('view_source', { video: video.id })}>{video.platform === 'x' ? <><XMark />{t('View on X')}</> : <><MotionIcon name="arrow-up-right" size={16} />{t('View original')}</>}</a>
                 <div className={styles.reviewResourceActions}>{motionDocuments[video.id] && <Tooltip withinDialog wrap label="motion.md" description={t('Download the shot and motion notes.')}>
                   <Button variant="plain" className={`om-text-link ${styles.repositoryLink}`} data-quiet disabled={downloading} onClick={() => void downloadMotion()}><MotionIcon name="download" size={17} />{t(downloading ? 'Downloading…' : 'Download motion.md')}</Button>
                 </Tooltip>}</div>
@@ -270,7 +271,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
                     <div><dt>{t('Video purpose')}</dt><dd><span className="om-badge">{t(video.category)}</span></dd></div>
                     <div><dt>{t('Motion style')}</dt><dd><span className="om-badge">{t(video.code ? 'Made in code' : 'Interactive recording')}</span></dd></div>
                     <div><dt>{t('Creation models')}</dt><dd><span className="om-badge">{title} {video.variant}</span></dd></div>
-                    {video.platform === 'x' && <div><dt>{t('X popularity')}</dt><dd className="om-hub-video-views">{xMark}<RemixIcon name="eye-line" size={14} />{new Intl.NumberFormat(locale).format(video.views)}</dd></div>}
+                    {video.platform === 'x' && <div><dt>{t('X popularity')}</dt><dd className="om-hub-video-views"><XMark /><RemixIcon name="eye-line" size={14} />{new Intl.NumberFormat(locale).format(video.views)}</dd></div>}
                   </dl>
                   {video.palette.length > 0 && <div className={styles.reviewColors}>
                     <span>{t('Reference colors')}</span>
@@ -313,7 +314,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
             <div className="om-gallery-card-media"><Button variant="plain" className="om-gallery-cover" style={{ aspectRatio: aspect(item) }} aria-label={t('Preview video {title}', { title: t(item.title) })} onClick={() => { track('open_detail', { video: item.id, position: similar.indexOf(item) }); onChange(item.id); }}>
               <div className="om-gallery-poster" data-loaded="true"><img src={item.poster} alt="" loading="lazy" referrerPolicy="no-referrer" /></div>
               <span className="om-gallery-card-shade" />
-              {item.platform === 'x' && <span className="om-hub-video-heat">{xMark}<RemixIcon name="eye-line" size={12} />{compact.format(item.views)}</span>}
+              {item.platform === 'x' && <span className="om-hub-video-heat"><XMark /><RemixIcon name="eye-line" size={12} />{compact.format(item.views)}</span>}
               <span className="om-gallery-card-bottom"><span className="om-gallery-avatar" aria-hidden="true">{item.authorName.slice(0, 1).toUpperCase()}{item.avatar && <img src={item.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" />}</span><span className="om-gallery-card-caption"><strong>{t(item.title)}</strong><small>{item.author}</small></span></span>
             </Button></div>
           </article>)}</div>

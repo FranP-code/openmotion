@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useEffect, useRef, useState } from "react";
 
 /** A temporary, silent player layered over the retained gallery poster. */
@@ -22,7 +23,7 @@ export function AssetHoverVideo({
     const ready = () => window.clearTimeout(timeout);
     element.addEventListener("playing", ready);
     element.muted = true;
-    element.src = src;
+    element.src = serviceUrl(src);
     void element.play().catch(unavailable);
     return () => {
       cancelled = true;

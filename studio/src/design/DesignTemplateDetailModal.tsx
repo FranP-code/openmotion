@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Dialog } from "../components/ui/Dialog";
 import { Button } from "open-design-ui/button";
@@ -88,7 +89,7 @@ export function DesignTemplateDetailModal({
                 title=""
                 aria-hidden="true"
                 tabIndex={-1}
-                src={`${template.previewUrl}?thumb=1`}
+                src={serviceUrl(`${template.previewUrl}?thumb=1`)}
                 sandbox="allow-scripts"
                 className="om-media-detail-ambient om-design-tpl-ambient"
               />
@@ -128,7 +129,7 @@ export function DesignTemplateDetailModal({
                   <iframe
                     key={template.id}
                     title={template.title}
-                    src={template.previewUrl}
+                    src={serviceUrl(template.previewUrl)}
                     sandbox="allow-scripts allow-forms allow-popups"
                     className="om-design-iframe"
                   />

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { motionLocalStorage } from "./storage";
 import { useEffect, useRef } from "react";
 import { Button } from "open-design-ui/button";
@@ -86,7 +87,7 @@ export function TemplateCopiedHandoffCard({
             <a
               className="om-text-link"
               data-quiet
-              href={installUrl}
+              href={serviceUrl(installUrl)}
               target="_blank"
               rel="noreferrer"
             >
@@ -117,7 +118,7 @@ export function TemplateCopiedHandoffCard({
               <a
                 className="om-text-link"
                 data-quiet
-                href={installUrl}
+                href={serviceUrl(installUrl)}
                 target="_blank"
                 rel="noreferrer"
               >

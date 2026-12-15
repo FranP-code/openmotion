@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { isDesktopApp } from "../../utils/desktopHost";
 import { resolveDefaultPricingOrigin } from "./accountOffer";
 import { appendWebAttributionParams, getWebAttribution } from "../webAttribution";
@@ -89,7 +90,7 @@ export function campaignPricingHref(
   if (webAttr) {
     appendWebAttributionParams(params, { attribution: webAttr });
   }
-  const relative = `/auth/upgrade-handoff?${params.toString()}`;
+  const relative = serviceUrl(`/auth/upgrade-handoff?${params.toString()}`);
   const baseOrigin =
     typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
   return baseOrigin ? new URL(relative, baseOrigin).href : relative;

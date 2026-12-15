@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { CategoryStrip } from "./CategoryStrip";
@@ -142,7 +143,7 @@ export function SkillsPage({
     let cancelled = false;
     motionApi<IntegrationInfo>("/integration")
       .catch(async () => {
-        const res = await fetch("/connect/integration");
+        const res = await serviceFetch("/connect/integration");
         if (!res.ok) throw new Error("Unavailable");
         return res.json() as Promise<IntegrationInfo>;
       })

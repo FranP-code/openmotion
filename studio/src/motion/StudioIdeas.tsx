@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { Button } from "open-design-ui/button";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/shell/i18n";
@@ -89,7 +90,7 @@ function ExampleMedia({
     // The bundled demo is small. A blob URL supports seeking even on static hosts without byte ranges.
     const controller = new AbortController();
     let url: string | undefined;
-    fetch(example.audio, {
+    serviceFetch(example.audio, {
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
       .then((response) => {

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useGuestSignIn } from "./shell/chromeActions";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -261,7 +262,7 @@ export function HomeTemplates({ onSelect }: { onSelect?: (template: GalleryTempl
               aria-label={t("Preview {title}", { title: template.title })}
             >
               {template.posterUrl && (
-                <img src={template.posterUrl} alt={template.title} loading="lazy" />
+                <img src={serviceUrl(template.posterUrl)} alt={template.title} loading="lazy" />
               )}
               <span className="motion-template-duration">
                 {template.duration != null ? `${template.duration}s` : template.ratio}
@@ -420,13 +421,13 @@ function TemplatePreview({
             controls
             playsInline
             preload="metadata"
-            poster={selected.posterUrl}
-            src={selected.previewUrl}
+            poster={serviceUrl(selected.posterUrl)}
+            src={serviceUrl(selected.previewUrl)}
             onError={() => setFailed(true)}
             aria-label={selected.title}
           />
         ) : (
-          <img src={selected.posterUrl} alt={selected.title} />
+          <img src={serviceUrl(selected.posterUrl)} alt={selected.title} />
         )}
       </div>
       <div className="motion-template-preview-details">

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { clickMotionDownload } from "../utils/motionDomTarget";
 import { useWorkspaceHistory } from "./runtime/workspaceHistory";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -271,7 +272,7 @@ export function McpConnectionPage({
       }
     : httpTransport && desktop
       ? null
-      : { href: `/connect/config?host=${client.host}`, filename: true as const };
+      : { href: serviceUrl(`/connect/config?host=${client.host}`), filename: true as const };
 
   type CopyReport = {
     kind: Parameters<typeof tracking.reportMcpCopyResult>[0];
@@ -714,7 +715,7 @@ export function McpConnectionPage({
                           {!httpTransport && (
                             <a
                               className="om-mcp-manual-link"
-                              href={setupGuideUrl(info)}
+                              href={serviceUrl(setupGuideUrl(info))}
                               target="_blank"
                               rel="noreferrer"
                               onClick={() =>

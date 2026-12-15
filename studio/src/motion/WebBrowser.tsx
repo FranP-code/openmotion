@@ -1,3 +1,4 @@
+import { serviceFetch, serviceEvents } from "../utils/serviceFetch";
 import { Button } from "open-design-ui/button";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { BrowserInput, WebPageState } from "../../../shared/browser";
@@ -12,7 +13,7 @@ export type WebBrowserHandle = {
 export const browserEndpoint = (session: string, tab: string) =>
   `/design-api/sessions/${encodeURIComponent(session)}/browser/${encodeURIComponent(tab)}`;
 export async function browserRequest(endpoint: string, data?: unknown, method = "POST") {
-  const response = await fetch(endpoint, {
+  const response = await serviceFetch(endpoint, {
     method,
     headers: { "Content-Type": "application/json" },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -79,7 +80,7 @@ export const WebBrowser = forwardRef<
           url: initialUrl.current,
         });
       ready.current = true;
-      events = new EventSource(`${endpoint}/events`);
+      events = serviceEvents(`${endpoint}/events`);
       events.addEventListener("state", (event) => {
         if (disposed) return;
         const state: WebPageState = JSON.parse((event as MessageEvent).data);

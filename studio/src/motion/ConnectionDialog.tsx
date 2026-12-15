@@ -1,3 +1,4 @@
+import { serviceBase } from "../../../shared/motion-service-url";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { useMvpEditor } from "./StudioHost";
@@ -21,7 +22,8 @@ export function ConnectionDialog(props: Props) {
     return props.open ? (
       <AgentConnectionDialog onClose={props.onClose} returnFocus={props.returnFocus} />
     ) : null;
-  return mvp || props.section === "templates" ? (
+  // The legacy standalone gallery owns root-relative requests outside the Studio client.
+  return mvp || props.section === "templates" || serviceBase() ? (
     <TemplateLibraryDialog {...props} />
   ) : (
     <LegacyConnectionDialog {...props} />

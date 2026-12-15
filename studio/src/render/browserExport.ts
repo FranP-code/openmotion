@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { motionPortalContainer } from "../utils/motionDomTarget";
 import { CANVAS_DIMENSIONS, type CanvasResolution } from "@hyperframes/parsers/composition";
 import type { KeyframeCacheEntry } from "../player/store/keyframeSlice";
@@ -204,7 +205,7 @@ async function loadImageSource(
   url: string,
   signal?: AbortSignal,
 ): Promise<{ source: ImageBitmap | HTMLImageElement; width: number; height: number; close: () => void } | null> {
-  const response = await fetch(url, { credentials: fetchMediaCredentials(), signal });
+  const response = await serviceFetch(url, { credentials: fetchMediaCredentials(), signal });
   if (!response.ok) return null;
   const blob = await response.blob();
   throwIfAborted(signal);

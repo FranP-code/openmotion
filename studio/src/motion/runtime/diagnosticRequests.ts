@@ -1,9 +1,11 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
+import { serviceFetch } from "../../utils/serviceFetch";
 import { diagnosticsActive, nextDiagnosticRequest, recordBrowserDiagnostic } from "./diagnostics";
 
 // Only fixed route names survive; IDs, file names, queries, bodies and headers never enter the log.
 function routeName(input: RequestInfo | URL): string | undefined {
   if (typeof input !== "string" || input.length > 4096) return;
-  const path = input.split(/[?#]/, 1)[0];
+  const path = serviceRoutePath(input.split(/[?#]/, 1)[0]);
   const workspace = path.match(
     /^\/(motion|design)-api\/(project\/status|projects|sessions|runtime|preview\/open|tracking\/preferences|template-catalog|integration)$/,
   );
@@ -19,9 +21,9 @@ function routeName(input: RequestInfo | URL): string | undefined {
   if (/^\/api\/render\/[^/]+(?:\/cancel)?$/.test(path)) return "native.render-job";
 }
 
-export function diagnosticFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function diagnosticFetch(input: RequestInfo | URL, init?: RequestInit, deferUnauthorized = false): Promise<Response> {
   const route = diagnosticsActive() ? routeName(input) : undefined;
-  if (!route) return globalThis.fetch(input, init);
+  if (!route) return serviceFetch(input, init, deferUnauthorized);
   const method = (init?.method ?? "GET").toUpperCase();
   const write = !["GET", "HEAD"].includes(method);
   const safeMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)
@@ -33,7 +35,7 @@ export function diagnosticFetch(input: RequestInfo | URL, init?: RequestInit): P
   if (write) recordBrowserDiagnostic("activity_request", `${context} outcome=started`);
   return (async () => {
     try {
-      const response = await globalThis.fetch(input, init);
+      const response = await serviceFetch(input, init, deferUnauthorized);
       const durationMs = Math.round(performance.now() - start);
       if (write || !response.ok || durationMs >= 2000)
         recordBrowserDiagnostic(

@@ -359,3 +359,19 @@ it("releases a superseded mount's runtime as soon as the next mount connects", (
   expect(pendingHostRuntime()).toBeUndefined();
   first();
 });
+
+it("routes the descriptor and direct editor preloads before the first render and restores root URLs", async () => {
+  const serviceBase = "/motion/_svc";
+  history.replaceState(null, "", `/motion/editor/${projectId}`);
+  disconnect = connectHostRuntime({ ...env({ diskless: true }), serviceBase }, true, "/motion");
+  expect(requested()).toEqual([
+    serviceBase + MOTION_RUNTIME_CONFIG_ROUTE,
+    serviceBase + treeUrl,
+    serviceBase + projectSourceReadUrl(projectId, "index.html"),
+  ]);
+  await studioApiFetch(treeUrl);
+  await studioApiFetch(entryUrl);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  disconnect();
+  expect(buildProjectApiPath(projectId)).toBe("/api/projects/" + projectId);
+});

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "open-design-ui/button";
 import { RemixIcon } from "../../../../packages/design-system/react/RemixIcons";
@@ -165,7 +166,7 @@ export function ExploreDesignSection({
                     <ScaledPreviewThumb
                       key={tpl.previewUrl}
                       brandedFallback
-                      src={tpl.previewUrl}
+                      src={serviceUrl(tpl.previewUrl)}
                       title={tpl.title}
                       badge={scen ? t(scen.label) : tpl.scenario}
                     />

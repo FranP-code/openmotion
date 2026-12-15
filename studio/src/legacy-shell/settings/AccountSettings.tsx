@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
+import { serviceFetch } from "../../utils/serviceFetch";
 import { formatDate, WorkspaceTokens } from "./WorkspaceTokens";
 import {
   notifyLegacyAccountChanged,
@@ -226,7 +228,7 @@ export function buildLoginUrl(
   if (typeof window !== "undefined" && !isBrowserTrackingSuppressed()) {
     appendWebAttributionParams(params);
   }
-  return `/auth/login?${params.toString()}`;
+  return serviceUrl(`/auth/login?${params.toString()}`);
 }
 
 export type { ResolutionTier } from "@opendesignai/contracts";
@@ -745,7 +747,7 @@ export function AccountSettings({
     tracking.reportSettingsClick("account", "sign_out");
     setBusy(true);
     try {
-      const response = await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+      const response = await serviceFetch("/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error(t("Could not sign out"));
       suppressOneTapAfterConfirmedLogout();
       optOutOfOdSilentSignIn();

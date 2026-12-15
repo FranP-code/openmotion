@@ -28,4 +28,6 @@ export type ProjectCatalog = {
 
 export type MotionApiRequestInit = RequestInit & {
   suppressAuthRecovery?: boolean;
+  /** Project transitions must persist the pending intent before notifying the host. */
+  deferUnauthorized?: boolean;
 };

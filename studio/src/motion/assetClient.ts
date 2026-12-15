@@ -1,3 +1,4 @@
+import { serviceFetch, serviceEvents } from "../utils/serviceFetch";
 import { getPrivateCacheEpoch, getPrivateCacheSignal } from "./swrCache";
 import { gatewayRequest } from "./gatewayClient";
 import type { LibraryAsset } from "../../../shared/asset-library";
@@ -66,7 +67,7 @@ async function resolveCommittedAsset(
     if (isValidLibraryAsset(direct, modality)) return direct;
     const committedAssetId = payload.result?.assetId;
     if (typeof committedAssetId === "string" && committedAssetId) {
-      const res = await fetch(`/motion-api/assets/${encodeURIComponent(committedAssetId)}`, {
+      const res = await serviceFetch(`/motion-api/assets/${encodeURIComponent(committedAssetId)}`, {
         signal,
       });
       if (res.ok) {
@@ -91,7 +92,7 @@ async function resolveCommittedAsset(
       const sseResult = await new Promise<{ assetId?: string; failed?: string } | null>(
         (resolve) => {
           let settled = false;
-          const es = new EventSource(
+          const es = serviceEvents(
             `/api/media-jobs/${encodeURIComponent(confirmed.jobId!)}/progress`,
           );
           const finish = (value: { assetId?: string; failed?: string } | null) => {
@@ -144,7 +145,7 @@ async function resolveCommittedAsset(
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       signal.throwIfAborted();
       delayMs = Math.min(2000, Math.round(delayMs * 1.3));
-      const pollRes = await fetch(
+      const pollRes = await serviceFetch(
         `/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/confirm`,
         {
           method: "POST",
@@ -187,7 +188,7 @@ async function uploadDirectFallback(
   if (assetId) query.set("assetId", assetId);
   if (parentVersionId) query.set("parentVersionId", parentVersionId);
   if (modality) query.set("modality", modality);
-  const response = await fetch("/motion-api/assets/upload?" + query, {
+  const response = await serviceFetch("/motion-api/assets/upload?" + query, {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",
@@ -238,14 +239,14 @@ export async function uploadLibraryAsset(
   });
 
   try {
-    let ticketRes = await fetch("/motion-api/assets/uploads/tickets", {
+    let ticketRes = await serviceFetch("/motion-api/assets/uploads/tickets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: ticketBody,
       signal,
     });
     if (ticketRes.status === 404 || ticketRes.status === 405) {
-      ticketRes = await fetch("/motion-api/assets/uploads", {
+      ticketRes = await serviceFetch("/motion-api/assets/uploads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: ticketBody,
@@ -274,7 +275,7 @@ export async function uploadLibraryAsset(
     const signedContentType =
       ticketData.headers?.["Content-Type"] ?? ticketData.headers?.["content-type"] ?? mimeType;
     if (signedContentType) putHeaders["Content-Type"] = signedContentType;
-    const putRes = await fetch(uploadUrl, {
+    const putRes = await serviceFetch(uploadUrl, {
       method: ticketData.method === "PUT" || !ticketData.method ? "PUT" : ticketData.method,
       headers: putHeaders,
       body: file,
@@ -285,7 +286,7 @@ export async function uploadLibraryAsset(
       throw new AssetUploadError("unknown");
     }
 
-    const confirmRes = await fetch(
+    const confirmRes = await serviceFetch(
       `/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/confirm`,
       {
         method: "POST",

@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../utils/serviceFetch";
 import type { GalleryTemplate } from "../../../../shared/catalog";
 export const GITHUB_REPOSITORY = "https://github.com/nexu-io/openmotion";
 export const repositorySupportLinks = [
@@ -43,7 +44,7 @@ export function createRepositoryStarsReader(persist = true) {
     if (pending) return pending;
     pending = (async () => {
       try {
-        const response = await fetch(STARS_API, {
+        const response = await serviceFetch(STARS_API, {
           credentials: "omit",
           headers: { Accept: "application/vnd.github+json" },
           signal: AbortSignal.timeout(5000),

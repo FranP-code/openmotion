@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../utils/serviceFetch";
 import { clickMotionDownload } from "../utils/motionDomTarget";
 import type { DesignProjectDetail, DesignVersion } from "../../../shared/design-project";
 import type { EmbedImageTarget } from "../../../shared/scenario-content";
@@ -36,7 +38,7 @@ export async function scenarioRequest<T>(
   command: ScenarioCommand,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const response = await fetch("/motion-api/phase1/call", {
+  const response = await serviceFetch("/motion-api/phase1/call", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -280,7 +282,7 @@ export const scenarioClient = {
 };
 
 export const bundleDownloadUrl = (bundleId: string) =>
-  `/motion-api/scenarios/bundles/${encodeURIComponent(bundleId)}/file`;
+  serviceUrl(`/motion-api/scenarios/bundles/${encodeURIComponent(bundleId)}/file`);
 
 export function downloadText(
   filename: string,

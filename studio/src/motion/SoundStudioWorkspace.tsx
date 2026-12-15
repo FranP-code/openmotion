@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import "./assets.css";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -1270,7 +1271,7 @@ export function SoundStudioWorkspace({
           <Tooltip label={t("Download")}>
             <a
               className="om-nav-item om-sound-row-action"
-              href={track.downloadUrl}
+              href={serviceUrl(track.downloadUrl)}
               download
               aria-label={t("Download")}
               onClick={onDownload}

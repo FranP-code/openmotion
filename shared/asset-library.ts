@@ -1,3 +1,4 @@
+import { serviceUrl } from "./motion-service-url.ts";
 import type { AudioKind } from "./audio-kind.ts";
 import type { Modality } from "./gateway.ts";
 
@@ -73,7 +74,7 @@ export type AssetListInput = {
 export const assetVersion = (asset: LibraryAsset, versionId = asset.currentVersionId) =>
   asset.versions.find((version) => version.id === versionId);
 export const assetMediaUrl = (assetId: string, versionId: string) =>
-  `/motion-api/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/file`;
+  serviceUrl(`/motion-api/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/file`);
 export const assetDownloadUrl = (assetId: string, versionId: string, title: string) =>
   `${assetMediaUrl(assetId, versionId)}?${new URLSearchParams({ download: "", title })}`;
 

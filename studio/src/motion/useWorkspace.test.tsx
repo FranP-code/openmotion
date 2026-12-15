@@ -15,6 +15,7 @@ import {
 import { notifyProjectActivity } from "./workspaceRefresh";
 import { I18nProvider, useI18n } from "../legacy-shell/i18n/I18n";
 import { languages, translate } from "./i18n/messages";
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { connectMotionSession } from "./sessionSdk";
 import { preloadMotionProjectEditor } from "./MotionProjectEditor";
 import { declareCloudDisklessMode } from "./runtime/cloudRuntime";
@@ -123,9 +124,8 @@ it("warms editor modules during explicit project activation without authorizing 
   }
 });
 
-it("saves the pending intent before reporting a write's 401 exactly once", async ({
-  onTestFinished,
-}) => {
+it.for([undefined, "/motion/_svc"])("saves the pending intent before reporting a write's 401 exactly once (%s)", async (base, { onTestFinished }) => {
+  onTestFinished(connectServiceBase(base));
   const fakeHost = createFakeHost({ product: "motion" });
   onTestFinished(connectMotionSession(fakeHost.bridge, false));
   fetcher.mockImplementation(async (url: string, init?: RequestInit) =>

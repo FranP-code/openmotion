@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../utils/serviceFetch";
 import {
   desktopTrackingBlocked,
   desktopTrackingBridge,
@@ -121,7 +122,7 @@ export function flushBrowserDiagnostics(): Promise<void> {
   deliveryController = controller;
   sending = (async () => {
     try {
-      const response = await fetch("/motion-api/diagnostics/events", {
+      const response = await serviceFetch("/motion-api/diagnostics/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ errors: batch.map((item) => item.event) }),

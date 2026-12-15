@@ -1,3 +1,4 @@
+import { connectServiceSession } from "../utils/serviceFetch";
 import type { MountContext, SessionAccount, SignInRequest } from "@opendesignai/contracts";
 import { createShellSdk } from "@opendesignai/shell-sdk";
 import { useEffect, useSyncExternalStore } from "react";
@@ -96,6 +97,7 @@ export function connectMotionSession(
   deferred = false,
 ) {
   const binding = createSessionBinding(bridge, standalone, diskless);
+  const disconnectService = standalone ? undefined : connectServiceSession(binding.sdk.session);
   const connect = () => {
     bindings.add(binding);
     notify();
@@ -103,6 +105,7 @@ export function connectMotionSession(
   if (!deferred) connect();
   return Object.assign(
     () => {
+      disconnectService?.();
       binding.dispose();
       if (bindings.delete(binding)) {
         invalidateGatewayCache();

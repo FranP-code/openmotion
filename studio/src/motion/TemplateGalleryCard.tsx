@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { Button } from "open-design-ui/button";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { isEditableTemplate, type GalleryTemplate } from "../../../shared/catalog";
@@ -75,7 +76,7 @@ export function TemplateIdentity({
       {url &&
         (favicon ? (
           <BrandArtworkImage
-            src={url}
+            src={serviceUrl(url)}
             channel="favicon"
             alt=""
             style={{ opacity: loadedUrl === url ? 1 : 0 }}
@@ -84,7 +85,7 @@ export function TemplateIdentity({
           />
         ) : (
           <img
-            src={url}
+            src={serviceUrl(url)}
             alt=""
             loading="lazy"
             onError={() => setFailedUrls((previous) => [...previous, url])}
@@ -135,7 +136,7 @@ export function TemplatePoster({
   coverUrl?: string;
   brandedFallback?: boolean;
 }) {
-  const { loaded, warm, cacheable, load, error } = useExplorePoster(template.posterUrl);
+  const { loaded, warm, cacheable, load, error } = useExplorePoster(serviceUrl(template.posterUrl));
   const [failed, setFailed] = useState(false);
   const [loadedCover, setLoadedCover] = useState<string>(),
     [failedCover, setFailedCover] = useState<string>();
@@ -160,7 +161,7 @@ export function TemplatePoster({
       {!usingCover && template.posterUrl && !failed && (
         <img
           data-explore-poster={cacheable}
-          src={template.posterUrl}
+          src={serviceUrl(template.posterUrl)}
           alt=""
           loading={eager || warm ? "eager" : "lazy"}
           decoding={warm ? "sync" : "async"}
@@ -176,7 +177,7 @@ export function TemplatePoster({
         <BrandArtworkImage
           className="om-gallery-poster-cover"
           channel="cover"
-          src={coverUrl}
+          src={serviceUrl(coverUrl)}
           alt=""
           onLoad={() => setLoadedCover(coverUrl)}
           onError={() => setFailedCover(coverUrl)}
@@ -233,7 +234,7 @@ export const TemplateGalleryCard = memo(function TemplateGalleryCard({
     const element = video.current;
     if (!element || !active || !template.previewUrl || failed) return;
     let cancelled = false;
-    element.src = template.previewUrl;
+    element.src = serviceUrl(template.previewUrl);
     void element.play().catch(() => {
       if (!cancelled) setPlaying(false);
     });
@@ -296,7 +297,7 @@ export const TemplateGalleryCard = memo(function TemplateGalleryCard({
           {animatedPreview && active && animate && (
             <iframe
               className="om-gallery-animation"
-              src={animatedPreview}
+              src={serviceUrl(animatedPreview)}
               loading="lazy"
               sandbox="allow-scripts"
               title={template.title}

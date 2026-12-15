@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScopedPopover as Popover } from "../components/ui/ScopedPopover";
 import { Button } from "open-design-ui/button";
@@ -101,7 +102,7 @@ export function buildPresenterPopupHtml(
   const safeUrl = escapeHtml(rawUrl);
   const safeNotesJson = escapeInlineJson(speakerNotes);
   return `<!doctype html><html><head><title>${safeTitle} — Presenter</title>
-<link rel="stylesheet" href="/design-system/ui.css" />
+<link rel="stylesheet" href="${serviceUrl("/design-system/ui.css")}" />
 <style>body{margin:0;background:var(--motion-bg);color:var(--motion-text);font-family:var(--motion-font-sans);display:grid;grid-template-columns:2fr 1fr;height:100vh}
 iframe{width:100%;height:100%;border:0;background:var(--motion-canvas)}aside{display:flex;flex-direction:column;gap:12px;padding:18px;background:var(--motion-panel);border-left:1px solid var(--motion-border-subtle)}
 .row{display:flex;gap:8px;align-items:center}button{padding:8px 14px;border-radius:8px;border:1px solid var(--motion-border);background:var(--motion-raised);color:var(--motion-text);cursor:pointer}

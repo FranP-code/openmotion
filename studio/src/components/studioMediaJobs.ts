@@ -1,3 +1,4 @@
+import { serviceEvents } from "../utils/serviceFetch";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import type {
   BackgroundRemovalProgress,
@@ -51,7 +52,7 @@ export function waitForMediaJob(
       reject(new DOMException("Background removal was cancelled", "AbortError"));
       return;
     }
-    const events = new EventSource(studioProjectUrl(`/api/media-jobs/${encodeURIComponent(jobId)}/progress`));
+    const events = serviceEvents(studioProjectUrl(`/api/media-jobs/${encodeURIComponent(jobId)}/progress`));
     let settled = false;
     let reconnectTimer: number | null = null;
 

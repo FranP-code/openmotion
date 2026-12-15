@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -933,7 +934,7 @@ export function WebPageStep({
                       onClick={() => void handleCreateFromTemplate(tpl.id)}
                     >
                       <ScaledPreviewThumb
-                        src={tpl.previewUrl}
+                        src={serviceUrl(tpl.previewUrl)}
                         title={tpl.title}
                         badge={recommended ? t("Recommended") : undefined}
                       />

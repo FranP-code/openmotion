@@ -1,0 +1,105 @@
+// @vitest-environment happy-dom
+import { globSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { testPattern } from "../../../scripts/boundary/policy";
+import { connectServiceBase, serviceUrl } from "../../../shared/motion-service-url";
+import { assetDownloadUrl } from "../../../shared/asset-library";
+import { brandCatalogFile } from "../../../shared/brand-catalog";
+import { canonicalProjectPreviewUrl } from "../player/lib/previewMediaUrl";
+import { createWorkspaceHistory } from "../motion/runtime/workspaceHistory";
+import { buildProjectApiPath } from "./projectRouting";
+import { serviceFetch } from "./serviceFetch";
+import { studioProjectUrl } from "./studioApiFetch";
+
+const base = "/motion/_svc";
+const paths = [
+  "/api/projects/p/preview-token", "/motion-api/assets/uploads/tickets", "/design-api/sessions/s",
+  "/auth/login?returnTo=%2Fmotion#part", "/mcp", "/oauth/authorize", "/connect/config?host=mcp",
+  "/mcp-ui/app", "/install.md", "/design-system/icons.svg#icon-play", "/web/connect.js",
+  "/editor-assets/app.js", "/guide-assets/viewer.css", "/icons/timeline/a.svg",
+  "/__hyperframes_config", "/preview-browser-export.js", "/favicon.ico",
+];
+let disconnect: (() => void) | undefined;
+afterEach(() => {
+  disconnect?.();
+  vi.unstubAllGlobals();
+});
+
+it("matches service segments once, leaves signed objects and shell navigation alone", () => {
+  for (const path of paths) expect(serviceUrl(path)).toBe(path);
+  disconnect = connectServiceBase(base + "/", "/motion/_shell");
+  expect(serviceUrl("/__od/features/v1/probe")).toBe("/motion/_shell/__od/features/v1/probe");
+  for (const path of paths) {
+    expect(serviceUrl(path)).toBe(base + path);
+    expect(serviceUrl(base + path)).toBe(base + path);
+    expect(serviceUrl(location.origin + path)).toBe(location.origin + base + path);
+  }
+  for (const path of [
+    "/motion", "/motion/_shell/assets/app.js", "/mcp-setup", "/authors", "/apiary", "/webinar",
+    "data:image/png,a", "blob:https://example.test/x", "//cdn.example.test/api/a",
+    "https://store.example.test/api/signed?key=x%2Fy&signature=9+4",
+  ]) expect(serviceUrl(path)).toBe(path);
+  expect(() => connectServiceBase("//other.test")).toThrow();
+  expect(() => connectServiceBase("/motion/../other")).toThrow();
+  const previous = disconnect;
+  disconnect = connectServiceBase(undefined);
+  previous();
+  for (const path of paths) expect(serviceUrl(path)).toBe(path);
+});
+
+it("keeps project identity, downloads, router basenames and preview origins distinct", async () => {
+  disconnect = connectServiceBase(base);
+  expect(studioProjectUrl("/api/events?orderedEdits=1", "p")).toBe(base + "/api/events?orderedEdits=1&projectId=p");
+  expect(buildProjectApiPath("p", "/preview")).toBe(base + "/api/projects/p/preview");
+  expect(assetDownloadUrl("a", "v", "Movie")).toBe(base + "/motion-api/assets/a/versions/v/file?download=&title=Movie");
+  expect(brandCatalogFile("clean", "favicon")).toMatch(/^\/motion\/_svc\/motion-api\/brand-kits\/catalog\/clean\/favicon\?/);
+  const isolated = new URL("https://preview.test/api/projects/p/preview/~assets/lease/a.jpg?pt=x&v=2");
+  expect(canonicalProjectPreviewUrl(isolated, buildProjectApiPath("p", "/preview/"), location.origin, true))
+    .toBe(location.origin + base + "/api/projects/p/preview/a.jpg?v=2");
+  const history = createWorkspaceHistory();
+  const navigate = vi.fn();
+  history.registerWorkspaceHistoryBridge({
+    product: true, basename: "/motion", navigate: vi.fn(), getIndex: () => 0,
+    getLocationState: () => null, chrome: { navigate } as never,
+  });
+  expect(history.workspaceHref("/mcp-setup")).toBe("/motion/mcp-setup");
+  expect(history.workspaceHref("/mcp")).toBe(base + "/mcp");
+  await history.navigateWorkspaceHistory("/auth/login?prompt=none");
+  expect(navigate).toHaveBeenCalledWith({ to: base + "/auth/login?prompt=none", replace: false });
+});
+
+it("preserves original request objects by default and keeps methods, headers and bodies when mounted", async () => {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL) => Response.json({}));
+  vi.stubGlobal("fetch", fetcher);
+  const request = new Request(location.origin + "/api/projects", {
+    method: "POST", headers: { "X-Request-ID": "r1" }, body: "body",
+  });
+  await serviceFetch(request);
+  expect(fetcher.mock.calls[0][0]).toBe(request);
+  disconnect = connectServiceBase(base);
+  await serviceFetch(request);
+  const sent = fetcher.mock.calls[1][0] as Request;
+  expect(sent.url).toBe(location.origin + base + "/api/projects");
+  expect(sent.method).toBe("POST");
+  expect(sent.headers.get("X-Request-ID")).toBe("r1");
+  expect(await sent.text()).toBe("body");
+  const signed = new URL("https://store.example.test/api/file?key=a%2Fb");
+  await serviceFetch(signed);
+  expect(fetcher.mock.calls[2][0]).toBe(signed);
+});
+
+it("keeps Studio transport and root service literals behind the resolver", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const violations: string[] = [];
+  for (const file of globSync("**/*.{ts,tsx,js,jsx}", { cwd: root })) {
+    // Only the native transport adapter can call fetch and EventSource directly.
+    if (testPattern.test("/" + file) || file === "utils/serviceFetch.ts") continue;
+    const text = readFileSync(path.join(root, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    if (/\bfetch\s*\(|\bnew\s+EventSource\s*\(/.test(text) ||
+        /\b(?:src|poster|href)\s*=\s*\{?\s*["'`]\/(?:api|motion-api|design-api|auth|mcp|connect|design-system|editor-assets|guide-assets|web|icons\/timeline)(?:\/|["'`?#])/.test(text)) {
+      violations.push(file);
+    }
+  }
+  expect(violations).toEqual([]);
+});

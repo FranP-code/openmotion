@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { Button } from "open-design-ui/button";
 import { trackStudioClick, trackVersionHistoryResult } from "./editorTracking";
 import { Tooltip } from "../components/ui/Tooltip";
@@ -36,7 +37,7 @@ export async function historyRequest<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/history${action}`, {
+  const response = await serviceFetch(`/api/projects/${encodeURIComponent(projectId)}/history${action}`, {
     method: body ? "POST" : "GET",
     ...(body
       ? {

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScopedPopover as Popover } from "../../components/ui/ScopedPopover";
 import { Button } from "open-design-ui/button";
@@ -553,7 +554,7 @@ export function DesignScenePage({
                       }}
                     >
                       <ScaledPreviewThumb
-                        src={tpl.previewUrl}
+                        src={serviceUrl(tpl.previewUrl)}
                         title={tpl.title}
                         badge={tpl.category !== tpl.scenario ? tpl.category : undefined}
                       />

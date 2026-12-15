@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
 import {
   DEFAULT_OPENDESIGN_CONSOLE_URL,
   DEFAULT_OPENDESIGN_ORIGIN,
@@ -102,7 +103,7 @@ export function buildSubscriptionUrl(
       typeof window !== "undefined" && window.location?.origin
         ? window.location.origin
         : DEFAULT_CONSOLE_URL;
-    const handoff = new URL("/auth/upgrade-handoff", baseOrigin);
+    const handoff = new URL(serviceUrl("/auth/upgrade-handoff"), baseOrigin);
     if (options.targetPath) {
       handoff.searchParams.set("targetPath", options.targetPath);
     }

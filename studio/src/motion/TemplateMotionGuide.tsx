@@ -1,3 +1,5 @@
+import { serviceRoutePath, serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../utils/serviceFetch";
 import { useWorkspaceHistory } from "./runtime/workspaceHistory";
 import { useWorkspaceProjectState } from "./runtime/WorkspaceChromeContext";
 import { useEffect, useRef, useState } from "react";
@@ -59,7 +61,7 @@ export function TemplateMotionGuide({
     const path = new URL(url, location.href);
     const id =
       path.origin === location.origin &&
-      path.pathname.match(/^\/api\/template-source\/([a-z][a-z0-9-]+)\/preview\.html$/)?.[1];
+      serviceRoutePath(path.pathname).match(/^\/api\/template-source\/([a-z][a-z0-9-]+)\/preview\.html$/)?.[1];
     if (!id) return;
     let active = true;
     const receive = async (event: MessageEvent) => {
@@ -160,7 +162,7 @@ export function TemplateMotionGuide({
     let objectUrl: string | undefined;
     async function load() {
       try {
-        const response = await fetch(url, {
+        const response = await serviceFetch(url, {
           signal: controller.signal,
           credentials: "omit",
           referrerPolicy: "no-referrer",
@@ -186,7 +188,7 @@ export function TemplateMotionGuide({
         }
       } catch {
         // Keep guides usable when a remote host does not permit CORS reads.
-        if (!controller.signal.aborted) setDocument({ url, src: url });
+        if (!controller.signal.aborted) setDocument({ url, src: serviceUrl(url) });
       }
     }
     void load();

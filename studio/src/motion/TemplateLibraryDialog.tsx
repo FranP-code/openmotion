@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../utils/serviceFetch";
 import { IconButton } from "open-design-ui/icon-button";
 import { CategoryStrip } from "./CategoryStrip";
 import { TemplateIndustryMenu } from "./TemplateIndustryMenu";
@@ -181,7 +183,7 @@ function DetailMedia({ template }: { template: GalleryTemplate }) {
       {template.previewUrl && !failed && (
         <video
           key={attempt}
-          src={template.previewUrl}
+          src={serviceUrl(template.previewUrl)}
           controls
           autoPlay
           muted
@@ -1569,7 +1571,7 @@ export function TemplateLibraryDialog(props: Props) {
     let errorCode = "FETCH_ERROR";
     setDownloading(true);
     try {
-      const response = await fetch(template.motionDocumentUrl, { credentials: "omit" });
+      const response = await serviceFetch(template.motionDocumentUrl, { credentials: "omit" });
       if (!response.ok) {
         errorCode = `HTTP_${response.status}`;
         throw new Error(`Download HTTP ${response.status}`);
@@ -2166,7 +2168,7 @@ export function TemplateLibraryDialog(props: Props) {
                     {preview.posterUrl && (
                       <img
                         className={styles.ambient}
-                        src={preview.posterUrl}
+                        src={serviceUrl(preview.posterUrl)}
                         alt=""
                         aria-hidden="true"
                       />
@@ -2621,7 +2623,7 @@ export function TemplateLibraryDialog(props: Props) {
                       {preview.projectFileUrl && (
                         <div className={styles.projectActions}>
                           <a
-                            href={preview.projectFileUrl}
+                            href={serviceUrl(preview.projectFileUrl)}
                             target="_blank"
                             rel="noreferrer"
                             onClick={() =>
@@ -2668,7 +2670,7 @@ export function TemplateLibraryDialog(props: Props) {
                                   />
                                 )}
                                 <a
-                                  href={preview.motionGuideUrl}
+                                  href={serviceUrl(preview.motionGuideUrl)}
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={() =>

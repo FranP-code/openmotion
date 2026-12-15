@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../utils/serviceFetch";
 import { useMotionViewProbe } from "./shell/viewProbe";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -362,7 +364,7 @@ export function BrandKitPage({
       download_attempt_id: attempt,
     });
     void run(async () => {
-      const response = await fetch(brandFile(selected, "package.zip"));
+      const response = await serviceFetch(brandFile(selected, "package.zip"));
       if (!response.ok) throw new Error("Could not download the Brand Kit");
       const blob = await response.blob(),
         url = URL.createObjectURL(blob),
@@ -577,7 +579,7 @@ export function BrandKitPage({
                           key={kit.id + kit.updatedAt}
                           template={cards.get(kit.id)!}
                           resourceKind="brand-kit"
-                          coverUrl={`/motion-api/brand-kits/${kit.id}/cover?v=${brandCoverRevision}-${encodeURIComponent(kit.updatedAt)}`}
+                          coverUrl={serviceUrl(`/motion-api/brand-kits/${kit.id}/cover?v=${brandCoverRevision}-${encodeURIComponent(kit.updatedAt)}`)}
                           active={priority === kit.id && playback.has(kit.id)}
                           onPriority={setCardPriority}
                           onSelect={selectPrivateCard}

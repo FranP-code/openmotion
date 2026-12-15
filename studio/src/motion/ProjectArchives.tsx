@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { clickMotionDownload, motionPortalContainer } from "../utils/motionDomTarget";
 import { IconButton } from "open-design-ui/icon-button";
 import * as tracking from "./pageTracking";
@@ -90,7 +91,7 @@ export function useProjectArchives(
   const downloadTarget = motionPortalContainer();
   const download = (result: ExportResult) => {
     const link = document.createElement("a");
-    link.href = result.downloadUrl;
+    link.href = serviceUrl(result.downloadUrl);
     link.download = result.filename;
     clickMotionDownload(link, downloadTarget);
   };

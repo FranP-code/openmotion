@@ -1,3 +1,4 @@
+import { mountedServiceSession } from "../utils/serviceFetch";
 export type * from "./workspaceTypes";
 import {
   type SavedProject,
@@ -61,7 +62,7 @@ export async function motionApi<T>(
   projectId?: string,
 ): Promise<T> {
   const epoch = getPrivateCacheEpoch();
-  const { suppressAuthRecovery, ...fetchInit } = init ?? {};
+  const { suppressAuthRecovery, deferUnauthorized, ...fetchInit } = init ?? {};
   const isCurrentCache = captureSwrCache();
   const response = await diagnosticFetch(
     "/motion-api" +
@@ -70,6 +71,7 @@ export async function motionApi<T>(
         ? (path.includes("?") ? "&" : "?") + "projectId=" + encodeURIComponent(projectId)
         : ""),
     fetchInit,
+    deferUnauthorized,
   );
   let data: Record<string, unknown> = {};
   try {
@@ -90,6 +92,7 @@ export async function motionApi<T>(
     const method = (fetchInit.method ?? "GET").toUpperCase();
     const isMutating = method !== "GET" && method !== "HEAD";
     if (
+      !mountedServiceSession() &&
       authRecovery &&
       (authRecovery.kind === "auth_unavailable" || (!suppressAuthRecovery && isMutating))
     ) {
@@ -496,6 +499,7 @@ export function useWorkspace(
           const opening = request<OpenedPreview>(path + "?view=editor", {
             method: "POST",
             suppressAuthRecovery: true,
+            deferUnauthorized: true,
             ...jsonBody(options ?? {}),
           });
           const target = route.existing;
@@ -525,12 +529,13 @@ export function useWorkspace(
           navigate(href, false, resolved ?? undefined);
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath);
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, { deferUnauthorized: true });
         if (effectiveProjectId && current.projectId !== effectiveProjectId)
           throw new Error("当前项目已切换，请刷新后重试。");
         const next = await request<WorkspaceStatus>(path, {
           method: "POST",
           suppressAuthRecovery: true,
+          deferUnauthorized: true,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -551,7 +556,7 @@ export function useWorkspace(
         const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
         if (
           apiErr.status === 401 &&
-          (apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
+          (mountedServiceSession() || apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
         ) {
           await savePendingDraft({
             action: options?.templateId ? "use_template" : "create_project",
@@ -630,6 +635,7 @@ export function useWorkspace(
           {
             method: "POST",
             suppressAuthRecovery: true,
+            deferUnauthorized: true,
             ...jsonBody({ ...options, id: pendingSession.current.id }),
           },
         );
@@ -643,10 +649,11 @@ export function useWorkspace(
           navigate(sessionHref(createdId, existing.projectId, true));
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath);
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, { deferUnauthorized: true });
         const next = await request<WorkspaceStatus>(`/sessions/${createdId}/artifacts`, {
           method: "POST",
           suppressAuthRecovery: true,
+          deferUnauthorized: true,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -660,7 +667,7 @@ export function useWorkspace(
         const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
         if (
           apiErr.status === 401 &&
-          (apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
+          (mountedServiceSession() || apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
         ) {
           await savePendingDraft({
             action: templateId ? "use_template" : "start_session",

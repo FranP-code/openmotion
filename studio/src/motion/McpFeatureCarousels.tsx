@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { Button } from "open-design-ui/button";
 import { useEffect, useRef, useState } from "react";
 import { Tab, TabPanel, Tabs, TabsIndicator, TabsList } from "../components/ui/Tabs";
@@ -116,7 +117,7 @@ function FeatureModuleCarousel({
           aria-label={t("Previous showcase")}
           onClick={() => step(-1)}
         >
-          <img key={prevSlide.id} src={prevSlide.image} alt="" decoding="async" />
+          <img key={prevSlide.id} src={serviceUrl(prevSlide.image)} alt="" decoding="async" />
         </Button>
 
         <div className="om-mcp-carousel-shell">
@@ -135,7 +136,7 @@ function FeatureModuleCarousel({
                 key={current.id}
                 className="om-mcp-carousel-img"
                 src={current.video}
-                poster={current.image}
+                poster={serviceUrl(current.image)}
                 aria-label={currentText.title}
                 autoPlay
                 muted
@@ -147,7 +148,7 @@ function FeatureModuleCarousel({
             ) : (
               <img
                 className="om-mcp-carousel-img"
-                src={current.image}
+                src={serviceUrl(current.image)}
                 alt={currentText.title}
                 decoding="async"
               />
@@ -176,7 +177,7 @@ function FeatureModuleCarousel({
                 <div className="om-mcp-model-pills">
                   {module.models.map((model) => (
                     <span key={model.label} className="om-mcp-model-pill">
-                      <img src={model.icon} alt="" aria-hidden="true" />
+                      <img src={serviceUrl(model.icon)} alt="" aria-hidden="true" />
                       <span>{model.label}</span>
                     </span>
                   ))}
@@ -201,7 +202,7 @@ function FeatureModuleCarousel({
           aria-label={t("Next showcase")}
           onClick={() => step(1)}
         >
-          <img key={nextSlide.id} src={nextSlide.image} alt="" decoding="async" />
+          <img key={nextSlide.id} src={serviceUrl(nextSlide.image)} alt="" decoding="async" />
         </Button>
       </TabPanel>
       {manualCopy && (

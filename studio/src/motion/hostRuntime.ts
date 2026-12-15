@@ -1,3 +1,4 @@
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import type { RuntimeEnv } from "@opendesignai/contracts";
 import { workspacePathname } from "./runtime/workspaceHistory";
 import {
@@ -98,11 +99,15 @@ export function afterHostRuntime(callback: () => void): void {
 }
 
 export function connectHostRuntime(
-  env: RuntimeEnv,
+  env: RuntimeEnv & { serviceBase?: string; shellAssetPrefix?: string },
   product: boolean,
   basePath?: string,
 ): () => void {
   const previous = disconnectActive;
+  const releaseBase = connectServiceBase(
+    env.serviceBase,
+    env.shellAssetPrefix ?? (basePath && basePath !== "/" ? basePath + "/_shell" : undefined),
+  );
   const disconnect = product ? connectProduct(env, basePath) : connectEnv(env);
   let connected = true;
   const release = () => {
@@ -110,6 +115,7 @@ export function connectHostRuntime(
     connected = false;
     if (disconnectActive === release) disconnectActive = undefined;
     disconnect();
+    releaseBase();
   };
   disconnectActive = release;
   previous?.();

@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useMotionPortalContainer } from "../utils/motionDom";
 import { Button } from "open-design-ui/button";
 import { PreviewCard } from "@base-ui/react/preview-card";
@@ -36,7 +37,7 @@ function PreviewMedia({ template }: { template: GalleryTemplate }) {
     const element = video.current;
     if (!element || !template.previewUrl || reducedMotion || failed) return;
     let cancelled = false;
-    element.src = template.previewUrl;
+    element.src = serviceUrl(template.previewUrl);
     const unavailable = () => {
       if (!cancelled) {
         setFailed(true);

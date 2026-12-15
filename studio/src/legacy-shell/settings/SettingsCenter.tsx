@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../utils/serviceFetch";
 import { Button } from "open-design-ui/button";
 import * as tracking from "../../motion/pageTracking";
 import { useArrival } from "../../motion/pageViews";
@@ -599,7 +600,7 @@ function ResourceSettings({
         })
         .catch(() => {});
     }
-    void fetch("/api/health")
+    void serviceFetch("/api/health")
       .then(async (res) => {
         if (!res.ok) throw new Error("unavailable");
         return (await res.json()) as { version?: string };

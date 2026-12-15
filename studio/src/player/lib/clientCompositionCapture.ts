@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import { findPureCanvasTarget } from "./captureCanvasTarget";
 import { motionPortalContainer } from "../../utils/motionDomTarget";
 import { getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
@@ -465,7 +466,7 @@ export async function withPreviewRedirectSafeFetch<T>(run: () => Promise<T>): Pr
             const parsed = new URL(rawUrl, baseHref);
             if (
               parsed.origin === baseOrigin &&
-              /^\/api\/projects\/[^/]+\/preview\//.test(parsed.pathname)
+              /^\/api\/projects\/[^/]+\/preview\//.test(serviceRoutePath(parsed.pathname))
             ) {
               return origFetch.call(globalThis, input, { ...init, credentials: "same-origin" });
             }

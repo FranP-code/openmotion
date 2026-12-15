@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import type { TimelineElement } from "../player/store/timelineElement";
 import { STUDIO_API_SAME_ORIGIN_CREDENTIALS } from "../components/editor/manualEditingAvailability";
 import { resolveOriginalPreviewMediaUrl } from "./browserExportPreflight";
@@ -54,7 +55,7 @@ export async function mixTimelineAudio(options: {
     let cached = decodedCache.get(url);
     if (!cached) {
       cached = (async () => {
-        const response = await fetch(url, {
+        const response = await serviceFetch(url, {
           credentials: fetchMediaCredentials(),
           signal,
         });

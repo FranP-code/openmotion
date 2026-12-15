@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "../utils/serviceFetch";
 import type { GalleryTemplate } from "../../../shared/catalog";
 import { brandCatalogFile, brandCoverRevision } from "../../../shared/brand-catalog";
 import { brandKitShowcase, brandKitWebsite } from "../../../shared/brand-kit";
@@ -6,12 +8,12 @@ import { gatewayRequest, type CloudApiError } from "./gatewayClient";
 export { brandKitInstruction, brandKitShowcase, isBrandKitBusy } from "../../../shared/brand-kit";
 export type { BrandKit, BrandStyle } from "../../../shared/brand-kit";
 export const brandFile = (kit: BrandKit, name: string) =>
-  `/motion-api/brand-kits/${kit.id}/files/${name}?v=${encodeURIComponent(kit.updatedAt)}`;
+  serviceUrl(`/motion-api/brand-kits/${kit.id}/files/${name}?v=${encodeURIComponent(kit.updatedAt)}`);
 export const brandRequest = <T>(suffix = "", method = "GET", body?: unknown) =>
   gatewayRequest<T>("brand-kits" + suffix, method, body);
 /** Status reads must never strand the polling loop behind a stalled request. */
 export async function loadBrandKits(signal: AbortSignal): Promise<BrandKit[]> {
-  const response = await fetch("/motion-api/brand-kits", { signal, cache: "no-store" });
+  const response = await serviceFetch("/motion-api/brand-kits", { signal, cache: "no-store" });
   const data = (await response.json().catch(() => ({}))) as {
     kits?: BrandKit[];
     error?: string | { message?: string; code?: string };
@@ -71,7 +73,7 @@ export function brandCard(kit: BrandKit, subtitle: string): GalleryTemplate {
         : undefined,
     brandLogoUrl:
       website || kit.url
-        ? `/motion-api/brand-kits/${kit.id}/favicon?v=${brandCoverRevision}`
+        ? serviceUrl(`/motion-api/brand-kits/${kit.id}/favicon?v=${brandCoverRevision}`)
         : undefined,
   };
 }

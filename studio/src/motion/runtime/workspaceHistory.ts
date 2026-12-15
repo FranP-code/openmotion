@@ -1,3 +1,4 @@
+import { isMountedServicePath, serviceUrl } from "../../../../shared/motion-service-url";
 import { createContext, useContext } from "react";
 import { editorProjectIdFromPath } from '../../../../shared/spa-routes';
 
@@ -53,10 +54,12 @@ export function createWorkspaceHistory() {
   }
 
   function isGatewayPath(pathname: string): boolean {
-    return /^\/(?:auth|mcp|motion-api)(?:\/|$)/.test(pathname);
+    return isMountedServicePath(pathname) || /^\/(?:auth|mcp|motion-api)(?:\/|$)/.test(pathname);
   }
 
   function workspaceHref(href: string): string {
+    const resolved = serviceUrl(href);
+    if (resolved !== href) return resolved;
     const basename = activeBridge?.basename;
     if (!basename || basename === '/' || !href.startsWith('/') || href.startsWith('//')) return href;
     const url = new URL(href, location.origin);
@@ -186,7 +189,7 @@ export function createWorkspaceHistory() {
     sources?: { page: WorkspaceSource | null; settings: WorkspaceSource | null },
   ): Promise<void> {
     if (!activeBridge && !nativeHistoryEnabled) return Promise.resolve();
-    const url = new URL(typeof target === 'string' ? workspaceHref(target) : target, location.href);
+    const url = new URL(typeof target === 'string' ? workspaceHref(target) : serviceUrl(target.href), location.href);
     if (url.origin !== location.origin) throw new Error('Workspace navigation must stay on this origin');
     const pathname = workspacePathname(url.pathname);
     if (

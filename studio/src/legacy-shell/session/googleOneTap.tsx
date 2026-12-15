@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../utils/serviceFetch";
 export {
   persistOneTapLandingAttribution,
   collectOneTapAttribution,
@@ -245,7 +246,7 @@ async function requestOneTapJson<T>(
     return { ok: false, data, errorCode: code, diagnostics: details };
   };
   try {
-    const response = await fetch(
+    const response = await serviceFetch(
       stage === "challenge" ? "/auth/one-tap/challenge" : "/auth/one-tap",
       {
         method: "POST",

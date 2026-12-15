@@ -1,3 +1,4 @@
+import { connectServiceBase, serviceUrl } from "../../../shared/motion-service-url";
 import {
   parseTemplateGuideDraft,
   type TemplateGuideDraft,
@@ -11,6 +12,7 @@ import { readStudioThemePreferences } from "../utils/studioThemePreferences";
 
 type Label = keyof typeof labels.en;
 declare const __OPENMOTION_GUIDE_ICONS__: Record<string, string>;
+connectServiceBase(document.documentElement.dataset.motionServiceBase);
 const config = JSON.parse(
   document.querySelector("#openmotion-guide-page")!.textContent!,
 ) as TemplateGuidePage;
@@ -182,7 +184,7 @@ async function mount() {
     }
   };
   const logo = element("img");
-  logo.src = "/design-system/brand/openmotion-logo.svg";
+  logo.src = serviceUrl("/design-system/brand/openmotion-logo.svg");
   logo.alt = "OpenMotion";
   home.append(logo);
   shell.append(home, element("span", "omg-top-title", config.title));
@@ -221,7 +223,7 @@ async function mount() {
   originalFilm.controls = true;
   originalFilm.preload = "none";
   originalFilm.hidden = true;
-  if (config.posterUrl) originalFilm.poster = config.posterUrl;
+  if (config.posterUrl) originalFilm.poster = serviceUrl(config.posterUrl);
   stageBox.append(originalFilm);
   const showReference = (show: boolean) => {
     own.setAttribute("aria-pressed", String(!show));
@@ -230,7 +232,7 @@ async function mount() {
     originalFilm.hidden = !show;
     if (controls) controls.hidden = show;
     if (show && config.previewUrl && !originalFilm.getAttribute("src"))
-      originalFilm.src = config.previewUrl;
+      originalFilm.src = serviceUrl(config.previewUrl);
     if (show && sequence?.querySelector(".play")?.textContent === "暂停")
       sequence.querySelector<HTMLButtonElement>(".play")!.click();
     if (!show) originalFilm.pause();

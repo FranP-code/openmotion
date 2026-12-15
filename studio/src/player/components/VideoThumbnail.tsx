@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useThumbnailLease } from "../../hooks/useThumbnailLease";
 import { useThumbnailStripSize } from "../../hooks/useThumbnailStripSize";
@@ -189,7 +190,7 @@ export const VideoThumbnail = memo(function VideoThumbnail({
   const localAssetPath = useMemo(() => {
     try {
       const url = new URL(videoSrc, typeof window !== "undefined" ? window.location.href : "http://localhost");
-      const match = url.pathname.match(/^\/api\/projects\/[^/]+\/preview\/(.+)$/);
+      const match = serviceRoutePath(url.pathname).match(/^\/api\/projects\/[^/]+\/preview\/(.+)$/);
       return match ? decodeURIComponent(match[1]) : "";
     } catch {
       return "";

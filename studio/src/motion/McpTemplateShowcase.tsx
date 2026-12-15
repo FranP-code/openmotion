@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { useWorkspaceHistory } from "./runtime/workspaceHistory";
 import { Dialog } from "../components/ui/Dialog";
 import { Button } from "open-design-ui/button";
@@ -166,7 +167,7 @@ export function McpTemplateShowcase({
                     {playHoverVideo ? (
                       <video
                         src={card.video}
-                        poster={card.image}
+                        poster={serviceUrl(card.image)}
                         autoPlay
                         muted
                         loop
@@ -175,7 +176,7 @@ export function McpTemplateShowcase({
                         onError={() => setVideoErrors((prev) => ({ ...prev, [card.id]: true }))}
                       />
                     ) : (
-                      <img src={card.image} alt="" loading="lazy" decoding="async" />
+                      <img src={serviceUrl(card.image)} alt="" loading="lazy" decoding="async" />
                     )}
                     <span className="om-mcp-demo-kind">{kindLabel(card.kind)}</span>
                     {card.duration && <span className="om-mcp-demo-duration">{card.duration}</span>}
@@ -243,14 +244,14 @@ export function McpTemplateShowcase({
                 <div className="om-mcp-demo-preview">
                   {preview.showcaseIframe ? (
                     <iframe
-                      src={preview.showcaseIframe}
+                      src={serviceUrl(preview.showcaseIframe)}
                       title={content(preview).title}
                       sandbox="allow-scripts"
                     />
                   ) : preview.video && !videoErrors[preview.id] ? (
                     <video
                       src={preview.video}
-                      poster={preview.image}
+                      poster={serviceUrl(preview.image)}
                       controls
                       autoPlay
                       muted
@@ -259,7 +260,7 @@ export function McpTemplateShowcase({
                       onError={() => setVideoErrors((prev) => ({ ...prev, [preview.id]: true }))}
                     />
                   ) : (
-                    <img src={preview.image} alt="" />
+                    <img src={serviceUrl(preview.image)} alt="" />
                   )}
                 </div>
                 <div className="om-mcp-demo-prompt">

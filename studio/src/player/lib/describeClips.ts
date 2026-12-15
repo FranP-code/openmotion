@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 /** Plain-field clip facts from the player store; feeds the Ask-agent prompt and `openmotion_studio_look`. */
 import type { TimelineElement } from "../store/playerStore";
 import { elementAutomationLanes } from "../components/automationLaneData";
@@ -7,7 +8,7 @@ export type { ClipFact } from "@hyperframes/core/clip-facts";
 
 /** The store holds preview URLs; the agent edits project files, so drop the origin and preview prefix. */
 function projectRelativeSrc(src: string): string {
-  return src.replace(/^https?:\/\/[^/]+/, "").replace(/^\/api\/projects\/[^/]+\/preview\//, "");
+  return serviceRoutePath(src.replace(/^https?:\/\/[^/]+/, "")).replace(/^\/api\/projects\/[^/]+\/preview\//, "");
 }
 
 export function describeClip(element: TimelineElement): ClipFact {

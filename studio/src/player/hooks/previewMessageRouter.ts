@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 /**
  * The `window.message` router for the preview iframe.
  *
@@ -117,7 +118,7 @@ function projectTimelineUrls(data: PreviewMessage, preview: ReturnType<typeof cr
     if (!value) return value;
     let url: URL;
     try { url = new URL(value); } catch { return value; }
-    if (url.origin !== preview.targetOrigin || !url.pathname.startsWith(prefix)) return value;
+    if (url.origin !== preview.targetOrigin || !serviceRoutePath(url.pathname).startsWith(prefix)) return value;
     return canonicalProjectPreviewUrl(url, prefix, window.location.origin, false) ?? value;
   }
   const clips = data.clips.map((clip: ClipManifestClip) => ({

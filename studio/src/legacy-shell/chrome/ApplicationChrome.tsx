@@ -1,3 +1,4 @@
+import { serviceFetch } from "../../utils/serviceFetch";
 import { requestSignIn, useStandaloneSession } from "../../motion/sessionSdk";
 import { notifyLegacyAccountChanged } from "../../legacy-host/accountChanges";
 import { Button } from "open-design-ui/button";
@@ -196,7 +197,7 @@ export function ApplicationAccountMenu({
   const share = quotaShare(quota);
   async function signOut() {
     try {
-      const response = await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+      const response = await serviceFetch("/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error("Could not sign out");
       suppressOneTapAfterConfirmedLogout();
       optOutOfOdSilentSignIn();

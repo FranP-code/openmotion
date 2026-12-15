@@ -1,3 +1,5 @@
+import { serviceUrl } from "../../../../shared/motion-service-url";
+import { serviceFetch } from "../../utils/serviceFetch";
 import { HOST_CAPABILITIES } from "../../../../shared/desktop-contract.ts";
 import { isDesktopAnalyticsEvent } from "../../../../tracking/desktop-events.ts";
 import {
@@ -84,7 +86,7 @@ const tracking =
   typeof window !== "undefined"
     ? createBrowserTracking({
         registry: studioEvents,
-        endpoint: "/motion-api/tracking",
+        get endpoint() { return serviceUrl("/motion-api/tracking"); },
         enabled: false,
         isEnabled: () => !isDoNotTrackEnabled() && !desktopTrackingBlocked(),
         getDeviceId: () => getBrowserTrackingDeviceId(),
@@ -246,7 +248,7 @@ export function initializeTracking(): Promise<void> {
   initialization = (async () => {
     for (let attempt = 0; attempt < 3 && !request.signal.aborted; attempt++) {
       try {
-        const response = await fetch("/motion-api/tracking", {
+        const response = await serviceFetch("/motion-api/tracking", {
           redirect: "error",
           signal: AbortSignal.any([request.signal, AbortSignal.timeout(1000)]),
         });

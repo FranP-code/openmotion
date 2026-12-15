@@ -1,3 +1,4 @@
+import { serviceEvents } from "../utils/serviceFetch";
 import { getPrivateSwrIdentity, subscribePrivateCacheInvalidation } from "../motion/swrCache";
 import { trackSourceReadStream } from "../utils/confirmedTextSources";
 import { hasEditorOpeningPreload, leaveEditorOpening, noteOpeningConnection, noteOpeningFileChange, watchOpeningDeadline } from "../utils/editorOpeningValidation";
@@ -165,7 +166,7 @@ export function sseFileChangeChannel(
   function connect() {
     let revision: string | null = null;
     const bootstrap = project && hasEditorOpeningPreload(project);
-    const eventSource = new EventSource(bootstrap ? url + "&openingHead=1" : url);
+    const eventSource = serviceEvents(bootstrap ? url + "&openingHead=1" : url);
     // Ignore queued deliveries from a replaced stream (offline, project switch,
     // or StrictMode replay), even when the new editor has the same project ID.
     const listen = (type: string, handler: (delivery: Event) => void) => eventSource.addEventListener(type, event => {

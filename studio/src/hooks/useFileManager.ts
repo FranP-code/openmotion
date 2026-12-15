@@ -1,3 +1,4 @@
+import { serviceUrl } from "../../../shared/motion-service-url";
 import type { RemoteFileRead } from "./remoteFileReads";
 import { motionApi } from '../motion/useWorkspace';
 import { useI18n } from "@/shell/i18n";
@@ -734,7 +735,7 @@ export function useFileManager({
         });
         if (!response.ok) throw new Error("Installed font import failed");
         const font = await response.json();
-        imported = [{ ...font, url: `/api/projects/${encodeURIComponent(pid)}/preview/${encodeUrlPath(font.path)}` }];
+        imported = [{ ...font, url: serviceUrl(`/api/projects/${encodeURIComponent(pid)}/preview/${encodeUrlPath(font.path)}`) }];
         await refreshFileTree();
       } else {
         const prepared: Awaited<ReturnType<typeof prepareFontImport>>[] = [];
@@ -743,7 +744,7 @@ export function useFileManager({
         const uploaded = await uploadProjectFiles(prepared.map(font => font.file), "assets/fonts", "properties");
         if (uploaded.length !== prepared.length) throw new Error("Font import did not complete");
         imported = uploaded.map((asset, index) => ({ ...prepared[index].metadata,
-          path: asset, url: `/api/projects/${encodeURIComponent(pid)}/preview/${encodeUrlPath(asset)}`,
+          path: asset, url: serviceUrl(`/api/projects/${encodeURIComponent(pid)}/preview/${encodeUrlPath(asset)}`),
         }));
       }
       if (projectIdRef.current !== pid) throw new Error("Active project changed before font import");

@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import type { Input, InputVideoTrack } from "mediabunny";
 import { getCachedCloudDisklessMode } from "../../motion/runtime/cloudRuntime";
 import { mediaUrlSourceOptions } from "./mediaFetch";
@@ -72,7 +73,7 @@ async function open(source: string, pooled: () => PooledSource): Promise<OpenedS
   live();
   const url = new URL(source, window.location.href);
   const projectMedia = getCachedCloudDisklessMode() && url.origin === window.location.origin &&
-    /^\/api\/projects\/[^/]+\/preview\//.test(url.pathname);
+    /^\/api\/projects\/[^/]+\/preview\//.test(serviceRoutePath(url.pathname));
   const options = mediaUrlSourceOptions("thumbnail", projectMedia);
   const input = new mediabunny.Input({
     source: new mediabunny.UrlSource(source, options),

@@ -1,3 +1,4 @@
+import { serviceFetch } from "../utils/serviceFetch";
 import { createMotionPortal } from "../utils/motionDom";
 import { useDialogBehavior } from "../components/ui/useDialogBehavior";
 import { useToast } from "../hooks/useToast";
@@ -213,7 +214,7 @@ export function ModelHub({
       return;
     }
     const controller = new AbortController();
-    void fetch("/motion-api/connections", { credentials: "same-origin", signal: controller.signal })
+    void serviceFetch("/motion-api/connections", { credentials: "same-origin", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (

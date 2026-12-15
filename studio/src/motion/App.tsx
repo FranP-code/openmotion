@@ -76,13 +76,13 @@ export function mount(
   let unmounting: Promise<void> | undefined;
   const storage = startMotionStorage(ctx.bridge, standalone?.watchStorage);
   const disconnectSwrCache = connectSwrCache(Boolean(standalone));
-  const disconnectRuntime = connectHostRuntime(ctx.env, !standalone, ctx.basePath);
   const session = connectMotionSession(
     ctx.bridge,
     Boolean(standalone),
     ctx.env.features.diskless,
     true,
   );
+  const disconnectRuntime = connectHostRuntime(ctx.env, !standalone, ctx.basePath);
   function unmount() {
     return (unmounting ??= (async () => {
       try {

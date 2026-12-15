@@ -1,3 +1,4 @@
+import { serviceUrl } from "./motion-service-url.ts";
 /**
  * Design Studio contract shared by the design-projects domain service, its HTTP adapter,
  * the public MCP tools and the Studio editor. OpenMotion runs no design agent: external
@@ -318,7 +319,7 @@ export const designRoutes = {
   file: (id: string, path: string) => `${DESIGN_API}/projects/${id}/files/${path}`, // GET text content {path, content, revision}
   write: (id: string) => `${DESIGN_API}/projects/${id}/write`, // POST {requestId, expectedRevision, files:[{path,content}], deletes?:[], summary?, source:'manual'}
   importAsset: (id: string) => `${DESIGN_API}/projects/${id}/import-asset`, // POST {requestId, expectedRevision, assetId, versionId, path?}
-  raw: (id: string, path = "") => `${DESIGN_API}/raw/${id}/${path}`, // GET static preview (sandboxed iframe src); ?version=<id> for history
+  raw: (id: string, path = "") => serviceUrl(`${DESIGN_API}/raw/${id}/${path}`), // GET static preview (sandboxed iframe src); ?version=<id> for history
   versions: (id: string) => `${DESIGN_API}/projects/${id}/versions`, // GET
   restore: (id: string, versionId: string) =>
     `${DESIGN_API}/projects/${id}/versions/${versionId}/restore`, // POST {requestId, expectedRevision}
