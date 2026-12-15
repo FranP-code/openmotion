@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { hostOk, hostErr } from "@opendesignai/contracts";
 import { createFakeHost } from "@opendesignai/contracts/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,7 +17,8 @@ import { notifyProjectActivity } from "./workspaceRefresh";
 import { I18nProvider, useI18n } from "../legacy-shell/i18n/I18n";
 import { languages, translate } from "./i18n/messages";
 import { connectServiceBase } from "../../../shared/motion-service-url";
-import { connectMotionSession } from "./sessionSdk";
+import { connectMotionSession, getSessionClient } from "./sessionSdk";
+import { connectServiceSession } from "./runtime/diagnosticRequests";
 import { preloadMotionProjectEditor } from "./MotionProjectEditor";
 import { declareCloudDisklessMode } from "./runtime/cloudRuntime";
 
@@ -991,10 +993,12 @@ it("preserves a mutation authentication failure when a concurrent read detects s
 });
 
 it.for([
-  { base: "/motion/_svc", status: 403, data: { state: "mismatch" }, paused: true },
+  { base: "/motion/_svc", status: 403, data: { state: "account_mismatch" }, paused: true },
+  { base: "/motion/_svc", status: 403, data: { state: "workspace_mismatch" }, paused: true },
+  { base: "/motion/_svc", status: 403, data: { state: "mismatch" }, paused: false },
   { base: "/motion/_svc", status: 503, data: { state: "unavailable" }, paused: true },
   { base: "/motion/_svc", status: 403, data: { code: "WORKSPACE_FORBIDDEN" }, paused: false },
-  { base: "", status: 403, data: { state: "mismatch" }, paused: false },
+  { base: "", status: 403, data: { state: "account_mismatch" }, paused: false },
   { base: "", status: 503, data: { state: "unavailable" }, paused: false },
 ])(
   "limits polling only for mounted gateway account failures %j",
@@ -1003,7 +1007,10 @@ it.for([
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const host = createFakeHost({ product: "motion" });
+    const host = createFakeHost({
+      product: "motion",
+      handlers: { "session@1": { reportAuthFailure: () => hostOk({ handled: true }) } },
+    });
     onTestFinished(connectServiceBase(failure.base));
     onTestFinished(connectMotionSession(host.bridge, false));
     fetcher.mockImplementation(async () => Response.json(failure.data, { status: failure.status }));
@@ -1035,5 +1042,82 @@ it.for([
     );
     await advance(0);
     expect(fetcher).toHaveBeenCalled();
+  },
+);
+
+const unavailable = async () => Response.json({ state: "unavailable" }, { status: 503 });
+
+it.for(["", "/motion/_svc"])(
+  "retries a transient 503 after a fresh signed-in account check only when mounted (%s)",
+  async (base, { onTestFinished }) => {
+    const host = createFakeHost({
+      product: "motion",
+      state: { account: { state: "unavailable" } },
+    });
+    onTestFinished(connectServiceBase(base));
+    onTestFinished(connectMotionSession(host.bridge, false));
+    fetcher.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+    await mount(async () => {});
+    expect(workspace.serviceUnavailable).toBe(true);
+    await act(async () => workspace.retryConnection());
+    if (base) {
+      expect(host.calls).toContainEqual(
+        expect.objectContaining({ method: "getAccount", params: { refresh: true } }),
+      );
+      expect(countReads()).toEqual({ status: 1, catalog: 1 });
+      host.state.account = { state: "signed-in", user: { id: "same" } };
+      await act(async () => workspace.retryConnection());
+    } else {
+      expect(
+        host.calls.some((call) => call.kind === "invoke" && call.method === "getAccount"),
+      ).toBe(false);
+    }
+    expect(countReads()).toEqual({ status: 2, catalog: 2 });
+    expect(workspace.serviceUnavailable).toBe(false);
+    expect(workspace.status?.projectId).toBe(first);
+  },
+);
+
+it.for(["unhandled", "failed", "rejected", "success"])(
+  "resumes suspended polling after %s without an account change",
+  async (mode, { onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const host = createFakeHost({
+      product: "motion",
+      handlers: {
+        "session@1": {
+          reportAuthFailure: () => {
+            if (mode === "failed") return hostErr("INVALID_PARAMS", "Unsupported");
+            return hostOk({ handled: mode === "success" });
+          },
+        },
+      },
+    });
+    onTestFinished(connectServiceBase("/motion/_svc"));
+    onTestFinished(connectMotionSession(host.bridge, false));
+    if (mode === "rejected") {
+      onTestFinished(
+        connectServiceSession({
+          ...getSessionClient()!,
+          reportAuthFailure: async () => {
+            throw new Error("Host unavailable");
+          },
+        }),
+      );
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    }
+    fetcher.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+    await mount(async () => {});
+    if (mode === "success") {
+      await advance(65_000);
+      expect(countReads()).toEqual({ status: 1, catalog: 1 });
+      await motionApi("/integration");
+    }
+    await advance(5_000);
+    expect(countReads()).toEqual({ status: 2, catalog: 2 });
+    expect(workspace.serviceUnavailable).toBe(false);
   },
 );

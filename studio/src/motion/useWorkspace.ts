@@ -1,4 +1,8 @@
-import { mountedServiceSession, serviceReadsPaused } from "./runtime/diagnosticRequests";
+import {
+  mountedServiceSession,
+  retryServiceRead,
+  serviceReadsPaused,
+} from "./runtime/diagnosticRequests";
 export type * from "./workspaceTypes";
 import {
   type SavedProject,
@@ -185,7 +189,10 @@ export function useWorkspace(
   const [statusRead, setStatusRead] = useState(idleWorkspaceRead);
   const [catalogRead, setCatalogRead] = useState(idleWorkspaceRead);
   const connection = workspaceConnection([statusRead, catalogRead], connectionCheck);
-  const retryConnection = useCallback(() => setConnectionCheck((value) => value + 1), []);
+  const retryConnection = useCallback(
+    () => retryServiceRead(() => setConnectionCheck((value) => value + 1)),
+    [],
+  );
   const refreshWorkspaceCatalog = useRef<((delay: number) => void) | null>(null);
   const knownCatalog = useRef<readonly SavedProject[] | null>(null);
   const acting = useRef(false);
@@ -322,7 +329,6 @@ export function useWorkspace(
             priority: editingProject ? "low" : "auto",
           });
         } catch (err) {
-          if (serviceReadsPaused()) return Infinity;
           if (epoch !== getPrivateCacheEpoch()) return 0;
           const status = (err as { status?: number } | null)?.status;
           if (status === 401) {
@@ -388,9 +394,10 @@ export function useWorkspace(
         try {
           data = await request<WorkspaceStatus>(workspaceStatusPath, { signal: controller.signal });
         } catch (err) {
-          if (serviceReadsPaused()) return Infinity;
           if (epoch !== getPrivateCacheEpoch()) return 0;
-          const statusCode = (err as { status?: number } | null)?.status;
+          const error = err as ReturnType<typeof motionApiError>;
+          if (error?.gatewayPause) throw err;
+          const statusCode = error?.status;
           if (statusCode === 401) {
             if (!controller.signal.aborted) {
               setAuthRequired(true);

@@ -1,4 +1,4 @@
-import { serviceReadsPaused } from "./runtime/diagnosticRequests";
+import { retryServiceRead, serviceReadsPaused } from "./runtime/diagnosticRequests";
 import { useSessionClient } from "./sessionSdk";
 import {
   isolatedPreviewOrigin,
@@ -35,13 +35,17 @@ function classifyRouteError(err: unknown): MotionRouteError {
   const apiErr = err as Error & {
     status?: number;
     code?: string;
+    gatewayPause?: boolean;
     authRecovery?: MotionAuthFailure;
   };
   const message = apiErr?.message || "Workspace connection failed";
   if (apiErr?.authRecovery?.kind === "auth_required") {
     return { kind: "auth_required", sessionExpired: Boolean(apiErr.authRecovery.sessionExpired) };
   }
-  if (apiErr?.authRecovery?.kind === "auth_unavailable") {
+  if (
+    apiErr?.authRecovery?.kind === "auth_unavailable" ||
+    (apiErr?.status === 503 && apiErr.gatewayPause)
+  ) {
     return { kind: "auth_unavailable" };
   }
   if (apiErr?.status === 404 && /not found in this workspace/i.test(message)) {
@@ -147,7 +151,7 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
     return session?.on("accountChanged", onAccountChanged);
   }, [session]);
   useEffect(() => {
-    if (ready || settingsPage || sessionPaused || serviceReadsPaused()) return;
+    if (ready || settingsPage || sessionPaused) return;
     const controller = new AbortController();
     let previewLease: PreparedPreviewLease | undefined;
     setRouteError(null);
@@ -271,7 +275,12 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
         shellLoading={shellLoading}
         libraryOnly={libraryOnly}
         settingsPage={settingsPage}
-        retry={() => retry((value) => value + 1)}
+        retry={() =>
+          retryServiceRead(() => {
+            setSessionPaused(false);
+            retry((value) => value + 1);
+          })
+        }
       />
     </WorkspaceFrame>
   );

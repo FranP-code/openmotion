@@ -1041,3 +1041,45 @@ it("rolls back synchronous initialization failures and accepts a trailing slash 
   expect(host.activeSubscriptions()).toBe(0);
   expect(serviceBase()).toBe("");
 });
+
+it("refreshes the same account before retrying the mounted editor after a gateway outage", async () => {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  history.replaceState(null, "", "/motion/editor/" + projectId);
+  const host = createFakeHost({
+    product: "motion",
+    basePath: "/motion",
+    state: { account: { state: "signed-in", user: { id: "same" } } },
+  });
+  const ctx = host.context();
+  const env = { ...ctx.env, serviceBase: "/motion/_svc" };
+  const fetcher = vi.fn(async (_url: string) =>
+    Response.json({ state: "unavailable" }, { status: 503 }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const container = document.body.appendChild(document.createElement("div"));
+  let handle: MountHandle | undefined;
+  try {
+    await act(async () => {
+      const mounted = mount(container, { ...ctx, env });
+      handle = mounted;
+      await mounted.ready;
+    });
+    const retry = container.querySelector<HTMLButtonElement>(
+      '[data-testid="project-auth-unavailable"] button',
+    );
+    expect(retry).toBeTruthy();
+    fetcher.mockClear();
+    host.calls.length = 0;
+    await act(async () => retry!.click());
+    expect(host.calls).toContainEqual(
+      expect.objectContaining({ method: "getAccount", params: { refresh: true } }),
+    );
+    expect(
+      fetcher.mock.calls.some(([url]) => url.endsWith("/preview/open?projectId=" + projectId)),
+    ).toBe(true);
+    expect(container.querySelector('[data-testid="project-auth-unavailable"]')).toBeTruthy();
+  } finally {
+    await act(async () => handle?.unmount());
+    container.remove();
+  }
+});

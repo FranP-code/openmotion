@@ -6,18 +6,26 @@ import {
   serviceUrl,
 } from "../../../../shared/motion-service-url";
 
-type ServiceSession = { client: ShellSdk["session"]; paused: boolean };
+type ReadPause = { state: string; reportedAt: number };
+type ServiceSession = {
+  client: ShellSdk["session"];
+  accountBlocked: boolean;
+  pause?: ReadPause;
+  listeners: Set<() => void>;
+};
 let session: ServiceSession | undefined;
 
 export function connectServiceSession(client: ShellSdk["session"]): () => void {
-  session = { client, paused: false };
+  session = { client, accountBlocked: false, listeners: new Set() };
   return () => {
     if (session?.client === client) session = undefined;
   };
 }
 
 export function serviceAccountChanged(client: ShellSdk["session"], state: string) {
-  if (client === mountedServiceSession()) session = { client, paused: state !== "signed-in" };
+  if (session && client === mountedServiceSession()) {
+    session = { client, accountBlocked: state !== "signed-in", listeners: session.listeners };
+  }
 }
 
 export function mountedServiceSession() {
@@ -25,7 +33,48 @@ export function mountedServiceSession() {
 }
 
 export function serviceReadsPaused() {
-  return Boolean(serviceBase() && session?.paused);
+  return Boolean(serviceBase() && (session?.accountBlocked || session?.pause));
+}
+
+export function subscribeServiceResume(listener: () => void) {
+  if (!session || !serviceBase()) return;
+  const { listeners } = session;
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function resume(current: ServiceSession, pause: ReadPause | undefined) {
+  if (!pause || current !== session || current.pause !== pause || !serviceBase()) return;
+  current.pause = undefined;
+  if (!current.accountBlocked) {
+    for (const listener of current.listeners) listener();
+  }
+}
+
+export function retryServiceRead(retry: () => void) {
+  const current = session;
+  if (!current || !serviceBase()) return retry();
+  const pause = current.pause;
+  return current.client.getAccount({ refresh: true }).then(
+    (result) => {
+      if (current !== session || !serviceBase() || !result.ok || result.data.state !== "signed-in")
+        return;
+      if (current.pause && current.pause !== pause) return;
+      current.accountBlocked = false;
+      resume(current, pause);
+      retry();
+    },
+    () => {
+      console.warn("Motion could not refresh the shell account");
+    },
+  );
+}
+
+export function isGatewayPause(status: number | undefined, state: unknown): state is string {
+  return (
+    (status === 403 && (state === "account_mismatch" || state === "workspace_mismatch")) ||
+    (status === 503 && state === "unavailable")
+  );
 }
 
 export function serviceFailureCode(data: Record<string, unknown>) {
@@ -52,23 +101,39 @@ async function notifySession(current: ServiceSession, status: number, response?:
       .json()
       .catch(() => ({ code: undefined }));
   }
-  if (current !== session || current.paused || !serviceBase()) return;
-  if (
-    (status === 403 && data?.state === "mismatch") ||
-    (status === 503 && data?.state === "unavailable")
-  ) {
-    current.paused = true;
+  if (current !== session || !serviceBase()) return;
+  const state = data?.state;
+  let pause: ReadPause | undefined;
+  if (isGatewayPause(status, state)) {
+    const reportedAt = Date.now();
+    if (current.pause?.state === state && reportedAt - current.pause.reportedAt < 5000) return;
+    pause = { state, reportedAt };
+    current.pause = pause;
   }
   // Report only the bounded machine code, never service messages or request URLs.
-  void current.client.reportAuthFailure({ status, code: serviceFailureCode(data) }).catch(() => {
+  void reportFailure(current, status, serviceFailureCode(data), pause);
+}
+
+async function reportFailure(
+  current: ServiceSession,
+  status: number,
+  code: string | undefined,
+  pause?: ReadPause,
+) {
+  try {
+    const result = await current.client.reportAuthFailure({ status, code });
+    if (result.ok && result.data.handled) return;
+  } catch {
     console.warn("Motion could not report the service status to the shell", status);
-  });
+  }
+  resume(current, pause);
 }
 
 export function observeServiceStatus(target: string, deferUnauthorized = false) {
   const current = session;
   if (!current || !serviceBase() || !businessRequest(target)) return;
   return (status: number, response?: Response) => {
+    if (status >= 200 && status < 300) resume(current, current.pause);
     if (status === 403 || status === 503 || (status === 401 && !deferUnauthorized)) {
       return notifySession(current, status, response).catch(() => {
         console.warn("Motion could not read the service status", status);

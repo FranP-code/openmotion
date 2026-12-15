@@ -1,4 +1,4 @@
-import { serviceReadsPaused } from "./runtime/diagnosticRequests";
+import { serviceReadsPaused, subscribeServiceResume } from "./runtime/diagnosticRequests";
 // Workspace reads have different freshness requirements. Each read chooses its next
 // interval after success and allows at most one request in flight per endpoint.
 export const activeWorkspaceInterval = 1800;
@@ -85,6 +85,7 @@ export function watchWorkspaceRead(
     schedule(delay);
   }
 
+  const unsubscribe = subscribeServiceResume(() => schedule(retry));
   const resume = () => schedule(0);
   const onVisibilityChange = () => schedule(Infinity);
   document.addEventListener("visibilitychange", onVisibilityChange);
@@ -92,6 +93,7 @@ export function watchWorkspaceRead(
   signal.addEventListener(
     "abort",
     () => {
+      unsubscribe?.();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", resume);
