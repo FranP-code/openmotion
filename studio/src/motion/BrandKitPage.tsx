@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useMotionViewProbe } from "./shell/viewProbe";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
@@ -579,7 +579,9 @@ export function BrandKitPage({
                           key={kit.id + kit.updatedAt}
                           template={cards.get(kit.id)!}
                           resourceKind="brand-kit"
-                          coverUrl={serviceUrl(`/motion-api/brand-kits/${kit.id}/cover?v=${brandCoverRevision}-${encodeURIComponent(kit.updatedAt)}`)}
+                          coverUrl={serviceUrl(
+                            `/motion-api/brand-kits/${kit.id}/cover?v=${brandCoverRevision}-${encodeURIComponent(kit.updatedAt)}`,
+                          )}
                           active={priority === kit.id && playback.has(kit.id)}
                           onPriority={setCardPriority}
                           onSelect={selectPrivateCard}

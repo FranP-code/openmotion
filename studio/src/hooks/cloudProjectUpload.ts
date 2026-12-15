@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { observeServiceStatus, serviceFetch, serviceEvents } from "../utils/serviceFetch";
+import { observeServiceStatus, serviceFetch, serviceEvents } from "../motion/runtime/diagnosticRequests";
 import { type PresignedTicketPayload, type MultipartPartsPayload, type ConfirmUploadPayload, type SavedMultipartSession } from "./cloudProjectUploadTypes";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import { MAX_ASSET_BYTES } from "../../../shared/asset-limits";
@@ -539,13 +539,7 @@ async function waitForMediaCommitJob(
   return { state: "timeout" };
 }
 
-/**
- * Upload one binary media/font file directly to S3:
- * 1. Computes constant-memory streaming SHA-256 to attempt same-workspace CAS instant commit ("秒传").
- * 2. Files < 50 MiB use single Presigned PUT with real-time XHR byte progress.
- * 3. Files >= 50 MiB use resumable S3 Multipart Upload (8 MiB parts, 3-way concurrency, localStorage resume).
- * Never falls back to `/api/projects/:id/upload` (K8s Ingress caps body size at 16m).
- */
+// Ingress caps request size, so direct storage uploads cannot fall back to the project API.
 export async function uploadCloudProjectFile(params: {
   projectId: string;
   file: File;

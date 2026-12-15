@@ -90,7 +90,6 @@ export function DesignScenePage({
     requestAnimationFrame(() => templateTrigger.current?.focus());
   };
 
-  // @ mention autocomplete state
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
   const [mention, setMention] = useState<{ start: number; end: number; query: string } | null>(

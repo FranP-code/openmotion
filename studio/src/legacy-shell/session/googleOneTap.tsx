@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 export {
   persistOneTapLandingAttribution,
   collectOneTapAttribution,
@@ -28,8 +28,7 @@ export const GOOGLE_GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client" as
 export const GOOGLE_GIS_LOAD_TIMEOUT_MS = 5000;
 export const MOTION_ONETAP_DELAY_MS = 2000;
 export const ONETAP_EXCHANGE_TIMEOUT_MS = 15_000;
-// FedCM can suppress a prompt without reporting a terminal moment. At most one
-// automatic renewal per run bounds background requests/cookies without user interaction.
+// Limit automatic renewal because FedCM can suppress a prompt without reporting a terminal moment.
 const MAX_AUTOMATIC_CHALLENGE_RENEWALS = 1;
 export const ONETAP_SUPPRESSED_ONCE_KEY = "od_onetap_suppressed_once" as const;
 export const ONETAP_SUPPRESS_QUERY_PARAM = "od_onetap_suppress" as const;

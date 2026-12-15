@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { captureBrowserException } from "@openmotion/observability/browser";
 
 export type MediaReader = "probe" | "thumbnail";

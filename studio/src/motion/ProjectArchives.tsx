@@ -26,9 +26,7 @@ type ExportResult = { downloadUrl: string; filename: string; projects: { project
 type LifecycleAction = "trash" | "restore" | "delete";
 type ProjectTarget = { projectId: string; title: string };
 type LifecycleRequest = ProjectTarget & { requestId: string };
-type RenameDraft = {
-  projectId: string;
-  title: string;
+type RenameDraft = ProjectTarget & {
   expectedTitle: string;
   returnFocus: HTMLElement | null;
 };

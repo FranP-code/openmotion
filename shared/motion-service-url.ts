@@ -19,7 +19,8 @@ export function connectServiceBase(value: unknown, shellAssetPrefix?: string): (
 }
 
 // Match complete segments. In particular, /motion, /mcp-setup and host assets are SPA-owned.
-const serviceRoute = /^\/(?:api|motion-api|design-api|auth|mcp|oauth|connect|mcp-ui|install\.md|design-system|web|editor-assets|guide-assets|icons\/timeline|__hyperframes_config|preview-browser-export\.js|favicon(?:\.[\w-]+)?)(?:[/?#]|$)/;
+const serviceRoute =
+  /^\/(?:api|motion-api|design-api|auth|mcp|oauth|connect|mcp-ui|install\.md|design-system|web|editor-assets|guide-assets|icons\/timeline|__hyperframes_config|preview-browser-export\.js|favicon(?:\.[\w-]+)?)(?:[/?#]|$)/;
 
 export function serviceBase(): string {
   return mount?.base ?? "";
@@ -60,4 +61,10 @@ export function serviceUrl(input: string | undefined): string | undefined {
   if (target === url.pathname) return input;
   url.pathname = target;
   return url.href;
+}
+
+export function serviceInstallUrl(previewUrl = globalThis.location?.origin ?? "") {
+  const root =
+    serviceBase() && globalThis.location ? location.origin : previewUrl.replace(/\/+$/, "");
+  return root + serviceUrl("/install.md");
 }

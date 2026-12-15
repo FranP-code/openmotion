@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import type { TimelineElement } from "../player/store/timelineElement";
 import { STUDIO_API_SAME_ORIGIN_CREDENTIALS } from "../components/editor/manualEditingAvailability";
 import { resolveOriginalPreviewMediaUrl } from "./browserExportPreflight";

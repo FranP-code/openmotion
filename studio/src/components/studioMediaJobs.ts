@@ -1,4 +1,4 @@
-import { serviceEvents } from "../utils/serviceFetch";
+import { serviceEvents } from "../motion/runtime/diagnosticRequests";
 import { getPrivateCacheSignal } from "../motion/swrCache";
 import type {
   BackgroundRemovalProgress,

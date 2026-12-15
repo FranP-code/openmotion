@@ -34,7 +34,8 @@ it("scopes only the mounted guide viewer and leaves relative demo artwork alone"
   try {
     const html = prepareMotionGuide(
       '<link rel="stylesheet" href="/design-system/ui.css"><script src="/guide-assets/viewer.js"></script><iframe src="demo.html"></iframe>',
-      location.origin + "/motion/_svc/api/template-source/a/preview.html", appearance,
+      location.origin + "/motion/_svc/api/template-source/a/preview.html",
+      appearance,
     );
     expect(html).toContain('data-motion-service-base="/motion/_svc"');
     expect(html).toContain('href="/motion/_svc/design-system/ui.css"');

@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../../shared/motion-service-url";
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { formatDate, WorkspaceTokens } from "./WorkspaceTokens";
 import {
   notifyLegacyAccountChanged,
@@ -63,7 +63,6 @@ import { suppressOneTapAfterConfirmedLogout } from "../session/googleOneTap";
 import { ModelAvatar, SettingsError, SettingsLoading } from "./settingsPrimitives";
 import offerStyles from "../../motion/GenerationOffer.module.css";
 import { useShownStudioTheme } from "../../utils/studioTheme";
-// Same watercolor as the OpenDesign console plan card (AMR seats-plan-background), so both surfaces match.
 import planCardBackground from "../../motion/scene-art/plan-card-background.webp";
 import { isDesktopApp, openBillingAndRefreshOnFocus } from "../runtime/platformHost";
 
@@ -132,7 +131,6 @@ interface CloudSummaryApiResponse {
     mode: "opendesign" | "mock";
     availableModelCount?: number;
   };
-  // Legacy AccountSummary fields (accepted for mocked unit tests)
   state?: AccountSummary["state"];
   plan?: string;
   balance?: string | number | null;
@@ -280,7 +278,6 @@ function publishAccountSummary(
   }
 }
 
-/** Test hook: clear cached account summary between isolated component tests. */
 export function resetAccountSummaryCacheForTest(): void {
   publishAccountSummary(null);
 }
@@ -531,7 +528,6 @@ function SubscriptionGuide({
   );
 }
 
-/** Plan card and pay-as-you-go credits, laid out like the OpenDesign console dashboard. */
 function PlanUsagePanel({
   account,
   upgradable,
@@ -542,7 +538,6 @@ function PlanUsagePanel({
   subscriptionLink: SubscriptionLinkBuilder;
 }) {
   const { t } = useI18n();
-  // Light mode matches the OpenDesign console plan card; dark mode keeps the Studio card.
   const consoleLook = useShownStudioTheme() === "light";
   // Before the first billing read the summary has no plan yet: show a dash, not Free, and offer no Upgrade.
   const planName = !account.plan
@@ -747,7 +742,10 @@ export function AccountSettings({
     tracking.reportSettingsClick("account", "sign_out");
     setBusy(true);
     try {
-      const response = await serviceFetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+      const response = await serviceFetch("/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
       if (!response.ok) throw new Error(t("Could not sign out"));
       suppressOneTapAfterConfirmedLogout();
       optOutOfOdSilentSignIn();

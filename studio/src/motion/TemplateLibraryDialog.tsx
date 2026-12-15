@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { IconButton } from "open-design-ui/icon-button";
 import { CategoryStrip } from "./CategoryStrip";
 import { TemplateIndustryMenu } from "./TemplateIndustryMenu";
@@ -844,8 +844,7 @@ export function TemplateLibraryDialog(props: Props) {
   );
   const currentSearchContext = useRef(searchContext);
   currentSearchContext.current = searchContext;
-  // A search id belongs to exactly one keyword: once the box holds something else, events stop carrying it.
-  // The list state is read when a handler, timer or effect fires, not when it was scheduled.
+  // Read the latest list when tracking so a stale search id cannot follow the next query.
   const galleryItems = blackFriday ? campaignItems : visible;
   const mountedItems = progressive ? galleryItems.slice(0, limit) : galleryItems;
   const mountedKey = mountedItems.map((item) => item.id).join(",");
@@ -879,8 +878,7 @@ export function TemplateLibraryDialog(props: Props) {
       ...currentSearchContext.current.read(),
     };
   }, []);
-  // One search report per settled query: 500 ms after typing stops, or right before the user acts on the results,
-  // and never mid-composition or before the catalogue has loaded. Each new keyword gets a new search id.
+  // Defer search reporting until composition and catalog loading have settled.
   const settleSearch = () => {
     const keyword = normalizedTemplateQuery(query);
     if (!keyword) {

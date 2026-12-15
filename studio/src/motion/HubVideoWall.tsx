@@ -1,4 +1,5 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceInstallUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -18,7 +19,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import type { HubVideo } from './gemini4Videos';
 import { HubVideoPreview, previewDocument } from './HubVideoPreview';
 import { reportHubClick } from './exploreTracking';
-import { designSystemAsset } from '../../../packages/design-system/index.js';
+import { designSystemAsset } from '../utils/serviceAssets';
 import { platformIcons } from '../../../packages/design-system/platform-icons.js';
 
 /** Per-video motion.md written from each reference film, keyed by video id. */
@@ -139,7 +140,7 @@ import { getCachedCloudDisklessMode } from './runtime/cloudRuntime';
 /** Recreation brief in the same shape as template handoffs, pointing at the public post instead of a catalog resource. */
 export function hubVideoPrompt(video: HubVideo, model: string, locale: string) {
   const cloudSetupUrl = getCachedCloudDisklessMode() && typeof window !== 'undefined'
-    ? `${window.location.origin.replace(/\/+$/, '')}/install.md`
+    ? serviceInstallUrl()
     : null;
   const lead = cloudSetupUrl
     ? (locale === 'zh-CN'

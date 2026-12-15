@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -15,6 +15,7 @@ import { discoveryPurposes } from "./templateDiscoveryTaxonomy";
 import { templateRatio } from "./templateDiscovery";
 import detailStyles from "./TemplateLibraryDialog.module.css";
 import {
+  compactPurpose,
   chronologicalItems,
   brandWorkTime,
   recordBrandReview,
@@ -40,15 +41,6 @@ import {
   type SeriesView,
 } from "./brandStoryTracking";
 import styles from "./BrandStories.module.css";
-
-const compactPurpose: Record<string, string> = {
-  "Product launch films": "Product launches",
-  "Product demos & explainers": "Product demos",
-  "Brand & company films": "Company introductions",
-  "Fundraising announcements": "Fundraising",
-  "Event & campaign films": "Events and campaigns",
-  "Milestones & results": "Milestones",
-};
 
 export function BrandSeriesCard({
   series,
@@ -409,7 +401,10 @@ export function BrandStoriesDialog({
     if (!selected?.motionDocumentUrl || capturing) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
-    void serviceFetch(selected.motionDocumentUrl, { signal: controller.signal, credentials: "omit" })
+    void serviceFetch(selected.motionDocumentUrl, {
+      signal: controller.signal,
+      credentials: "omit",
+    })
       .then(async (response) => {
         if (!response.ok) return;
         const source = await readMotionDocumentText(response);

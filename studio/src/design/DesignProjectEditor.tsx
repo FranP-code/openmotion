@@ -256,7 +256,6 @@ export function DesignProjectEditor({
   const [commentText, setCommentText] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
 
-  // Code view state
   const [fileContent, setFileContent] = useState<string>("");
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeEditing, setCodeEditing] = useState(false);

@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { motionLocalStorage } from "../../motion/storage";
 import type { SourceInfo } from "./thumbnailSourcePool";
 

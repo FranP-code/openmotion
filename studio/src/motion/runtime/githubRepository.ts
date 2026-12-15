@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "./diagnosticRequests";
 import type { GalleryTemplate } from "../../../../shared/catalog";
 export const GITHUB_REPOSITORY = "https://github.com/nexu-io/openmotion";
 export const repositorySupportLinks = [

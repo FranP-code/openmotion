@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import { clickMotionDownload, motionPortalContainer } from "../utils/motionDomTarget";
 import {
   designRoutes,

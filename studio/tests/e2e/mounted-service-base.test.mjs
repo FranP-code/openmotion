@@ -49,7 +49,7 @@ try {
         import { workspaceHref } from "${shell}src/motion/runtime/workspaceHistory.ts";
         import { studioApiFetch, studioProjectUrl } from "${shell}src/utils/studioApiFetch.ts";
         import { uploadCloudProjectFile } from "${shell}src/hooks/cloudProjectUpload.ts";
-        import { serviceEvents, serviceFetch } from "${shell}src/utils/serviceFetch.ts";
+        import { serviceEvents, serviceFetch } from "${shell}src/motion/runtime/diagnosticRequests.ts";
         import { assetDownloadUrl } from "${shell}@fs/${fileURLToPath(new URL("../../../shared/asset-library.ts", import.meta.url))}";
         import { designSystemAsset } from "${shell}src/utils/serviceAssets.ts";
         window.motion = mount(document.querySelector("#slot"), {
@@ -82,7 +82,9 @@ try {
           await serviceFetch("https://storage.example.test/api/signed?key=a%2Fb");
         };
       </script></body></html>`;
-    const requests = [], leaks = [], external = [];
+    const requests = [],
+      leaks = [],
+      external = [];
     await page.setRequestInterception(true);
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -101,17 +103,28 @@ try {
       if (request.resourceType() === "eventsource")
         return request.respond({ contentType: "text/event-stream", body: "data: ok\n\n" });
       if (url.pathname.endsWith("/uploads/tickets"))
-        return request.respond({ body: JSON.stringify({ mode: "multipart", uploadId: "a", totalParts: 1, partSize: 3 }) });
+        return request.respond({
+          body: JSON.stringify({ mode: "multipart", uploadId: "a", totalParts: 1, partSize: 3 }),
+        });
       if (url.pathname.endsWith("/a/parts"))
-        return request.respond({ body: JSON.stringify({ urls: [
-          { partNumber: 1, uploadUrl: "/motion-api/assets/uploads/a/part/1?sig=a%2Fb", sizeBytes: 3 },
-        ] }) });
+        return request.respond({
+          body: JSON.stringify({
+            urls: [
+              {
+                partNumber: 1,
+                uploadUrl: paths.find((entry) => entry.startsWith("PUT ")).slice(4),
+                sizeBytes: 3,
+              },
+            ],
+          }),
+        });
       if (request.method() === "PUT")
         return request.respond({ headers: { ETag: '"part-1"' }, body: "" });
       if (url.pathname.endsWith("/a/confirm"))
         return request.respond({ body: JSON.stringify({ state: "committed" }) });
       // Guest startup reads have no session. Avoid inventing a partial project catalogue.
-      const status = url.pathname.endsWith("/projects") || url.search === "?view=summary" ? 401 : 200;
+      const status =
+        url.pathname.endsWith("/projects") || url.search === "?view=summary" ? 401 : 200;
       return request.respond({ status, contentType: "application/json", body: "{}" });
     });
     page.on("pageerror", (error) => console.error(error.message));

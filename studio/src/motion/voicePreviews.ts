@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Model } from "../../../shared/gateway";
 import { generationOptions } from "../../../shared/generation-options";

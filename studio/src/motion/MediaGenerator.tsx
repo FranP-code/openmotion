@@ -425,7 +425,9 @@ export function MediaGenerator({
           {request.target && (
             <img
               alt={t("Reference image")}
-              src={serviceUrl(`/api/projects/${encodeURIComponent(request.target.projectId)}/preview/${request.selection!.path}`)}
+              src={serviceUrl(
+                `/api/projects/${encodeURIComponent(request.target.projectId)}/preview/${request.selection!.path}`,
+              )}
             />
           )}
           <span>
@@ -596,7 +598,9 @@ export function MediaGenerator({
                     asset.mimeType.startsWith("image/") && (
                       <img
                         alt={job.prompt}
-                        src={serviceUrl(`/api/projects/${encodeURIComponent(nativeProjectId)}/preview/${asset.path}`)}
+                        src={serviceUrl(
+                          `/api/projects/${encodeURIComponent(nativeProjectId)}/preview/${asset.path}`,
+                        )}
                       />
                     )}
                   <span>

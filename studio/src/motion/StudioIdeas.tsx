@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/shell/i18n";

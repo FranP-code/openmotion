@@ -135,7 +135,6 @@ export function McpConnectionPage({
   const feedback = setupResult?.clientId === client.id ? setupResult : null;
   const setupCopied = feedback?.copied;
 
-  // Keep the active client tab centered in the horizontal dock on narrow/mobile viewports.
   useEffect(() => {
     const activeTab = page.current?.querySelector<HTMLElement>(
       '.om-mcp-client-dock [role="tab"][aria-selected="true"]',

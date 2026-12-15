@@ -158,7 +158,8 @@ export function resolveMediaPreviewUrl(
       return canonicalProjectPreviewUrl(parsed, previewPath, studioOrigin, true) ?? src;
     }
     if (parsed.pathname.startsWith(previewPath)) return src;
-    if (serviceRoutePath(parsed.pathname).startsWith("/api/")) return serviceUrl(src);
+    const pathname = serviceRoutePath(parsed.pathname);
+    if (pathname.startsWith("/api/")) return serviceUrl(src);
     try {
       const rawPath = parsed.pathname.replace(/^\/+/, "");
       const encodedProjectId = encodeURIComponent(projectId);

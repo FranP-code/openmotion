@@ -242,7 +242,6 @@ export function WebPageStep({
     }
   }, [savedDraftPrompt, defaultPagePrompt, promptTouched]);
 
-  // Linked project state
   const [project, setProject] = useState<DesignProjectDetail | null>(null);
   const [currentHtml, setCurrentHtml] = useState("");
   const [projectLoading, setProjectLoading] = useState(false);

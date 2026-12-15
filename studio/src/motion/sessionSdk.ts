@@ -1,4 +1,4 @@
-import { connectServiceSession } from "../utils/serviceFetch";
+import { connectServiceSession } from "./runtime/diagnosticRequests";
 import type { MountContext, SessionAccount, SignInRequest } from "@opendesignai/contracts";
 import { createShellSdk } from "@opendesignai/shell-sdk";
 import { useEffect, useSyncExternalStore } from "react";

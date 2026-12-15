@@ -1,4 +1,4 @@
-import { serviceEvents } from "../../utils/serviceFetch";
+import { serviceEvents } from "../../motion/runtime/diagnosticRequests";
 import { getPrivateCacheSignal, subscribePrivateCacheInvalidation } from "../../motion/swrCache";
 import { useCallback, useEffect, useRef } from "react";
 import { studioProjectUrl } from "../../utils/studioApiFetch";

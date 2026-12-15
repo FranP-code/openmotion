@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { useEffect, useState } from "react";
 import { isIntegrationInfo, type IntegrationInfo } from "../../../shared/integration";

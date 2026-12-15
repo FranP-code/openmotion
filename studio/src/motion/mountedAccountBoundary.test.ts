@@ -1,8 +1,9 @@
+import { buildProjectApiPath } from "../utils/projectRouting";
 // @vitest-environment happy-dom
 import { createFakeHost } from "@opendesignai/contracts/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { connectServiceBase } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { studioApiFetch } from "../utils/studioApiFetch";
 import { gatewayRequest } from "./gatewayClient";
 import { motionApi } from "./useWorkspace";
@@ -89,7 +90,8 @@ it("reports mounted business failures once through session@1, without probing au
   const host = createFakeHost({ product: "motion" });
   const disconnectBase = connectServiceBase("/motion/_svc");
   const disconnect = connectMotionSession(host.bridge, false);
-  const fetcher = vi.fn()
+  const fetcher = vi
+    .fn()
     .mockResolvedValueOnce(Response.json({ errorCode: "auth_required" }, { status: 401 }))
     .mockResolvedValueOnce(new Response(null, { status: 403 }))
     .mockResolvedValueOnce(Response.json({ code: "AUTH_UNAVAILABLE" }, { status: 503 }))
@@ -98,18 +100,26 @@ it("reports mounted business failures once through session@1, without probing au
   try {
     await Promise.all([disconnect.verifyAnonymous(), disconnect.verifyAnonymous()]);
     await expect(motionApi("/projects", { method: "POST" })).rejects.toMatchObject({ status: 401 });
-    expect((await studioApiFetch("/api/projects/p")).status).toBe(403);
+    expect((await studioApiFetch(buildProjectApiPath("p"))).status).toBe(403);
     await expect(gatewayRequest("models")).rejects.toMatchObject({ status: 503 });
     await serviceFetch("https://store.example.test/api/signed");
-    const calls = (method: string) => host.calls.filter(
-      (call) => call.kind === "invoke" && call.capability === "session@1" && call.method === method,
-    );
+    const calls = (method: string) =>
+      host.calls.filter(
+        (call) =>
+          call.kind === "invoke" && call.capability === "session@1" && call.method === method,
+      );
     await vi.waitFor(() => expect(calls("reportAuthFailure")).toHaveLength(3));
-    expect(calls("reportAuthFailure")).toEqual(expect.arrayContaining([
-      expect.objectContaining({ params: expect.objectContaining({ status: 401, code: "auth_required" }) }),
-      expect.objectContaining({ params: expect.objectContaining({ status: 403 }) }),
-      expect.objectContaining({ params: expect.objectContaining({ status: 503, code: "AUTH_UNAVAILABLE" }) }),
-    ]));
+    expect(calls("reportAuthFailure")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          params: expect.objectContaining({ status: 401, code: "auth_required" }),
+        }),
+        expect.objectContaining({ params: expect.objectContaining({ status: 403 }) }),
+        expect.objectContaining({
+          params: expect.objectContaining({ status: 503, code: "AUTH_UNAVAILABLE" }),
+        }),
+      ]),
+    );
     expect(calls("getAccount")).toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(4);
   } finally {
@@ -125,8 +135,10 @@ it("does not add session reports to standalone or unconfigured clients", async (
     const disconnect = connectMotionSession(host.bridge, standalone);
     vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
     try {
-      expect((await studioApiFetch("/api/projects/p")).status).toBe(403);
-      expect(host.calls.some((call) => call.kind === "invoke" && call.method === "reportAuthFailure")).toBe(false);
+      expect((await studioApiFetch(buildProjectApiPath("p"))).status).toBe(403);
+      expect(
+        host.calls.some((call) => call.kind === "invoke" && call.method === "reportAuthFailure"),
+      ).toBe(false);
     } finally {
       disconnect();
       vi.unstubAllGlobals();

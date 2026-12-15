@@ -1,5 +1,5 @@
 import { serviceRoutePath, serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useWorkspaceHistory } from "./runtime/workspaceHistory";
 import { useWorkspaceProjectState } from "./runtime/WorkspaceChromeContext";
 import { useEffect, useRef, useState } from "react";
@@ -61,7 +61,9 @@ export function TemplateMotionGuide({
     const path = new URL(url, location.href);
     const id =
       path.origin === location.origin &&
-      serviceRoutePath(path.pathname).match(/^\/api\/template-source\/([a-z][a-z0-9-]+)\/preview\.html$/)?.[1];
+      serviceRoutePath(path.pathname).match(
+        /^\/api\/template-source\/([a-z][a-z0-9-]+)\/preview\.html$/,
+      )?.[1];
     if (!id) return;
     let active = true;
     const receive = async (event: MessageEvent) => {

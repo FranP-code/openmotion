@@ -55,7 +55,10 @@ export function AgentConnectionDialog({
         filename: cfg.filename,
       };
     }
-    return { href: serviceUrl(`/connect/config?host=${host}`), filename: undefined as string | undefined };
+    return {
+      href: serviceUrl(`/connect/config?host=${host}`),
+      filename: undefined as string | undefined,
+    };
   })();
 
   async function copy(value: string) {
@@ -128,7 +131,12 @@ export function AgentConnectionDialog({
               {t("Copy connection instruction")}
             </Button>
           )}
-          <a className="om-text-link" href={serviceUrl(setupGuideUrl(info))} target="_blank" rel="noreferrer">
+          <a
+            className="om-text-link"
+            href={serviceUrl(setupGuideUrl(info))}
+            target="_blank"
+            rel="noreferrer"
+          >
             {t("Connection guide")}
             <RemixIcon name="external-link-line" size={14} />
           </a>

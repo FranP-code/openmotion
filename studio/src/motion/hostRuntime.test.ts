@@ -373,5 +373,5 @@ it("routes the descriptor and direct editor preloads before the first render and
   await studioApiFetch(entryUrl);
   expect(fetcher).toHaveBeenCalledTimes(3);
   disconnect();
-  expect(buildProjectApiPath(projectId)).toBe("/api/projects/" + projectId);
+  expect(buildProjectApiPath(projectId) + "?view=editor").toBe(treeUrl);
 });

@@ -32,7 +32,8 @@ export function ScaledPreviewThumb({
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const waitForReady = brandedFallback && serviceRoutePath(src).startsWith("/motion-api/design/catalog/templates/");
+  const waitForReady =
+    brandedFallback && serviceRoutePath(src).startsWith("/motion-api/design/catalog/templates/");
   const thumbSrc = useMemo(
     () => (src ? withThumbParam(src) + (waitForReady ? "&thumbReady=1" : "") : ""),
     [src, waitForReady],

@@ -1,4 +1,5 @@
-import { connectServiceBase, serviceUrl } from "../../../shared/motion-service-url";
+import { connectGuideService, guideLibraryPath } from "./guideService";
+import { serviceUrl } from "../../../shared/motion-service-url";
 import {
   parseTemplateGuideDraft,
   type TemplateGuideDraft,
@@ -12,10 +13,9 @@ import { readStudioThemePreferences } from "../utils/studioThemePreferences";
 
 type Label = keyof typeof labels.en;
 declare const __OPENMOTION_GUIDE_ICONS__: Record<string, string>;
-connectServiceBase(document.documentElement.dataset.motionServiceBase);
-const config = JSON.parse(
-  document.querySelector("#openmotion-guide-page")!.textContent!,
-) as TemplateGuidePage;
+const pageConfig = document.querySelector("#openmotion-guide-page")!;
+connectGuideService(document, pageConfig.nextElementSibling);
+const config = JSON.parse(pageConfig.textContent!) as TemplateGuidePage;
 const viewId = crypto.randomUUID();
 function report(
   action: TemplateGuideEvent["action"],
@@ -174,7 +174,7 @@ async function mount() {
   const controls = sequence?.querySelector<HTMLElement>(".demo-controls");
   const beats = original?.querySelector<HTMLElement>(".beats");
   const shell = element("header", "omg-top");
-  const home = link("", `/?templates=1&template=${encodeURIComponent(config.id)}`);
+  const home = link("", guideLibraryPath(config.id));
   home.target = "_self";
   home.setAttribute("aria-label", t("library"));
   home.onclick = (event) => {
@@ -188,11 +188,7 @@ async function mount() {
   logo.alt = "OpenMotion";
   home.append(logo);
   shell.append(home, element("span", "omg-top-title", config.title));
-  const back = link(
-    t("library"),
-    `/?templates=1&template=${encodeURIComponent(config.id)}`,
-    "arrow-left-line",
-  );
+  const back = link(t("library"), guideLibraryPath(config.id), "arrow-left-line");
   back.target = "_self";
   back.onclick = home.onclick;
   shell.append(back);

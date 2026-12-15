@@ -159,7 +159,6 @@ let captureJobSeq = 0;
 const activeDocKeys = new Set<string>();
 const pendingCaptureJobs: QueuedCaptureJob[] = [];
 
-/** Override browser capture eligibility in unit tests. */
 export function setClientCompositionCaptureCapabilityForTest(enabled: boolean | null): void {
   testCapabilityOverride = enabled;
 }

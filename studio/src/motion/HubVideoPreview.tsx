@@ -1,4 +1,4 @@
-import { diagnosticFetch } from "./runtime/diagnosticRequests";
+import { diagnosticFetch } from "./runtime/diagnosticFetch";
 import { useEffect, useRef, useState } from "react";
 import type { HubVideo } from "./gemini4Videos";
 

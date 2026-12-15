@@ -31,4 +31,6 @@ export const brandCatalogFile = (
   id: string,
   file: "poster.svg" | "style-cover.svg" | "showcase" | "cover" | "favicon",
 ) =>
-  serviceUrl(`/motion-api/brand-kits/catalog/${encodeURIComponent(id)}/${file}?v=${file === "showcase" ? brandCatalogShowcaseRevision : file === "poster.svg" ? brandKitShowcase.revision : brandCoverRevision}`);
+  serviceUrl(
+    `/motion-api/brand-kits/catalog/${encodeURIComponent(id)}/${file}?v=${file === "showcase" ? brandCatalogShowcaseRevision : file === "poster.svg" ? brandKitShowcase.revision : brandCoverRevision}`,
+  );

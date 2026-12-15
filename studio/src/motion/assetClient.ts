@@ -1,4 +1,4 @@
-import { serviceFetch, serviceEvents } from "../utils/serviceFetch";
+import { serviceFetch, serviceEvents } from "./runtime/diagnosticRequests";
 import { getPrivateCacheEpoch, getPrivateCacheSignal } from "./swrCache";
 import { gatewayRequest } from "./gatewayClient";
 import type { LibraryAsset } from "../../../shared/asset-library";

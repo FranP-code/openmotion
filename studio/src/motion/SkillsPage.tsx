@@ -1,4 +1,5 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceBase, serviceInstallUrl } from "../../../shared/motion-service-url";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { CategoryStrip } from "./CategoryStrip";
@@ -132,12 +133,9 @@ export function SkillsPage({
       text: string;
       surface: "instruction" | "command";
     } | null>(null);
-  // Same install guide as template instructions; cloud web points at /install.md, local falls back to the repository guide.
   const [cloudMcp, setCloudMcp] = useState(() => getCachedCloudDisklessMode());
   const [installUrl, setInstallUrl] = useState(() =>
-    getCachedCloudDisklessMode() && typeof window !== "undefined"
-      ? `${window.location.origin.replace(/\/+$/, "")}/install.md`
-      : setupGuideUrl(null),
+    cloudMcp && typeof window !== "undefined" ? serviceInstallUrl() : setupGuideUrl(null),
   );
   useEffect(() => {
     let cancelled = false;
@@ -151,7 +149,7 @@ export function SkillsPage({
         if (cancelled) return;
         const isCloud = isStreamableHttpTransport(info.transport);
         setCloudMcp(isCloud);
-        setInstallUrl(setupGuideUrl(info));
+        setInstallUrl(isCloud && serviceBase() ? serviceInstallUrl() : setupGuideUrl(info));
       })
       .catch(() => {});
     return () => {

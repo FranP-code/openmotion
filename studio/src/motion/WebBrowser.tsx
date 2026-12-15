@@ -1,4 +1,4 @@
-import { serviceFetch, serviceEvents } from "../utils/serviceFetch";
+import { serviceFetch, serviceEvents } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { BrowserInput, WebPageState } from "../../../shared/browser";

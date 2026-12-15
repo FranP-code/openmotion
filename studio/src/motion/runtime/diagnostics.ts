@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "./diagnosticRequests";
 import {
   desktopTrackingBlocked,
   desktopTrackingBridge,

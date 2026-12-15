@@ -27,7 +27,6 @@ import {
   uploadCloudProjectFile,
 } from "./cloudProjectUpload";
 
-// ── Types ──
 
 interface RecordEditInput {
   label: string;

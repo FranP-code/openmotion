@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "../motion/runtime/diagnosticRequests";
 import { clickMotionDownload } from "../utils/motionDomTarget";
 import type { DesignProjectDetail, DesignVersion } from "../../../shared/design-project";
 import type { EmbedImageTarget } from "../../../shared/scenario-content";

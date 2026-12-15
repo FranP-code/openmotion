@@ -62,7 +62,8 @@ function checkoutUrl(url: string | undefined, entryId: string | undefined, local
       parseSafeHttpUrl(getGatewayConsoleUrl())?.origin,
     ];
     const handoff =
-      target.origin === window.location.origin && target.pathname === serviceUrl("/auth/upgrade-handoff");
+      target.origin === window.location.origin &&
+      target.pathname === serviceUrl("/auth/upgrade-handoff");
     if (
       (target.protocol !== "https:" && target.protocol !== "http:") ||
       target.username ||

@@ -1,4 +1,4 @@
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import * as tracking from "../../motion/pageTracking";
 import { useArrival } from "../../motion/pageViews";
@@ -86,7 +86,6 @@ export function SettingsCenter({
   const filtered = sections.filter((item) =>
     t(item.label).toLowerCase().includes(search.toLowerCase()),
   );
-  // One view per section shown; the section is remounted for each route.
   useArrival(effectiveSection, () => tracking.reportSettingsPageView(effectiveSection, hasProject));
   const onSection = (next: SettingsSection) => {
     if (next !== effectiveSection)

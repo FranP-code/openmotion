@@ -124,36 +124,39 @@ it("warms editor modules during explicit project activation without authorizing 
   }
 });
 
-it.for([undefined, "/motion/_svc"])("saves the pending intent before reporting a write's 401 exactly once (%s)", async (base, { onTestFinished }) => {
-  onTestFinished(connectServiceBase(base));
-  const fakeHost = createFakeHost({ product: "motion" });
-  onTestFinished(connectMotionSession(fakeHost.bridge, false));
-  fetcher.mockImplementation(async (url: string, init?: RequestInit) =>
-    init?.method === "POST"
-      ? Response.json({ error: "Sign in required", errorCode: "auth_required" }, { status: 401 })
-      : Response.json(url.endsWith("/projects") ? { projects: [] } : status),
-  );
-  await mount(async () => {});
-  for (const [action, write] of [
-    ["start_session", () => workspace.startSession("Make a launch video")],
-    ["create_project", () => workspace.create("Make a launch video")],
-  ] as const) {
-    fakeHost.calls.length = 0;
-    await act(async () => {
-      expect(await write()).toBe(false);
-    });
-    const recoveryCalls = fakeHost.calls
-      .filter(
-        (call) =>
-          call.kind === "invoke" &&
-          call.capability === "session@1" &&
-          (call.method === "savePendingIntent" || call.method === "reportAuthFailure"),
-      )
-      .map((call) => call.method);
-    expect(recoveryCalls, action).toEqual(["savePendingIntent", "reportAuthFailure"]);
-    expect(fakeHost.state.pendingIntent).toMatchObject({ action });
-  }
-});
+it.for([undefined, "/motion/_svc"])(
+  "saves the pending intent before reporting a write's 401 exactly once (%s)",
+  async (base, { onTestFinished }) => {
+    onTestFinished(connectServiceBase(base));
+    const fakeHost = createFakeHost({ product: "motion" });
+    onTestFinished(connectMotionSession(fakeHost.bridge, false));
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ error: "Sign in required", errorCode: "auth_required" }, { status: 401 })
+        : Response.json(url.endsWith("/projects") ? { projects: [] } : status),
+    );
+    await mount(async () => {});
+    for (const [action, write] of [
+      ["start_session", () => workspace.startSession("Make a launch video")],
+      ["create_project", () => workspace.create("Make a launch video")],
+    ] as const) {
+      fakeHost.calls.length = 0;
+      await act(async () => {
+        expect(await write()).toBe(false);
+      });
+      const recoveryCalls = fakeHost.calls
+        .filter(
+          (call) =>
+            call.kind === "invoke" &&
+            call.capability === "session@1" &&
+            (call.method === "savePendingIntent" || call.method === "reportAuthFailure"),
+        )
+        .map((call) => call.method);
+      expect(recoveryCalls, action).toEqual(["savePendingIntent", "reportAuthFailure"]);
+      expect(fakeHost.state.pendingIntent).toMatchObject({ action });
+    }
+  },
+);
 
 it("keeps drafts and mixed sessions in recent conversations but hides sessions with only trashed projects", async () => {
   const live = { id: first, title: "Live" },

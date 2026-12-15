@@ -20,7 +20,8 @@ export function assetSourcePath(source: string, sourceFile = 'index.html', proje
     if (/^[a-z][a-z\d+.-]*:/i.test(path)) {
       const url = new URL(path);
       if (!/^https?:$/.test(url.protocol)) return null;
-      if (!serviceRoutePath(url.pathname).startsWith('/api/projects/')) return null;
+      const pathname = serviceRoutePath(url.pathname);
+      if (!pathname.startsWith('/api/projects/')) return null;
       if (globalThis.location?.origin && url.origin !== globalThis.location.origin) return null;
       path = url.pathname;
     }

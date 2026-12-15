@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { useEffect, useState } from "react";
 import { resampleWaveform } from "./soundPresets";
 

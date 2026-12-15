@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { useEffect, useState } from "react";
 import { isEditableTemplate, type GalleryTemplate } from "../../../shared/catalog";

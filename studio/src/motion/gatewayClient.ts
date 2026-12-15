@@ -1,4 +1,4 @@
-import { mountedServiceSession, serviceFetch } from "../utils/serviceFetch";
+import { mountedServiceSession, serviceFetch } from "./runtime/diagnosticRequests";
 import type { GatewayStatus, Model, GenerationJob, GenerateInput } from "../../../shared/gateway";
 import { getPrivateCacheEpoch, subscribePrivateCacheInvalidation } from "./swrCache";
 import { classifyAuthFailure, reportAuthFailure } from "./sessionIntents";

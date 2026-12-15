@@ -1,4 +1,4 @@
-import { mountedServiceSession } from "../utils/serviceFetch";
+import { mountedServiceSession } from "./runtime/diagnosticRequests";
 export type * from "./workspaceTypes";
 import {
   type SavedProject,
@@ -33,7 +33,7 @@ import {
   workspaceConnection,
 } from "./workspaceRefresh";
 import { getStudioSaveSnapshot, subscribeStudioSaves } from "../utils/studioSaveState";
-import { diagnosticFetch } from "./runtime/diagnosticRequests";
+import { diagnosticFetch } from "./runtime/diagnosticFetch";
 import { useWorkspaceHistory, type WorkspaceHistory } from "./runtime/workspaceHistory";
 import { readWorkspacePage } from "./navigation/workspacePageRouting";
 import { hasCloudShellSignal } from "./runtime/cloudRuntime";
@@ -55,6 +55,7 @@ import {
 
 const WORKSPACE_CATALOG_CACHE_KEY = "workspace-catalog";
 const workspaceStatusPath = "/project/status?view=summary";
+const pendingDraftRequest = { suppressAuthRecovery: true, deferUnauthorized: true };
 
 export async function motionApi<T>(
   path: string,
@@ -498,8 +499,7 @@ export function useWorkspace(
         if (route.existing && onNavigate && hasCloudShellSignal("editorOpen")) {
           const opening = request<OpenedPreview>(path + "?view=editor", {
             method: "POST",
-            suppressAuthRecovery: true,
-            deferUnauthorized: true,
+            ...pendingDraftRequest,
             ...jsonBody(options ?? {}),
           });
           const target = route.existing;
@@ -529,13 +529,14 @@ export function useWorkspace(
           navigate(href, false, resolved ?? undefined);
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath, { deferUnauthorized: true });
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, {
+          deferUnauthorized: true,
+        });
         if (effectiveProjectId && current.projectId !== effectiveProjectId)
           throw new Error("当前项目已切换，请刷新后重试。");
         const next = await request<WorkspaceStatus>(path, {
           method: "POST",
-          suppressAuthRecovery: true,
-          deferUnauthorized: true,
+          ...pendingDraftRequest,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -556,7 +557,9 @@ export function useWorkspace(
         const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
         if (
           apiErr.status === 401 &&
-          (mountedServiceSession() || apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
+          (mountedServiceSession() ||
+            apiErr.errorCode === "auth_required" ||
+            apiErr.code === "UNAUTHORIZED")
         ) {
           await savePendingDraft({
             action: options?.templateId ? "use_template" : "create_project",
@@ -634,8 +637,7 @@ export function useWorkspace(
           "/sessions",
           {
             method: "POST",
-            suppressAuthRecovery: true,
-            deferUnauthorized: true,
+            ...pendingDraftRequest,
             ...jsonBody({ ...options, id: pendingSession.current.id }),
           },
         );
@@ -649,11 +651,12 @@ export function useWorkspace(
           navigate(sessionHref(createdId, existing.projectId, true));
           return true;
         }
-        const current = await request<WorkspaceStatus>(workspaceStatusPath, { deferUnauthorized: true });
+        const current = await request<WorkspaceStatus>(workspaceStatusPath, {
+          deferUnauthorized: true,
+        });
         const next = await request<WorkspaceStatus>(`/sessions/${createdId}/artifacts`, {
           method: "POST",
-          suppressAuthRecovery: true,
-          deferUnauthorized: true,
+          ...pendingDraftRequest,
           ...jsonBody({
             expectedRevision: current.revision,
             expectedProjectId: current.projectId,
@@ -667,7 +670,9 @@ export function useWorkspace(
         const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
         if (
           apiErr.status === 401 &&
-          (mountedServiceSession() || apiErr.errorCode === "auth_required" || apiErr.code === "UNAUTHORIZED")
+          (mountedServiceSession() ||
+            apiErr.errorCode === "auth_required" ||
+            apiErr.code === "UNAUTHORIZED")
         ) {
           await savePendingDraft({
             action: templateId ? "use_template" : "start_session",

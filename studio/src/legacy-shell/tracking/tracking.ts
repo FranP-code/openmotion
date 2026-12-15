@@ -1,5 +1,4 @@
-import { serviceUrl } from "../../../../shared/motion-service-url";
-import { serviceFetch } from "../../utils/serviceFetch";
+import { serviceFetch } from "../../motion/runtime/diagnosticRequests";
 import { HOST_CAPABILITIES } from "../../../../shared/desktop-contract.ts";
 import { isDesktopAnalyticsEvent } from "../../../../tracking/desktop-events.ts";
 import {
@@ -86,7 +85,8 @@ const tracking =
   typeof window !== "undefined"
     ? createBrowserTracking({
         registry: studioEvents,
-        get endpoint() { return serviceUrl("/motion-api/tracking"); },
+        endpoint: "/motion-api/tracking",
+        transport: serviceFetch,
         enabled: false,
         isEnabled: () => !isDoNotTrackEnabled() && !desktopTrackingBlocked(),
         getDeviceId: () => getBrowserTrackingDeviceId(),

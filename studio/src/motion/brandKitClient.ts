@@ -1,5 +1,5 @@
 import { serviceUrl } from "../../../shared/motion-service-url";
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import type { GalleryTemplate } from "../../../shared/catalog";
 import { brandCatalogFile, brandCoverRevision } from "../../../shared/brand-catalog";
 import { brandKitShowcase, brandKitWebsite } from "../../../shared/brand-kit";
@@ -8,7 +8,9 @@ import { gatewayRequest, type CloudApiError } from "./gatewayClient";
 export { brandKitInstruction, brandKitShowcase, isBrandKitBusy } from "../../../shared/brand-kit";
 export type { BrandKit, BrandStyle } from "../../../shared/brand-kit";
 export const brandFile = (kit: BrandKit, name: string) =>
-  serviceUrl(`/motion-api/brand-kits/${kit.id}/files/${name}?v=${encodeURIComponent(kit.updatedAt)}`);
+  serviceUrl(
+    `/motion-api/brand-kits/${kit.id}/files/${name}?v=${encodeURIComponent(kit.updatedAt)}`,
+  );
 export const brandRequest = <T>(suffix = "", method = "GET", body?: unknown) =>
   gatewayRequest<T>("brand-kits" + suffix, method, body);
 /** Status reads must never strand the polling loop behind a stalled request. */

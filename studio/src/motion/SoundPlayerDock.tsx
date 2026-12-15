@@ -1,4 +1,4 @@
-import { serviceFetch } from "../utils/serviceFetch";
+import { serviceFetch } from "./runtime/diagnosticRequests";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { Slider } from "open-design-ui/slider";
@@ -99,7 +99,9 @@ export function useSoundPlayer({
     let objectUrl: string | undefined;
     setResolvedSrc("");
     setLoading(true);
-    serviceFetch(track.src, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) })
+    serviceFetch(track.src, {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+    })
       .then((response) => {
         if (!response.ok) throw new Error("Audio preview unavailable");
         return response.blob();

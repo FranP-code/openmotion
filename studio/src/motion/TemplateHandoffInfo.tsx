@@ -1,11 +1,10 @@
-import { serviceUrl } from "../../../shared/motion-service-url";
+import { serviceInstallUrl } from "../../../shared/motion-service-url";
 import { motionLocalStorage } from "./storage";
 import { useEffect, useRef } from "react";
 import { Button } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import type { PreparedTemplateProject } from "./templateHandoff";
 import type { GalleryTemplate } from "../../../shared/catalog";
-import { cloudInstallGuideUrl } from "../../../shared/integration";
 import { newCampaignEntryId } from "./campaignAttribution";
 import { MotionIcon } from "./icons";
 import { useI18n } from "@/shell/i18n";
@@ -42,7 +41,7 @@ export function TemplateCopiedHandoffCard({
   className?: string;
 }) {
   const { t } = useI18n();
-  const installUrl = cloudInstallGuideUrl(typeof location !== "undefined" ? location.origin : "");
+  const installUrl = serviceInstallUrl();
   const handleDismiss = () => {
     dismissLocalAgentHandoff();
     onDismiss();
@@ -87,7 +86,7 @@ export function TemplateCopiedHandoffCard({
             <a
               className="om-text-link"
               data-quiet
-              href={serviceUrl(installUrl)}
+              href={installUrl}
               target="_blank"
               rel="noreferrer"
             >
@@ -118,7 +117,7 @@ export function TemplateCopiedHandoffCard({
               <a
                 className="om-text-link"
                 data-quiet
-                href={serviceUrl(installUrl)}
+                href={installUrl}
                 target="_blank"
                 rel="noreferrer"
               >
