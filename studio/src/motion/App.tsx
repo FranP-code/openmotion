@@ -14,7 +14,7 @@ import { setCampaignsEnabled } from "./campaign";
 import { HostedCampaignProvider } from "./campaign/hostedCampaign";
 import { connectWorkspaceRouter, createAppRouter } from "./router/createAppRouter";
 import { MotionNotFoundPage } from "./navigation/MotionNotFoundPage";
-import { connectHostRuntime, motionBasePath } from "./hostRuntime";
+import { connectHostRuntime, motionBasePath, type PreviewHost } from "./hostRuntime";
 import { bindMountedPreviewRoot } from "../player/previewReloading";
 import { connectMotionSession } from "./sessionSdk";
 import { readIconTokens } from "../styles/iconTokens";
@@ -69,7 +69,7 @@ type StandaloneMountOptions = {
 
 export function mount(
   el: HTMLElement,
-  ctx: MountContext,
+  ctx: MountContext & PreviewHost,
   standalone?: StandaloneMountOptions,
 ): MountHandle & { ready: Promise<void> } {
   const basePath = motionBasePath(ctx.env, ctx.basePath);
@@ -103,7 +103,7 @@ export function mount(
       true,
     );
     disconnectSession = session;
-    disconnectRuntime = connectHostRuntime(ctx.env, !standalone, basePath);
+    disconnectRuntime = connectHostRuntime(ctx.env, !standalone, basePath, ctx);
     const locale = standalone
       ? undefined
       : negotiateLocale(

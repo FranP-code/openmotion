@@ -13,7 +13,20 @@ import { studioApiFetch } from "../utils/studioApiFetch";
 import { requestedProject, validWorkspaceProject } from "./workspaceRouting";
 
 type RuntimeDescriptor = { previewOrigin: string | null; gamePlayOrigin: string | null };
+type PreviewScope = { generation: string; accountId: string; workspaceId: string };
+export type PreviewHost = {
+  getPreviewScope?(): PreviewScope | undefined;
+  takeVerifiedPreview?(projectId: string):
+    | (PreviewScope & {
+        projectId: string;
+        verifiedAt: number;
+        body: Record<string, unknown>;
+      })
+    | undefined;
+};
+
 type HostedRuntime = {
+  preview?: { projectId: string; host: PreviewHost };
   controller?: AbortController;
   descriptor?: RuntimeDescriptor;
   request?: Promise<RuntimeDescriptor | Error>;
@@ -73,6 +86,35 @@ function directEditorProject(basePath?: string): string | null {
     : null;
 }
 
+function sameScopeValue(current: string, verified: string) {
+  return typeof current === "string" && current.length > 0 && current === verified;
+}
+
+export function takeHostPreview(projectId: string) {
+  if (!hosted?.preview) return;
+  const preview = hosted.preview;
+  delete hosted.preview;
+  const { host } = preview;
+  if (preview.projectId !== projectId || typeof host.getPreviewScope !== "function") return;
+  const receipt = host.takeVerifiedPreview?.(projectId);
+  if (!receipt) return;
+  const scope = host.getPreviewScope();
+  if (!scope) return;
+  const age = Date.now() - receipt.verifiedAt;
+  if (
+    receipt.projectId === projectId &&
+    receipt.body?.ok === true &&
+    receipt.body.projectId === projectId &&
+    Number.isFinite(receipt.verifiedAt) &&
+    age >= 0 &&
+    age < 5_000 &&
+    sameScopeValue(scope.generation, receipt.generation) &&
+    sameScopeValue(scope.accountId, receipt.accountId) &&
+    sameScopeValue(scope.workspaceId, receipt.workspaceId)
+  )
+    return receipt.body;
+}
+
 export function runtimeMode(): RuntimeEnv["mode"] | undefined {
   return mountedEnv?.env.mode;
 }
@@ -106,6 +148,7 @@ export function connectHostRuntime(
   env: RuntimeEnv & { serviceBase?: string; shellAssetPrefix?: string },
   product: boolean,
   basePath?: string,
+  host?: PreviewHost,
 ): () => void {
   const previous = disconnectActive;
   if (basePath) basePath = motionBasePath(env, basePath);
@@ -115,7 +158,7 @@ export function connectHostRuntime(
   );
   let disconnect: () => void;
   try {
-    disconnect = product ? connectProduct(env, basePath) : connectEnv(env);
+    disconnect = product ? connectProduct(env, basePath, host) : connectEnv(env);
   } catch (error) {
     releaseBase();
     throw error;
@@ -141,7 +184,7 @@ function connectEnv(env: RuntimeEnv): () => void {
   };
 }
 
-function connectProduct(env: RuntimeEnv, basePath?: string): () => void {
+function connectProduct(env: RuntimeEnv, basePath?: string, host?: PreviewHost): () => void {
   const releaseEnv = connectEnv(env);
   const diskless: unknown = env.features.diskless;
   if (typeof diskless !== "boolean" && import.meta.env.DEV) {
@@ -169,6 +212,8 @@ function connectProduct(env: RuntimeEnv, basePath?: string): () => void {
     if (diskless === false) runtime.descriptor = { previewOrigin: null, gamePlayOrigin: null };
     else void requestDescriptor(runtime);
     const projectId = directEditorProject(basePath);
+    if (projectId && diskless !== false && host?.takeVerifiedPreview)
+      runtime.preview = { projectId, host };
     if (projectId) releaseBootstrap = prefetchEditorBootstrap(projectId);
     return dispose;
   } catch (error) {
