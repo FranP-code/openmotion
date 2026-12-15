@@ -8,6 +8,7 @@ import {
   integrationConfig,
   isStreamableHttpTransport,
   manualConnection,
+  reviewPromptConnection,
   setupGuideUrl,
   setupPrompt,
   transcriptExamplePrompt,
@@ -340,11 +341,7 @@ export function McpConnectionPage({
         skillShotPrompt(starterSkill, studioSkillDefaults(explainer.id), t),
       ].join("\n\n");
     } else if (item.id === "review-comments") {
-      instruction = reviewCommentsPrompt({
-        projectId,
-        dataDirectory: info?.dataDirectory,
-        previewUrl: info?.previewUrl,
-      });
+      instruction = reviewCommentsPrompt({ projectId, ...reviewPromptConnection(info) });
     } else if (item.id === "project-file") {
       instruction = [examplePrompt, t(item.prompt), projectFileExample(projectId)].join("\n\n");
     } else if (item.id === "clip-move" || item.id === "project-edit") {

@@ -2,7 +2,7 @@ import { parseSafeHttpUrl } from "../../../shared/opendesign-urls";
 import prompts from "./gamePromptTemplates.json";
 import { gameTemplatePath } from "../../../shared/game-contract";
 import type { GameGenre, GameSetting, GameStyle } from "../../../shared/game-contract";
-import type { IntegrationInfo } from "../../../shared/integration";
+import { mcpServiceUrl, studioBaseUrl, type IntegrationInfo } from "../../../shared/integration";
 import {
   cloudMcpConflictPolicy,
   cloudMcpConflictPolicyZh,
@@ -21,6 +21,7 @@ export type ClientLaunchAction = {
 };
 
 export type GameConnectPromptInput = {
+  studioUrl?: string;
   mcpUrl: string;
   installGuideUrl: string;
   clientId: GameMcpClientId;
@@ -90,22 +91,15 @@ function resolveDynamicOrigin(
   return "";
 }
 
-function resolveDynamicInstallGuideUrl(
-  info: IntegrationInfo | null | undefined,
-  fallbackOrigin?: string,
-): string {
-  const origin = resolveDynamicOrigin(info, fallbackOrigin);
-  return origin ? `${origin}/install.md` : "/install.md";
-}
-
 export function resolveGameMcpEndpoints(
   info: IntegrationInfo | null | undefined,
   fallbackOrigin?: string,
-): { origin: string; mcpUrl: string; installGuideUrl: string } {
+) {
   const origin = resolveDynamicOrigin(info, fallbackOrigin);
   const mcpUrl = resolveDynamicMcpUrl(info, origin) ?? (origin ? `${origin}/mcp` : "/mcp");
-  const installGuideUrl = resolveDynamicInstallGuideUrl(info, origin);
-  return { origin, mcpUrl, installGuideUrl };
+  const service = parseSafeHttpUrl(mcpUrl) ? mcpServiceUrl(mcpUrl) : origin;
+  const studioUrl = info && parseSafeHttpUrl(info.previewUrl) ? studioBaseUrl(info) : origin;
+  return { origin, mcpUrl, installGuideUrl: `${service}/install.md`, studioUrl };
 }
 
 export function gamePromptLocale(locale: string): PromptLocale {
@@ -130,11 +124,11 @@ function promptPreamble(input: { locale: PromptLocale; mcpUrl: string; installGu
 
 export function buildGameConnectPrompt(input: GameConnectPromptInput): string {
   const copy = prompts[input.locale];
-  const mcpOrigin = parseSafeHttpUrl(input.mcpUrl)?.origin;
+  const studioUrl = input.studioUrl ?? parseSafeHttpUrl(input.mcpUrl)?.origin;
   const prompt = renderPrompt(copy.connect, {
     mcpUrl: input.mcpUrl,
     installGuideUrl: input.installGuideUrl,
-    setupPageUrl: mcpOrigin ? `${mcpOrigin}/mcp-setup` : "/mcp-setup",
+    setupPageUrl: studioUrl ? `${studioUrl}/mcp-setup` : "/mcp-setup",
     client: copy.clients[input.clientId],
     ...conflictPolicies(input.locale),
   });
@@ -159,9 +153,9 @@ export function buildNewGamePrompt(input: NewGamePromptInput): string {
 
 export function buildOfficialTemplateRemixPrompt(input: OfficialTemplateRemixPromptInput): string {
   const copy = prompts[input.locale];
-  const origin =
-    parseSafeHttpUrl(input.mcpUrl)?.origin ??
-    input.mcpUrl.replace(/\/mcp\/?$/, "").replace(/\/+$/, "");
+  const service = parseSafeHttpUrl(input.mcpUrl)
+    ? mcpServiceUrl(input.mcpUrl)
+    : input.mcpUrl.replace(/\/mcp\/?$/, "").replace(/\/+$/, "");
   const notes = input.customNotes?.trim();
   return [
     promptPreamble(input),
@@ -169,7 +163,7 @@ export function buildOfficialTemplateRemixPrompt(input: OfficialTemplateRemixPro
     ...(input.orientation ? [copy.officialOrientation[input.orientation]] : []),
     renderPrompt(copy.officialBody, {
       templateId: input.templateId,
-      templateUrl: origin + gameTemplatePath(input.templateId),
+      templateUrl: service + gameTemplatePath(input.templateId),
     }),
     notes ? renderPrompt(copy.officialWithNotes, { notes }) : copy.officialWithoutNotes,
   ].join("\n");

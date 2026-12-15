@@ -124,6 +124,25 @@ export function isCloudIntegration(info: PartialIntegrationHint | null | undefin
   return Boolean(info.dataDirectory?.startsWith("workspace:"));
 }
 
+export function studioBaseUrl(info: Pick<IntegrationInfo, "previewUrl"> & PartialIntegrationHint) {
+  const url = new URL(info.previewUrl);
+  return isStreamableHttpTransport(info.transport)
+    ? url.origin + url.pathname.replace(/\/+$/, "")
+    : url.origin;
+}
+
+export function mcpServiceUrl(mcpUrl: string) {
+  return new URL(".", mcpUrl.replace(/\/+$/, "")).href.replace(/\/$/, "");
+}
+
+export function reviewPromptConnection(info?: IntegrationInfo | null) {
+  return {
+    previewUrl: info?.previewUrl,
+    dataDirectory: info?.dataDirectory,
+    mcpUrl: isStreamableHttpTransport(info?.transport) ? info.transport.url : undefined,
+  };
+}
+
 export function cloudInstallGuideUrl(originOrUrl: string): string {
   try {
     return `${new URL(originOrUrl).origin}/install.md`;
@@ -132,18 +151,13 @@ export function cloudInstallGuideUrl(originOrUrl: string): string {
   }
 }
 
-/**
- * Resolves the machine-readable connection guide URL to place inside Agent prompts:
- * - Cloud Streamable HTTP deployments always point to `<ORIGIN>/install.md` (public Markdown).
- * - Legacy local stdio workspaces keep `<ORIGIN>/connect/guide?host=...`.
- */
 export function agentConnectionGuideUrl(
   info: Pick<IntegrationInfo, "previewUrl"> & PartialIntegrationHint,
   host: IntegrationHost = "mcp",
 ): string {
   if (isCloudIntegration(info)) {
     return isStreamableHttpTransport(info.transport)
-      ? new URL("install.md", info.transport.url).href
+      ? mcpServiceUrl(info.transport.url) + "/install.md"
       : cloudInstallGuideUrl(info.previewUrl);
   }
   return guideUrl({ previewUrl: new URL(info.previewUrl).origin }, host);
@@ -428,7 +442,7 @@ export function claudeDesktopManualConnection(
 
 export function apiDiscoveryCommand(info: IntegrationInfo) {
   if (isStreamableHttpTransport(info.transport)) {
-    const serviceUrl = new URL(".", info.transport.url).href.replace(/\/$/, "");
+    const serviceUrl = mcpServiceUrl(info.transport.url);
     return `curl --fail-with-body ${shellQuote(info.transport.auth.resourceMetadataUrl ?? info.previewUrl + "/.well-known/oauth-protected-resource/mcp")}\ncurl --fail-with-body -H "Authorization: Bearer $OPENMOTION_TOKEN" ${shellQuote(serviceUrl + "/motion-api/account/integration")}`;
   }
   return `curl --fail-with-body ${shellQuote(info.previewUrl + "/api/integration")}\ncurl --fail-with-body ${shellQuote(info.previewUrl + "/api/project/status")}`;
@@ -676,7 +690,7 @@ ${projectEditExample}
 - **Phase 1 Active**: OpenGame Stage 1 read-only official templates & 4 kits catalog (\`opendesign_catalog\`), stateless 2D/3D free asset library search (\`opendesign_catalog(kind=models_3d|models_2d)\`), public guest-accessible game catalog (\`GET /motion-api/games\`), full 21-section OpenGame skill resources (\`opendesign://workflow/game/*\`), unified OpenDesign AI multimodal generation (\`openmotion_media_use\` + \`openmotion_assets_use\`), plus OpenMotion projects, versions, revision-checked HTML/CSS/JS edits, S3 CAS assets & 3-way cloud import, templates, skills, and remote-worker MP4 exports.
 - **Phase 2 Planned (\`501 FEATURE_DEFERRED_P2\`)**: Cloud HTML Design Studio (\`openmotion_design_*\`), Workflows / Scenario runs (\`openmotion_assets_use\` with \`action=scenario\` and \`/motion-api/scenarios/*\`), cloud-hosted Game Studio mutations & sandbox runtime (mutating \`/motion-api/games/*\` endpoints return \`501 FEATURE_DEFERRED_P2\`), automated Brand Kit website capture, cloud ASR transcription jobs (manual captions & SRT/VTT import work in P1), and frame-anchored review comments.
 
-${reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl, mcpUrl: info.transport.url })}
+${reviewCommentsPrompt(reviewPromptConnection(info))}
 
 ${workflowEntryGuide}
 `;
@@ -750,7 +764,7 @@ Explicit guide-example continuation is a separate, user-selected scope from recr
 
 Review comments use openmotion_manage_project with action=comments and operation=list|create|update|delete. Studio provides Comment here and Draw a comment in the playback controls. Click the frame or draw directly; releasing a stroke opens a small floating composer without resizing the video, capturing a composition-local time with the selected element handle/source/text/bounds and saved sourceRevision automatically. More review options offers whole-video feedback. Drawing adds pen/rectangle/ellipse/arrow/text marks, normalized to captured dimensions and bound to the same time/revision; copied records include their vectors. Old marks must not be overlaid on changed artwork. create checks expectedRevision; update and delete check expectedCommentRevision. Writes require a stable requestId. Review list offers Copy pending for Agent by default and Choose comments for a subset. The handoff includes the explicit project/workspace and shared guarded-edit instructions; it does not launch an Agent. Re-read changed records and stale source targets before editing, verify the result before resolving, and delete only when asked. Comments stay in workspace metadata, outside video source, history and shared ZIPs.
 
-${reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl })}
+${reviewCommentsPrompt(reviewPromptConnection(info))}
 
 Local project menus use openmotion_manage_project for rename, independent duplicate, directory lookup and reveal in the local file manager. Read info before rename and supply expectedTitle; rename and duplicate require stable requestId values. Duplicate preserves portable sources and local assets, leaves selection unchanged and shares archive limits. Clipboard copying uses the returned path on the client. List Trash with openmotion_get_project trashed=true; use trash, restore, or delete with the explicit projectId and a stable requestId. Delete requires a trashed project.
 
