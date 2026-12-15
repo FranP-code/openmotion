@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { reviewPromptConnection } from "../../../shared/integration";
 import {
   reviewCommentsPrompt,
   type ReviewAnchor,
@@ -372,8 +373,7 @@ function ProjectReviewComments() {
       if (!chosen.length) throw new Error("The selected comments are no longer available.");
       const prompt = reviewCommentsPrompt({
         projectId,
-        dataDirectory: info?.dataDirectory,
-        previewUrl: info?.previewUrl,
+        ...reviewPromptConnection(info),
         sourceRevision: current.sourceRevision,
         comments: chosen,
       });
