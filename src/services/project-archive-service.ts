@@ -1,3 +1,5 @@
+import { sanitizeFolderSegment } from "./project-archive-paths.ts";
+import { publicBasePath } from "../infra/public-base.ts";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { and, eq, lt } from "drizzle-orm";
@@ -10,7 +12,7 @@ import { idempotencyReceipts } from "../db/schema/jobs.ts";
 import { projects } from "../db/schema/projects.ts";
 import { archiveKey, archiveMetaKey, assertTenantScopedKey } from "../infra/storage.ts";
 import { PROJECT_ARCHIVE_LIMITS } from "../../shared/project-archive.ts";
-import { firstFoldedDuplicate, unsafePortableSegment } from "../../shared/project-name.ts";
+import { firstFoldedDuplicate } from "../../shared/project-name.ts";
 import {
   assertWritableProjectPath,
   computeProjectRevision,
@@ -43,6 +45,7 @@ export interface ProjectArchiveServiceDeps {
   readonly storage: StoragePort;
   readonly workspace: WorkspaceService;
   readonly files: ProjectFilesService;
+  readonly serviceBase?: string;
   readonly publicOrigin: string;
   readonly pendingImportLeaseMs?: number;
   readonly pendingImportHeartbeatMs?: number;
@@ -180,24 +183,6 @@ export function buildProjectZip(entries: ReadonlyMap<string, Buffer>): Buffer {
   return Buffer.concat([...localParts, centralBuf, eocd]);
 }
 
-function sanitizeFolderSegment(raw: string, used: Set<string>): string {
-  const base =
-    raw
-      .normalize("NFC")
-      .replace(/[^a-zA-Z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .replace(/[. ]+$/g, "")
-      .slice(0, 60) || "project";
-  const safeBase = unsafePortableSegment(base) ? `p-${base}` : base;
-  let candidate = safeBase;
-  let suffix = 2;
-  while (used.has(candidate.toLowerCase())) {
-    candidate = `${safeBase}-${suffix++}`;
-  }
-  used.add(candidate.toLowerCase());
-  return candidate;
-}
-
 async function validateZipProjectInMemory(
   projectTitle: string,
   files: ReadonlyMap<string, Buffer>,
@@ -247,6 +232,7 @@ export class ProjectArchiveService {
   private readonly storage: StoragePort;
   private readonly workspace: WorkspaceService;
   private readonly files: ProjectFilesService;
+  private readonly serviceBase: string;
   private readonly publicOrigin: string;
   private readonly pendingImportLeaseMs: number;
   private readonly pendingImportHeartbeatMs: number;
@@ -256,6 +242,7 @@ export class ProjectArchiveService {
     this.storage = deps.storage;
     this.workspace = deps.workspace;
     this.files = deps.files;
+    this.serviceBase = deps.serviceBase ?? publicBasePath();
     this.publicOrigin = deps.publicOrigin;
     this.pendingImportLeaseMs = Math.max(10, deps.pendingImportLeaseMs ?? PENDING_IMPORT_LEASE_MS);
     const defaultHeartbeat = Math.max(
@@ -266,7 +253,10 @@ export class ProjectArchiveService {
   }
 
   private archiveDownloadUrl(archiveId: string): string {
-    return new URL(`/motion-api/project-archives/${archiveId}/file`, this.publicOrigin).href;
+    return new URL(
+      `${this.serviceBase}/motion-api/project-archives/${archiveId}/file`,
+      this.publicOrigin,
+    ).href;
   }
 
   private async assertArchiveProjectsAccess(

@@ -11,7 +11,8 @@ import {
 } from "../services/cloud-onboarding.ts";
 
 export interface OnboardingRoutesDeps {
-  config: Pick<AppConfig, "APP_PUBLIC_ORIGIN">;
+  config: Pick<AppConfig, "APP_PUBLIC_ORIGIN"> &
+    Partial<Pick<AppConfig, "MOTION_PUBLIC_BASE_PATH">>;
   runtimeRoot: string;
 }
 
@@ -32,6 +33,7 @@ export function createOnboardingRoutes(deps: OnboardingRoutesDeps): Hono {
       const markdown = await renderCloudInstallGuide({
         runtimeRoot: deps.runtimeRoot,
         publicOrigin: deps.config.APP_PUBLIC_ORIGIN,
+        serviceBase: deps.config.MOTION_PUBLIC_BASE_PATH,
       });
       return new Response(markdown, {
         status: 200,
@@ -55,6 +57,7 @@ export function createOnboardingRoutes(deps: OnboardingRoutesDeps): Hono {
       const payload = await prepareCloudOnboarding({
         runtimeRoot: deps.runtimeRoot,
         publicOrigin: deps.config.APP_PUBLIC_ORIGIN,
+        serviceBase: deps.config.MOTION_PUBLIC_BASE_PATH,
         language: c.req.query("lang") ?? c.req.query("language") ?? null,
         templates: rawTemplates,
       });
@@ -80,6 +83,7 @@ export function createOnboardingRoutes(deps: OnboardingRoutesDeps): Hono {
       const doc = await renderCloudOnboardingDocument({
         runtimeRoot: deps.runtimeRoot,
         publicOrigin: deps.config.APP_PUBLIC_ORIGIN,
+        serviceBase: deps.config.MOTION_PUBLIC_BASE_PATH,
         language,
         templateIds,
       });

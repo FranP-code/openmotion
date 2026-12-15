@@ -462,6 +462,7 @@ export class McpStreamableHttpHandler {
       sessionState,
       dispatcher: this.deps.dispatcher,
       publicOrigin: this.deps.config.APP_PUBLIC_ORIGIN,
+      serviceBase: this.deps.config.MOTION_PUBLIC_BASE_PATH,
       templatePresentation,
       onBindSelection,
     });

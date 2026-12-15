@@ -1,3 +1,4 @@
+import { publicBasePath } from "../infra/public-base.ts";
 export {
   type GameTemplateRecord,
   type GameCatalogFilterOptions,
@@ -105,6 +106,7 @@ export class GameCatalogService {
   private readonly templatesRoot: string;
   private readonly kitsRoot: string;
   private readonly downloadsPath: string;
+  private readonly serviceBase: string;
   private readonly publicOrigin: string | null;
   private readonly gamePlayPublicOrigin: string | null;
   private readonly previewPublicOrigin: string | null;
@@ -122,6 +124,7 @@ export class GameCatalogService {
     this.templatesRoot = path.join(options.runtimeRoot, "templates/games");
     this.kitsRoot = path.join(options.runtimeRoot, "templates/game-kits");
     this.downloadsPath = path.join(options.runtimeRoot, "templates/game-downloads.json");
+    this.serviceBase = options.serviceBase ?? publicBasePath();
     this.publicOrigin = normalizeOrigin(options.publicOrigin);
     this.gamePlayPublicOrigin = normalizeOrigin(options.gamePlayPublicOrigin);
     this.previewPublicOrigin = normalizeOrigin(options.previewPublicOrigin);
@@ -145,9 +148,13 @@ export class GameCatalogService {
     return `${origin}/motion-api/games/${encodeURIComponent(id)}/play/v/${artifactSha256}/index.html`;
   }
 
+  private serviceUrl(path: string): string {
+    return (this.publicOrigin ?? "") + this.serviceBase + path;
+  }
+
   private buildPrismBundleUrl(id: string, bundleSha256: string): string {
     const pathPart = `${gameHttpPaths.catalog}/${encodeURIComponent(id)}/bundles/${bundleSha256}.zip`;
-    return this.publicOrigin ? `${this.publicOrigin}${pathPart}` : pathPart;
+    return this.serviceUrl(pathPart);
   }
 
   private mapPrismEntryToRecord(entry: PrismGameEntry): GameTemplateRecord {
@@ -294,7 +301,7 @@ export class GameCatalogService {
       const files = await listDirectoryFiles(kitDir);
       const meta = KIT_METADATA[kitId];
       const basePath = `${gameHttpPaths.kits}/${encodeURIComponent(kitId)}`;
-      const baseUrl = this.publicOrigin ? `${this.publicOrigin}${basePath}` : basePath;
+      const baseUrl = this.serviceUrl(basePath);
       const kitDetail: GameKitDetail = {
         id: kitId,
         title: meta.title,
@@ -446,7 +453,9 @@ export class GameCatalogService {
           : {}),
         ...(raw.playableAd ? { playableAd: true } : {}),
         status: raw.status ?? "published",
-        cover: resolvedCover ? `/motion-api/games/${encodeURIComponent(id)}/cover` : hostedCover,
+        cover: resolvedCover
+          ? `${this.serviceBase}/motion-api/games/${encodeURIComponent(id)}/cover`
+          : hostedCover,
         playUrl: buildStaticGamePlayUrl(id, this.gamePlayPublicOrigin),
         bundleUrl: validBundle ? buildGameBundleUrl(validBundle.sha256) : null,
         bundleSha256: validBundle ? validBundle.sha256 : null,
@@ -504,9 +513,7 @@ export class GameCatalogService {
       schemaVersion: 1,
       playOrigin: this.playOrigin,
       bundleBaseUrl: this.prismCatalog
-        ? this.publicOrigin
-          ? `${this.publicOrigin}/motion-api/games`
-          : gameHttpPaths.catalog
+        ? this.serviceUrl(gameHttpPaths.catalog)
         : GAME_BUNDLE_BASE_URL,
       publicationId: snapshot.publicationId,
       ...page,
@@ -578,9 +585,7 @@ export class GameCatalogService {
       schemaVersion: 1,
       playOrigin: this.playOrigin,
       bundleBaseUrl: this.prismCatalog
-        ? this.publicOrigin
-          ? `${this.publicOrigin}/motion-api/games`
-          : gameHttpPaths.catalog
+        ? this.serviceUrl(gameHttpPaths.catalog)
         : GAME_BUNDLE_BASE_URL,
       total: filtered.length,
       topEarningCount: snapshot.topEarningCount,

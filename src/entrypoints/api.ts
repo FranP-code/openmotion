@@ -1,10 +1,13 @@
+import { resolveIncomingRequestHost, normalizeHostForOrigin } from "./request-host.ts";
 export { serveStaticAsset } from "./static-assets.ts";
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import {
   resolveSafeSubpath,
   readStaticResponse,
   serveStaticAsset,
   DEFAULT_RUNTIME_ROOT,
 } from "./static-assets.ts";
+import { motionMountPath } from "../infra/public-base.ts";
 import { parseRenderFixtures } from "../render-execution/fixtures.ts";
 import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { projectSourceReadUrl } from "../../shared/project-source-url.ts";
@@ -83,6 +86,9 @@ import {
   OidcService,
   amrIdentityClientFromAppConfig,
   authNoStore,
+  sessionCookieName,
+  readBrowserSession,
+  parseCookies,
   buildOAuth21Config,
   createAuthMiddleware,
   createAuthRoutes,
@@ -284,34 +290,6 @@ export function buildStudioDocumentSecurityHeaders(
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Content-Type-Options": "nosniff",
   };
-}
-
-function resolveIncomingRequestHost(request: Request, trustProxyHops: number): string {
-  if (trustProxyHops > 0) {
-    const forwardedHost = request.headers.get("x-forwarded-host");
-    if (forwardedHost) {
-      const first = forwardedHost.split(",")[0]?.trim().toLowerCase();
-      if (first) return first;
-    }
-  }
-  const hostHeader = request.headers.get("host")?.trim().toLowerCase();
-  if (hostHeader) return hostHeader;
-  try {
-    return new URL(request.url).host.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-function normalizeHostForOrigin(rawHost: string, expectedOrigin: URL): string {
-  const lower = rawHost.trim().toLowerCase();
-  if (expectedOrigin.protocol === "https:" && lower.endsWith(":443")) {
-    return lower.slice(0, -4);
-  }
-  if (expectedOrigin.protocol === "http:" && lower.endsWith(":80")) {
-    return lower.slice(0, -3);
-  }
-  return lower;
 }
 
 function applyIsolatedPreviewHeaders(
@@ -1410,6 +1388,10 @@ function createMcpDomainPorts(deps: {
   };
   cloudTracking?: CloudTrackingHandle;
 }): McpDomainPorts {
+  const { studioUrl, serviceUrl } = publicMcpUrls(
+    deps.config.APP_PUBLIC_ORIGIN,
+    deps.config.MOTION_PUBLIC_BASE_PATH,
+  );
   let editCli: Promise<{ url: string; sha256: string } | undefined> | undefined;
   function localEditCli() {
     if (!deps.files.textPatchWrites) return;
@@ -1421,10 +1403,7 @@ function createMcpDomainPorts(deps: {
         if (/^[a-f0-9]{64}$/.test(sha256))
           return {
             sha256,
-            url: new URL(
-              "/editor-assets/openmotion-edit-" + sha256 + ".cjs",
-              deps.config.APP_PUBLIC_ORIGIN,
-            ).href,
+            url: `${serviceUrl}/editor-assets/openmotion-edit-${sha256}.cjs`,
           };
       })
       .catch(() => undefined));
@@ -1689,7 +1668,7 @@ function createMcpDomainPorts(deps: {
             versionNumber: result.versionNumber,
           },
           replayed: result.replayed,
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, {
+          ...buildProjectPreviewHandoff(studioUrl, {
             id: result.projectId,
             sessionId: result.sessionId,
             revision: result.revision,
@@ -1881,22 +1860,21 @@ function createMcpDomainPorts(deps: {
           ...(args.edit !== undefined && { rebased: committed?.commandResult?.rebased === true }),
           changedFiles: committed?.changedPaths ?? (assetNamesResult ? ["motion-assets.json"] : []),
           replayed: committed?.replayed ?? false,
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, project, {
+          ...buildProjectPreviewHandoff(studioUrl, project, {
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
         };
       },
 
       async openPreview(auth, args) {
-        const origin = deps.config.APP_PUBLIC_ORIGIN.replace(/\/$/, "");
         if (args.target === "templates") {
-          return templateLibraryPreview(origin, {
+          return templateLibraryPreview(studioUrl, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           });
         }
         if (args.target === "providers") {
-          return providerSettingsPreview(origin, {
+          return providerSettingsPreview(studioUrl, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
             entry: typeof args.entry === "string" ? args.entry : undefined,
@@ -1924,7 +1902,7 @@ function createMcpDomainPorts(deps: {
             sessionId: active.sessionId,
             revision: active.revision,
             versionId: active.currentVersionId,
-            ...buildProjectPreviewHandoff(origin, active, {
+            ...buildProjectPreviewHandoff(studioUrl, active, {
               embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
               presentation: typeof args.presentation === "string" ? args.presentation : undefined,
             }),
@@ -1969,7 +1947,7 @@ function createMcpDomainPorts(deps: {
           sessionId: selected.sessionId,
           revision: selected.revision,
           versionId: selected.currentVersionId,
-          ...buildProjectPreviewHandoff(origin, selected, {
+          ...buildProjectPreviewHandoff(studioUrl, selected, {
             embedded: typeof args.embedded === "boolean" ? args.embedded : undefined,
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
@@ -2036,7 +2014,7 @@ function createMcpDomainPorts(deps: {
             versionId: restored.versionId,
             versionNumber: restored.versionNumber,
           },
-          ...buildProjectPreviewHandoff(deps.config.APP_PUBLIC_ORIGIN, project, {
+          ...buildProjectPreviewHandoff(studioUrl, project, {
             presentation: typeof args.presentation === "string" ? args.presentation : undefined,
           }),
         };
@@ -2452,6 +2430,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ? new OidcService(oidcConfigFromAppConfig(config), authCache)
       : undefined);
   const oauth21 = buildOAuth21Config(config);
+  const mcpUrls = publicMcpUrls(config.APP_PUBLIC_ORIGIN, config.MOTION_PUBLIC_BASE_PATH);
   const gateway =
     deps.gateway ??
     createPlatformModelGateway(config, {
@@ -2468,6 +2447,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       : undefined;
 
   const catalog = new CatalogService({
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     prismCatalog: config.PRISM_CONTENT_ENV
       ? new PrismMotionCatalog(config.PRISM_CONTENT_ENV, {
           publicOrigin: config.PRISM_PUBLIC_ORIGIN,
@@ -2501,6 +2481,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gameCatalog =
     deps.gameCatalog ??
     new GameCatalogService({
+      serviceBase: config.MOTION_PUBLIC_BASE_PATH,
       runtimeRoot,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       gamePlayPublicOrigin: config.GAME_PLAY_PUBLIC_ORIGIN,
@@ -2553,6 +2534,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const assetNames = new AssetNamesService({ db, files });
   const workRounds = new WorkRoundsService(db, { cloudTracking });
   const archives = new ProjectArchiveService({
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     db,
     storage,
     workspace,
@@ -2805,7 +2787,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
         // Build from the configured origin and assign path/query separately so a network-path
         // reference such as `//attacker.example/x` can never replace the destination origin.
         const destination = new URL(appOriginUrl.origin);
-        destination.pathname = requestUrl.pathname.replace(/^\/{2,}/, "/");
+        const internalPath = requestUrl.pathname.replace(/^\/{2,}/, "/");
+        destination.pathname = config.MOTION_PUBLIC_BASE_PATH + internalPath;
         destination.search = requestUrl.search;
         // 301 lets clients turn POST into GET and drop the body; 308 keeps API and MCP writes intact.
         const method = c.req.method.toUpperCase();
@@ -2815,7 +2798,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             Location: destination.href,
             // The normalized path may be an auth endpoint even when the original path did not match /auth/*.
             "Cache-Control":
-              destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")
+              internalPath === "/auth" || internalPath.startsWith("/auth/")
                 ? "no-store"
                 : "public, max-age=300",
             Vary: "Host",
@@ -3232,16 +3215,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const buildIntegrationPayload = (auth?: AuthContext) =>
     buildCloudIntegrationInfo({
-      publicOrigin: config.APP_PUBLIC_ORIGIN,
+      publicOrigin: mcpUrls.studioUrl,
+      serviceUrl: mcpUrls.serviceUrl,
       gamePlayOrigin: gameCatalog.playOrigin ?? config.GAME_PLAY_PUBLIC_ORIGIN,
       version: VERSION,
       ...(auth ? { workspaceId: auth.workspaceId } : {}),
       authMode: config.AUTH_MODE,
-      oauth2Enabled: true,
-      patEnabled: true,
       authorizationServerUrl: oauth21.issuer,
       resourceMetadataUrl: oauth21.resourceMetadataUrl,
-      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN).map((tool) => ({
+      tools: cloudPhase1Tools(mcpUrls.serviceUrl).map((tool) => ({
         name: tool.name,
         description: tool.description,
       })),
@@ -3275,10 +3257,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   });
 
-  // Backwards-compatible `/connect/guide` entry:
-  // - Browser HTML navigation redirects to the interactive `/mcp-setup` page.
-  // - Agent / CLI / non-HTML requests receive the public origin-bound `/install.md` guide directly
-  //   without requiring authentication so legacy handoff links still install cleanly.
   app.get("/connect/guide", async (c) => {
     const accept = (c.req.header("accept") ?? "").toLowerCase();
     const prefersHtml =
@@ -3292,10 +3270,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : "/mcp-setup";
       c.header("Vary", "Accept");
       c.header("Cache-Control", "no-store");
-      return c.redirect(target, 302);
+      return c.redirect(mcpUrls.studioPath + target, 302);
     }
     const markdown = await renderCloudInstallGuide({
       runtimeRoot,
+      serviceBase: config.MOTION_PUBLIC_BASE_PATH,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });
     return new Response(markdown, {
@@ -3314,6 +3293,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ready: true,
       managed: false,
       mode: "cloud-container",
+      ...(config.MOTION_PUBLIC_BASE_PATH && { serviceBase: config.MOTION_PUBLIC_BASE_PATH }),
       capabilities: { media: true, export: true },
     });
   });
@@ -3610,7 +3590,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (isPublicCatalogRead && config.AUTH_MODE === "oidc") {
       const hasAuthHeader = c.req.header("authorization") !== undefined;
       const cookieHeader = c.req.header("cookie") ?? "";
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const cookies = parseCookies(cookieHeader);
+      const hasSessionCookie =
+        Object.hasOwn(cookies, sessionCookieName(config)) ||
+        Boolean(readBrowserSession(config, cookies));
       if (!hasAuthHeader && !hasSessionCookie) {
         return next();
       }
@@ -3871,7 +3854,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       previewTokenSecret,
     );
     const previewOrigin = previewOriginUrl ? previewOriginUrl.origin : null;
-    const targetOrigin = previewOrigin ?? appOriginUrl.origin;
+    const targetOrigin = previewOrigin ?? appOriginUrl.origin + config.MOTION_PUBLIC_BASE_PATH;
     const previewUrl = `${targetOrigin}/api/projects/${encodeURIComponent(projectId)}/preview?${PREVIEW_TOKEN_QUERY_PARAM}=${encodeURIComponent(signed.token)}`;
 
     c.header("Cache-Control", "no-store");
@@ -3890,6 +3873,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const detectedFontsDir = deps.fontsDir ?? (existsSync("/app/fonts") ? "/app/fonts" : undefined);
 
   const studioDeps: DisklessStudioDeps = {
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     db,
     storage,
     hotTextCache: deps.hotTextCache,
@@ -3929,7 +3913,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const redirectLegacyGameRoute = (c: Context) => {
     const requestUrl = new URL(c.req.url);
     const tail = requestUrl.pathname.slice("/game".length);
-    const targetPath = `/studios/game${tail}${requestUrl.search}`;
+    const targetPath = `${motionMountPath(config.MOTION_PUBLIC_BASE_PATH)}/studios/game${tail}${requestUrl.search}`;
     c.header("Cache-Control", "no-store");
     return c.redirect(targetPath, 301);
   };
@@ -4008,7 +3992,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         isUuid(projectId) &&
         (!sessionId || isUuid(sessionId)) &&
         requestUrl.searchParams.get("templates") !== "1"
-          ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${projectSourceReadUrl(projectId, "index.html")}">`
+          ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${config.MOTION_PUBLIC_BASE_PATH}/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${config.MOTION_PUBLIC_BASE_PATH}${projectSourceReadUrl(projectId, "index.html")}">`
           : "";
       const studioHtml = renderedHtml.replace(
         "</head>",

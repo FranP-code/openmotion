@@ -6,6 +6,7 @@ export const serverEnv = {
   all: (): NodeJS.ProcessEnv => process.env,
   names: (): string[] => Object.keys(process.env),
   path: read("PATH"),
+  motionPublicBasePath: read("MOTION_PUBLIC_BASE_PATH"),
   kubernetesServiceHost: read("KUBERNETES_SERVICE_HOST"),
   kubernetesServicePortHttps: read("KUBERNETES_SERVICE_PORT_HTTPS"),
   renderRole: read("R1_ROLE"),

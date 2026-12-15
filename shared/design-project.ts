@@ -7,7 +7,8 @@ import { serviceUrl } from "./motion-service-url.ts";
  */
 import type { ReviewAnnotation } from "./review-comments.ts";
 import {
-  cloudInstallGuideUrl,
+  agentConnectionGuideUrl,
+  studioBaseUrl,
   guideUrl,
   isCloudIntegration,
   isStreamableHttpTransport,
@@ -359,7 +360,7 @@ function designMcpSetupLines(
   let origin: string | null = null;
   if (integration?.previewUrl) {
     try {
-      origin = new URL(integration.previewUrl).origin;
+      origin = studioBaseUrl(integration);
     } catch {
       origin = integration.previewUrl;
     }
@@ -367,11 +368,11 @@ function designMcpSetupLines(
   const cloud = isCloudIntegration(integration);
   const zh = locale === "zh-CN";
 
-  if (cloud && origin) {
+  if (cloud && origin && integration) {
     const mcpUrl = isStreamableHttpTransport(integration?.transport)
       ? integration.transport.url
       : `${origin}/mcp`;
-    const cloudGuide = cloudInstallGuideUrl(origin);
+    const cloudGuide = agentConnectionGuideUrl(integration);
     if (zh) {
       return [
         "MCP 接入（如果当前 Agent 尚未接入该环境的 OpenMotion 云端 MCP，请先完成以下步骤再继续）：",

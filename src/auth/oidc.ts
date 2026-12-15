@@ -1,3 +1,4 @@
+import { motionMountPath } from "../infra/public-base.ts";
 import type { WebLoginStage } from "../../tracking/tool-fields.ts";
 import {
   ATTRIBUTION_KEYS,
@@ -75,6 +76,7 @@ export interface OidcClientConfig {
   clientId: string;
   clientSecret?: string;
   callbackUrl: string;
+  serviceBase?: string;
   postLogoutRedirectUri?: string;
   transactionNamespace?: string;
   scopes: string;
@@ -98,11 +100,18 @@ export function oidcConfigFromAppConfig(
     });
   }
   const baseOrigin = config.APP_PUBLIC_ORIGIN.replace(/\/$/, "");
+  const base = config.MOTION_PUBLIC_BASE_PATH;
+  const mountPath = motionMountPath(base);
   return {
     issuer: config.OIDC_ISSUER.replace(/\/$/, ""),
     clientId: host?.clientId ?? config.OIDC_CLIENT_ID,
     clientSecret: host ? host.clientSecret : config.OIDC_CLIENT_SECRET,
-    callbackUrl: host?.callbackUrl ?? config.OIDC_CALLBACK_URL ?? `${baseOrigin}/auth/callback`,
+    callbackUrl:
+      host?.callbackUrl ??
+      (base
+        ? `${baseOrigin}${base}/auth/callback`
+        : (config.OIDC_CALLBACK_URL ?? `${baseOrigin}/auth/callback`)),
+    ...(base && { serviceBase: base, postLogoutRedirectUri: baseOrigin + (mountPath || "/") }),
     ...(host
       ? {
           postLogoutRedirectUri: host.postLogoutRedirectUri,
@@ -305,7 +314,7 @@ export class OidcService {
     const txRecord: OidcTransactionRecord = {
       nonce,
       codeVerifier,
-      returnTo: assertSafeReturnTo(returnTo),
+      returnTo: assertSafeReturnTo(returnTo, this.cfg.serviceBase),
       txSecretHash: sha256Hex(txCookieValue),
       createdAt: Date.now(),
     };
@@ -379,21 +388,21 @@ export class OidcService {
     }
 
     if (!rawTx || !input.txCookieValue) {
-      return { returnTo: "/", verified: false };
+      return { returnTo: motionMountPath(this.cfg.serviceBase) || "/", verified: false };
     }
 
     let tx: OidcTransactionRecord;
     try {
       tx = JSON.parse(rawTx) as OidcTransactionRecord;
     } catch {
-      return { returnTo: "/", verified: false };
+      return { returnTo: motionMountPath(this.cfg.serviceBase) || "/", verified: false };
     }
 
     if (!timingSafeStringEqual(sha256Hex(input.txCookieValue), tx.txSecretHash)) {
-      return { returnTo: "/", verified: false };
+      return { returnTo: motionMountPath(this.cfg.serviceBase) || "/", verified: false };
     }
 
-    return { returnTo: assertSafeReturnTo(tx.returnTo), verified: true };
+    return { returnTo: assertSafeReturnTo(tx.returnTo, this.cfg.serviceBase), verified: true };
   }
 
   async completeCallback(
@@ -545,7 +554,7 @@ export class OidcService {
     return {
       membership,
       isNewUser: !existedBefore,
-      returnTo: tx.returnTo,
+      returnTo: assertSafeReturnTo(tx.returnTo, this.cfg.serviceBase),
       oneTapVerified,
       idToken: tokenJson.id_token,
       motionSessionProof,

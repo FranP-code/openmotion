@@ -188,7 +188,6 @@ export function createStudioPreviewRoutes(
   const app = new Hono<{ Variables: StudioVariables }>();
 
   const cache = new PreviewDocumentCache();
-  const gsapBaseUrl = "/api/vendor/gsap/";
   const bridge = createPreviewBridgeAssets(deps.storage, PREVIEW_BRIDGE_SCRIPT);
   app.route("/", bridge.routes);
 
@@ -255,7 +254,10 @@ export function createStudioPreviewRoutes(
     // Edge-injected deferred scripts can hold up the runtime's DOMContentLoaded bootstrap.
     const cacheControl =
       origin && !sceneFile ? "private, no-cache, no-transform" : "private, no-cache";
-    const localBase = `/api/projects/${encodeURIComponent(projectId)}/preview/`;
+    // Isolated previews are served directly on the cookieless host.
+    const serviceBase = origin ? "" : (deps.serviceBase ?? "");
+    const gsapBaseUrl = serviceBase + "/api/vendor/gsap/";
+    const localBase = `${serviceBase}/api/projects/${encodeURIComponent(projectId)}/preview/`;
     const variant = createHash("sha256")
       .update(
         JSON.stringify([
@@ -295,7 +297,8 @@ export function createStudioPreviewRoutes(
         // fingerprints must not change when a different scene advances the revision.
         const templateBase = origin ? `${origin}${localBase}~assets/${variant}/` : localBase;
         const options = {
-          runtimeUrl: "/api/runtime.js",
+          serviceBase,
+          runtimeUrl: serviceBase + "/api/runtime.js",
           baseHref: templateBase,
           gsapBaseUrl,
           capture,
@@ -397,7 +400,10 @@ export function createStudioPreviewRoutes(
       }
       const pt = c.req.query("pt");
       const suffix = pt ? `?pt=${encodeURIComponent(pt)}` : "";
-      return c.redirect(`/api/projects/${encodeURIComponent(projectId)}/preview${suffix}`, 302);
+      return c.redirect(
+        `${assetBase ? "" : (deps.serviceBase ?? "")}/api/projects/${encodeURIComponent(projectId)}/preview${suffix}`,
+        302,
+      );
     }
     const safePath = normalizeSafeProjectPath(rawPath);
 

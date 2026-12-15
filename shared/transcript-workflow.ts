@@ -2,6 +2,7 @@ import {
   agentConnectionGuideUrl,
   isCloudIntegration,
   isStreamableHttpTransport,
+  studioBaseUrl,
   type IntegrationInfo,
   type PartialIntegrationHint,
 } from "./integration.ts";
@@ -27,14 +28,14 @@ export function transcriptWorkflowPrompt(
     throw new Error("Choose a source project and workflow goal");
   const workspaceLines = info
     ? (() => {
-        const origin = new URL(info.previewUrl).origin;
+        const studio = studioBaseUrl(info);
         const cloud = isCloudIntegration(info);
         const mcpUrl = isStreamableHttpTransport(info.transport)
           ? info.transport.url
-          : `${origin}/mcp`;
+          : `${studio}/mcp`;
         return [
           info.dataDirectory ? `Workspace: ${info.dataDirectory}` : null,
-          `Project: ${origin}/#project/${encodeURIComponent(input.projectId)}`,
+          `Project: ${studio}/#project/${encodeURIComponent(input.projectId)}`,
           cloud ? `MCP endpoint: ${mcpUrl}` : null,
           cloud
             ? `Connection guide: ${agentConnectionGuideUrl(info, "mcp")} (if not connected to this endpoint, connect first and skip generic template onboarding)`

@@ -3,6 +3,7 @@ import {
   agentConnectionGuideUrl,
   isCloudIntegration,
   isStreamableHttpTransport,
+  studioBaseUrl,
   type IntegrationInfo,
   type PartialIntegrationHint,
 } from "./integration.ts";
@@ -16,10 +17,10 @@ export function projectAgentContext(
   project: { id: string; title: string },
   locale = "en",
 ) {
-  const origin = new URL(info.previewUrl).origin;
-  const projectUrl = `${origin}/#project/${encodeURIComponent(project.id)}`;
+  const studio = studioBaseUrl(info);
+  const projectUrl = `${studio}/#project/${encodeURIComponent(project.id)}`;
   const cloud = isCloudIntegration(info);
-  const mcpUrl = isStreamableHttpTransport(info.transport) ? info.transport.url : `${origin}/mcp`;
+  const mcpUrl = isStreamableHttpTransport(info.transport) ? info.transport.url : `${studio}/mcp`;
   const connectionGuide = agentConnectionGuideUrl(info, "mcp");
   if (locale === "zh-CN") {
     return [

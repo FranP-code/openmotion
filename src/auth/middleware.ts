@@ -1,3 +1,4 @@
+import { publicMcpUrls } from "../mcp/public-urls.ts";
 import { cloudMcpConflictPolicy } from "../../shared/cloud-mcp-connection-policy.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import { cloudMcpPostAuthorizationInstructions } from "../../shared/integration.ts";
@@ -23,7 +24,7 @@ import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
 import type { OidcService } from "./oidc.ts";
 import { isPatToken, verifyPat } from "./pat.ts";
 import {
-  SESSION_COOKIE_NAME,
+  readBrowserSession,
   isMutatingMethod,
   parseCookies,
   resolveBrowserSession,
@@ -76,16 +77,19 @@ function buildWwwAuthenticateHeader(resourceMetadataUrl: string, error?: string)
   return parts.join(", ");
 }
 
-function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string) {
-  const origin = publicOrigin.replace(/\/+$/, "");
+function buildMcpAuthGuidance(config: AppConfig, resourceMetadataUrl: string) {
+  const { serviceUrl, studioUrl } = publicMcpUrls(
+    config.APP_PUBLIC_ORIGIN,
+    config.MOTION_PUBLIC_BASE_PATH,
+  );
   return {
     preferred: "oauth2.1" as const,
-    mcpUrl: `${origin}/mcp`,
-    installGuideUrl: `${origin}/install.md`,
+    mcpUrl: `${serviceUrl}/mcp`,
+    installGuideUrl: `${serviceUrl}/install.md`,
     installGuideAudience: "agent" as const,
-    connectPageUrl: `${origin}/mcp-setup`,
-    postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(origin),
-    patSettingsUrl: `${origin}/settings/account#tokens`,
+    connectPageUrl: `${studioUrl}/mcp-setup`,
+    postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(studioUrl),
+    patSettingsUrl: `${studioUrl}/settings/account#tokens`,
     resourceMetadataUrl,
     configurationInstructions: `The CLI commands below only inspect existing configuration. Follow the install guide before any configuration change. ${cloudMcpConflictPolicy}`,
     cli: {
@@ -179,8 +183,9 @@ export async function resolveOptionalTrackingAuth(
       return rawAuth ? { ...rawAuth, entry: "api" } : null;
     }
 
+    if (deps.config.MOTION_PUBLIC_BASE_PATH && requestedWorkspaceId !== null) return null;
     const cookies = parseCookies(request.headers.get("cookie"));
-    const sessionCookie = cookies[SESSION_COOKIE_NAME];
+    const sessionCookie = readBrowserSession(deps.config, cookies);
     if (!sessionCookie || !resolveBrowserAuthHost(deps.config, request)) return null;
 
     const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
@@ -256,8 +261,14 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
 
     // Branch B: Browser `om_session` cookie (authoritative PG `auth_sessions` + CSRF Origin check).
     const cookies = parseCookies(c.req.header("cookie"));
-    const sessionCookie = cookies[SESSION_COOKIE_NAME];
+    const sessionCookie = readBrowserSession(deps.config, cookies);
     if (sessionCookie) {
+      if (deps.config.MOTION_PUBLIC_BASE_PATH && requestedWorkspaceId !== null) {
+        return c.json(
+          { code: "WORKSPACE_FORBIDDEN", error: "Use the active browser workspace." },
+          403,
+        );
+      }
       const host = resolveBrowserAuthHost(deps.config, c.req.raw);
       if (!host) return c.json({ code: "FORBIDDEN", error: "Untrusted browser host" }, 403);
       try {
@@ -277,7 +288,10 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
             401,
           );
         }
-        if (isMutatingMethod(c.req.method) && !verifyCsrfOrigin(c.req.raw, host.origin)) {
+        if (
+          isMutatingMethod(c.req.method) &&
+          !verifyCsrfOrigin(c.req.raw, host.origin, Boolean(deps.config.MOTION_PUBLIC_BASE_PATH))
+        ) {
           return c.json(
             {
               code: "FORBIDDEN",
@@ -338,11 +352,8 @@ export function createMcpBearerAuthMiddleware(
   return async (c, next) => {
     const authHeader = c.req.header("authorization");
     const cookies = parseCookies(c.req.header("cookie"));
-    const hasSessionCookie = Boolean(cookies[SESSION_COOKIE_NAME]);
-    const authGuidance = buildMcpAuthGuidance(
-      deps.config.APP_PUBLIC_ORIGIN,
-      oauthCfg.resourceMetadataUrl,
-    );
+    const hasSessionCookie = Boolean(readBrowserSession(deps.config, cookies));
+    const authGuidance = buildMcpAuthGuidance(deps.config, oauthCfg.resourceMetadataUrl);
 
     // If an Authorization header is present, verify Bearer token strictly.
     if (authHeader !== undefined) {
