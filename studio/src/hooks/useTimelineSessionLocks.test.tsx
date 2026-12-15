@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../shared/motion-service-url";
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { trackedRoot, cleanupMounted } from '../components/ui/mountHost.testHelpers';
@@ -101,7 +102,8 @@ it.each([false, true])('waits for destination discovery during real navigation (
   expect(state.save).toHaveBeenCalledTimes(1);
 });
 
-it('waits for an authenticated manifest of the active composition before releasing isolated locks', async () => {
+it.for(["", "/motion/_svc"])("waits for an authenticated manifest before releasing isolated locks (%s)", async (base, { onTestFinished }) => {
+  onTestFinished(connectServiceBase(base));
   const { state, Probe } = setup();
   const iframe = document.createElement('iframe');
   iframe.src = 'https://preview.example/api/projects/p1/preview/comp/other.html?pt=test';

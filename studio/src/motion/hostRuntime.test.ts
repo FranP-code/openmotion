@@ -3,6 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { RuntimeEnv } from "@opendesignai/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { serviceUrl } from "../../../shared/motion-service-url";
 import { MOTION_RUNTIME_CONFIG_ROUTE } from "../../../shared/spa-routes";
 import { projectSourceReadUrl } from "../../../shared/project-source-url";
 import { testPattern } from "../../../scripts/boundary/policy";
@@ -363,7 +364,8 @@ it("releases a superseded mount's runtime as soon as the next mount connects", (
 it("routes the descriptor and direct editor preloads before the first render and restores root URLs", async () => {
   const serviceBase = "/motion/_svc";
   history.replaceState(null, "", `/motion/editor/${projectId}`);
-  disconnect = connectHostRuntime({ ...env({ diskless: true }), serviceBase }, true, "/motion");
+  disconnect = connectHostRuntime({ ...env({ diskless: true }), serviceBase }, true, "/motion/");
+  expect(serviceUrl("/__od/features")).toBe("/motion/_shell/__od/features");
   expect(requested()).toEqual([
     serviceBase + MOTION_RUNTIME_CONFIG_ROUTE,
     serviceBase + treeUrl,

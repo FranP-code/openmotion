@@ -1,4 +1,4 @@
-import { connectServiceSession } from "./runtime/diagnosticRequests";
+import { connectServiceSession, serviceAccountChanged } from "./runtime/diagnosticRequests";
 import type { MountContext, SessionAccount, SignInRequest } from "@opendesignai/contracts";
 import { createShellSdk } from "@opendesignai/shell-sdk";
 import { useEffect, useSyncExternalStore } from "react";
@@ -49,6 +49,7 @@ function createSessionBinding(
   };
   const unsubscribe = sdk.session.on("accountChanged", (account) => {
     revision++;
+    serviceAccountChanged(sdk.session, account.state);
     if (isCurrentCache()) invalidateGatewayCache();
     publish(account);
   });

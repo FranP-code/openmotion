@@ -26,6 +26,8 @@ import {
   workspaceHref,
   writeWorkspaceHistory,
 } from "./runtime/workspaceHistory";
+import { serviceBase } from "../../../shared/motion-service-url";
+import { mountedServiceSession } from "./runtime/diagnosticRequests";
 import { mount } from "./App";
 import { notifyAuthRecovery } from "./runtime/authRecoveryStore";
 import { openEntitlementModal } from "./runtime/entitlementModalBus";
@@ -1017,3 +1019,25 @@ it.each([
     expect(host.activeSubscriptions()).toBe(0);
   },
 );
+
+it("rolls back synchronous initialization failures and accepts a trailing slash on remount", async () => {
+  const host = createFakeHost({ product: "motion", basePath: "/motion/" });
+  const ctx = host.context();
+  const el = document.createElement("div");
+  const env = { ...ctx.env, serviceBase: "/motion/_svc", shellAssetPrefix: "/bad//prefix" };
+  expect(() => mount(el, { ...ctx, env })).toThrow(/serviceBase/);
+  expect(usesShellStorage()).toBe(false);
+  expect(serviceBase()).toBe("");
+  expect(host.activeSubscriptions()).toBe(0);
+  const valid = { ...ctx.env, serviceBase: env.serviceBase };
+  const next = mount(el, { ...ctx, env: valid });
+  try {
+    expect(serviceBase()).toBe(env.serviceBase);
+    expect(mountedServiceSession()).toBeDefined();
+  } finally {
+    await next.unmount();
+    await next.ready;
+  }
+  expect(host.activeSubscriptions()).toBe(0);
+  expect(serviceBase()).toBe("");
+});

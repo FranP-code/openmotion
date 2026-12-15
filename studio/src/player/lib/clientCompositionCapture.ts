@@ -778,7 +778,7 @@ function buildCaptureDocumentKey(
   if (previewOrigin) {
     const expectedOrigin = new URL(previewOrigin).origin;
     const source = new URL(input.previewUrl, window.location.origin);
-    return `iso|${expectedOrigin}|${source.pathname}|${source.search}|rev=${revTag}|compRev=${compRev}`;
+    return `iso|${expectedOrigin}|${serviceRoutePath(source.pathname)}|${source.search}|rev=${revTag}|compRev=${compRev}`;
   }
   const captureUrl = buildCaptureUrl(input.previewUrl, input.contentRevision, compRev);
   return `same|${captureUrl.href}|compRev=${compRev}`;
@@ -1040,7 +1040,7 @@ async function captureIsolatedOrigin(
   const compPath = normalizeCompositionPathForGate(input.previewUrl);
   const { rev: compRev } = resolveCompositionRevision(input.projectId, input.previewUrl);
   const source = new URL(input.previewUrl, window.location.origin);
-  const isolatedUrl = new URL(source.pathname, expectedOrigin);
+  const isolatedUrl = new URL(serviceRoutePath(source.pathname), expectedOrigin);
   isolatedUrl.search = source.search;
   isolatedUrl.searchParams.set("capture", "1");
   const revisionToken = compRev || (input.contentRevision > 0 ? String(input.contentRevision) : "");

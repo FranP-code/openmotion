@@ -1,3 +1,4 @@
+import { serviceReadsPaused } from "./runtime/diagnosticRequests";
 import { useSessionClient } from "./sessionSdk";
 import {
   isolatedPreviewOrigin,
@@ -107,6 +108,7 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
     return id && origin ? preparePreviewLease(id, origin) : undefined;
   }, [ready]);
   const [routeError, setRouteError] = useState<MotionRouteError | null>(null);
+  const [sessionPaused, setSessionPaused] = useState(false);
   const [attempt, retry] = useState(0);
   const onNavigate = useCallback(
     (targetHref?: string, opened?: WorkspaceRoute) => {
@@ -138,12 +140,14 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
       setRoute((previous) => (previous.opened ? { ...previous, opened: undefined } : previous));
       setReady(null);
       setRouteError(null);
-      retry((value) => value + 1);
+      const paused = serviceReadsPaused();
+      setSessionPaused(paused);
+      if (!paused) retry((value) => value + 1);
     };
     return session?.on("accountChanged", onAccountChanged);
   }, [session]);
   useEffect(() => {
-    if (ready || settingsPage) return;
+    if (ready || settingsPage || sessionPaused || serviceReadsPaused()) return;
     const controller = new AbortController();
     let previewLease: PreparedPreviewLease | undefined;
     setRouteError(null);
@@ -193,7 +197,16 @@ function MotionAppContent({ mounted }: { mounted: boolean }) {
       void host?.preloadEditorHost?.().catch(() => {}); // The mounted host retries the import.
     }
     return () => controller.abort();
-  }, [workspaceHref, writeWorkspaceHistory, route, attempt, libraryOnly, settingsPage, host]);
+  }, [
+    workspaceHref,
+    writeWorkspaceHistory,
+    route,
+    attempt,
+    libraryOnly,
+    settingsPage,
+    host,
+    sessionPaused,
+  ]);
   const closeLibrary = () => {
     setLibraryOnly(false);
   };

@@ -1,4 +1,4 @@
-import { mountedServiceSession } from "./runtime/diagnosticRequests";
+import { mountedServiceSession, serviceReadsPaused } from "./runtime/diagnosticRequests";
 export type * from "./workspaceTypes";
 import {
   type SavedProject,
@@ -6,7 +6,7 @@ import {
   type ProjectCatalog,
   type MotionApiRequestInit,
 } from "./workspaceTypes";
-import { motionApiError } from "./motionApiError";
+import { motionApiError, pendingAuthFailure } from "./motionApiError";
 import { useSessionClient } from "./sessionSdk";
 import { preloadStudioEditor } from "./editorPreload";
 import { useStudioHost } from "./StudioHost";
@@ -322,6 +322,7 @@ export function useWorkspace(
             priority: editingProject ? "low" : "auto",
           });
         } catch (err) {
+          if (serviceReadsPaused()) return Infinity;
           if (epoch !== getPrivateCacheEpoch()) return 0;
           const status = (err as { status?: number } | null)?.status;
           if (status === 401) {
@@ -334,7 +335,7 @@ export function useWorkspace(
           }
           throw err;
         }
-        if (controller.signal.aborted) return Infinity;
+        if (controller.signal.aborted || serviceReadsPaused()) return Infinity;
         if (epoch !== getPrivateCacheEpoch()) return 0;
         setAuthRequired(false);
         setCatalogLoaded(true);
@@ -387,6 +388,7 @@ export function useWorkspace(
         try {
           data = await request<WorkspaceStatus>(workspaceStatusPath, { signal: controller.signal });
         } catch (err) {
+          if (serviceReadsPaused()) return Infinity;
           if (epoch !== getPrivateCacheEpoch()) return 0;
           const statusCode = (err as { status?: number } | null)?.status;
           if (statusCode === 401) {
@@ -411,7 +413,7 @@ export function useWorkspace(
           }
           throw err;
         }
-        if (controller.signal.aborted) return Infinity;
+        if (controller.signal.aborted || serviceReadsPaused()) return Infinity;
         if (epoch !== getPrivateCacheEpoch()) return 0;
         if (
           effectiveProjectId &&
@@ -459,6 +461,7 @@ export function useWorkspace(
       setSessions([]);
       setAuthRequired(false);
       setCatalogLoaded(false);
+      if (serviceReadsPaused()) return;
       refreshStatus(0);
       refreshWorkspaceCatalog.current?.(0);
     };
@@ -554,20 +557,15 @@ export function useWorkspace(
         );
         return true;
       } catch (err) {
-        const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
-        if (
-          apiErr.status === 401 &&
-          (mountedServiceSession() ||
-            apiErr.errorCode === "auth_required" ||
-            apiErr.code === "UNAUTHORIZED")
-        ) {
+        const failure = pendingAuthFailure(err);
+        if (failure) {
           await savePendingDraft({
             action: options?.templateId ? "use_template" : "create_project",
             templateId: options?.templateId,
             instruction: options?.instruction,
             projectId: options?.projectId ?? effectiveProjectId,
           });
-          await reportAuthFailure({ status: 401, code: "auth_required", message: apiErr.message });
+          await reportAuthFailure(failure);
         }
         setError((err as Error).message);
         return false;
@@ -667,20 +665,15 @@ export function useWorkspace(
         navigate(sessionHref(createdId, next.projectId, true));
         return true;
       } catch (err) {
-        const apiErr = err as Error & { status?: number; errorCode?: string; code?: string };
-        if (
-          apiErr.status === 401 &&
-          (mountedServiceSession() ||
-            apiErr.errorCode === "auth_required" ||
-            apiErr.code === "UNAUTHORIZED")
-        ) {
+        const failure = pendingAuthFailure(err);
+        if (failure) {
           await savePendingDraft({
             action: templateId ? "use_template" : "start_session",
             idempotencyKey: pendingSession.current?.id,
             templateId,
             instruction: instruction?.trim() || undefined,
           });
-          await reportAuthFailure({ status: 401, code: "auth_required", message: apiErr.message });
+          await reportAuthFailure(failure);
         }
         if (createdId) {
           void motionSessionStorage.setItem(sessionErrorKey(createdId), (err as Error).message);

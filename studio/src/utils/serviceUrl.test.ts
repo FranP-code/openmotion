@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { MOTION_RUNTIME_CONFIG_ROUTE } from "../../../shared/spa-routes";
 import { testPattern } from "../../../scripts/boundary/policy";
-import { connectServiceBase, serviceUrl } from "../../../shared/motion-service-url";
+import { connectServiceBase, isMountedServicePath, serviceUrl } from "../../../shared/motion-service-url";
 import { assetDownloadUrl } from "../../../shared/asset-library";
 import { brandCatalogFile } from "../../../shared/brand-catalog";
 import { canonicalProjectPreviewUrl } from "../player/lib/previewMediaUrl";
@@ -27,6 +27,16 @@ let disconnect: (() => void) | undefined;
 afterEach(() => {
   disconnect?.();
   vi.unstubAllGlobals();
+});
+
+it("rejects parent segments within mounted paths while preserving query strings", () => {
+  const path = base + project;
+  expect(isMountedServicePath(path)).toBe(false);
+  disconnect = connectServiceBase(base);
+  expect(isMountedServicePath(path + "?returnTo=/../")).toBe(true);
+  for (const suffix of ["/../other", "/%2e./other", "/..", "/%2E%2e?x"]) {
+    expect(isMountedServicePath(path + suffix)).toBe(false);
+  }
 });
 
 it("matches service segments once, leaves signed objects and shell navigation alone", () => {

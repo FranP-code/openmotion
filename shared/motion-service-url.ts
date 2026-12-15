@@ -26,9 +26,14 @@ export function serviceBase(): string {
   return mount?.base ?? "";
 }
 
+export function serviceMountPath(): string {
+  return serviceBase().replace(/\/_svc$/, "");
+}
+
 export function isMountedServicePath(path: string): boolean {
   const base = serviceBase();
-  return !!base && (path === base || path.startsWith(base + "/"));
+  if (!base || !(path === base || path.startsWith(base + "/"))) return false;
+  return !/(?:^|[/\\])(?:\.|%2e){2}(?:[/\\]|$)/i.test(path.split(/[?#]/, 1)[0]);
 }
 
 /** Remove the gateway prefix for internal route matching and the separate preview origin. */

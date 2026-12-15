@@ -324,7 +324,7 @@ export function McpConnectionPage({
           skill,
           studioSkillDefaults(studio.id),
           locale,
-          setupGuideUrl(info),
+          serviceUrl(setupGuideUrl(info)),
           Boolean(httpTransport),
           t,
         ) +

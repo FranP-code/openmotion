@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../legacy-shell/i18n/I18n";
 import { readWorkspacePage, workspacePageHref } from "../motion/navigation/workspacePageRouting";
+import { connectServiceBase } from "../../../shared/motion-service-url";
+import { DesignTemplateDetailModal } from "./DesignTemplateDetailModal";
 import { CodeViewer } from "./CodeViewer";
 import { DesignApiError, designClient } from "./designClient";
 import {
@@ -181,6 +183,45 @@ describe("DesignProjectEditor", () => {
     container.remove();
     vi.restoreAllMocks();
   });
+
+  it.for(["", "/motion/_svc"])(
+    "opens the same template URL as the embedded preview (%s)",
+    async (base, { onTestFinished }) => {
+      onTestFinished(connectServiceBase(base));
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const template = {
+        ...mockProject,
+        category: "",
+        tags: [],
+        examplePrompt: null,
+        license: "",
+        description: "",
+      };
+      await act(async () =>
+        root.render(
+          <I18nProvider initialLocale="en">
+            <DesignTemplateDetailModal
+              templates={[template]}
+              index={0}
+              onNavigate={vi.fn()}
+              onClose={vi.fn()}
+              onRemix={vi.fn()}
+              onUseWithAgent={vi.fn()}
+            />
+          </I18nProvider>,
+        ),
+      );
+      const button = document.querySelector<HTMLButtonElement>(
+        '[aria-label="Open preview in new tab"]',
+      )!;
+      await act(async () => button.click());
+      expect(open).toHaveBeenCalledWith(
+        base + template.previewUrl,
+        "_blank",
+        "noopener,noreferrer",
+      );
+    },
+  );
 
   it("switches Preview/Code, lists comments and resolves an open annotation", async () => {
     let resolved = false;

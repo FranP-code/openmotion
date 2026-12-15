@@ -6,18 +6,32 @@ import {
   serviceUrl,
 } from "../../../../shared/motion-service-url";
 
-let session: ShellSdk["session"] | undefined;
+type ServiceSession = { client: ShellSdk["session"]; paused: boolean };
+let session: ServiceSession | undefined;
 
-/** Register before bootstrap reads, without importing the React session graph into the transport. */
 export function connectServiceSession(client: ShellSdk["session"]): () => void {
-  session = client;
+  session = { client, paused: false };
   return () => {
-    if (session === client) session = undefined;
+    if (session?.client === client) session = undefined;
   };
 }
 
+export function serviceAccountChanged(client: ShellSdk["session"], state: string) {
+  if (client === mountedServiceSession()) session = { client, paused: state !== "signed-in" };
+}
+
 export function mountedServiceSession() {
-  return serviceBase() ? session : undefined;
+  return serviceBase() ? session?.client : undefined;
+}
+
+export function serviceReadsPaused() {
+  return Boolean(serviceBase() && session?.paused);
+}
+
+export function serviceFailureCode(data: Record<string, unknown>) {
+  const nested = data?.error as { code?: unknown } | undefined;
+  const code = data?.state ?? data?.errorCode ?? data?.code ?? nested?.code;
+  return typeof code === "string" && /^[a-z0-9_]{1,64}$/i.test(code) ? code : undefined;
 }
 
 function businessRequest(url: string): boolean {
@@ -30,28 +44,34 @@ function businessRequest(url: string): boolean {
   );
 }
 
-async function notifySession(client: ShellSdk["session"], status: number, response?: Response) {
-  // Never forward a response body, message, request URL or external storage failure.
-  let code: string | undefined;
+async function notifySession(current: ServiceSession, status: number, response?: Response) {
+  let data: Record<string, unknown> = {};
   if (response?.headers.get("content-type")?.includes("application/json")) {
-    const data = await response
+    data = await response
       .clone()
       .json()
       .catch(() => ({ code: undefined }));
-    const value = data?.errorCode ?? data?.code ?? data?.error?.code;
-    if (typeof value === "string" && /^[a-z0-9_]{1,64}$/i.test(value)) code = value;
   }
-  if (client === mountedServiceSession()) await client.reportAuthFailure({ status, code });
+  if (current !== session || current.paused || !serviceBase()) return;
+  if (
+    (status === 403 && data?.state === "mismatch") ||
+    (status === 503 && data?.state === "unavailable")
+  ) {
+    current.paused = true;
+  }
+  // Report only the bounded machine code, never service messages or request URLs.
+  void current.client.reportAuthFailure({ status, code: serviceFailureCode(data) }).catch(() => {
+    console.warn("Motion could not report the service status to the shell", status);
+  });
 }
 
-/** Capture the requesting mount so a late response cannot log out a subsequent account. */
 export function observeServiceStatus(target: string, deferUnauthorized = false) {
-  const client = mountedServiceSession();
-  if (!client || !businessRequest(target)) return;
+  const current = session;
+  if (!current || !serviceBase() || !businessRequest(target)) return;
   return (status: number, response?: Response) => {
     if (status === 403 || status === 503 || (status === 401 && !deferUnauthorized)) {
-      void notifySession(client, status, response).catch(() => {
-        console.warn("Motion could not report the service status to the shell", status);
+      return notifySession(current, status, response).catch(() => {
+        console.warn("Motion could not read the service status", status);
       });
     }
   };
@@ -78,8 +98,8 @@ export function serviceFetch(
   const observe = observeServiceStatus(target, deferUnauthorized);
   const pending = send(request, init);
   if (!observe) return pending;
-  return pending.then((response) => {
-    observe(response.status, response);
+  return pending.then(async (response) => {
+    await observe(response.status, response);
     return response;
   });
 }

@@ -1,3 +1,4 @@
+import { serviceRoutePath } from "../../../../shared/motion-service-url";
 import { isCurrentIsolatedManifest } from "../../player/lib/isolatedTimelineManifest";
 import { usePlayerStore } from "../../player/store/playerStore";
 import type { NLEContextValue } from "./NLEContext";
@@ -14,7 +15,8 @@ export function useTimelineContentReady({ projectId, compositionStack, iframeRef
     // the outgoing document may still own the store's manifest.
     const frame = iframeRef?.current;
     return !!frame?.src && !!currentLevel?.previewUrl && isCurrentIsolatedManifest(frame, state.clipManifest) &&
-      new URL(frame.src).pathname === new URL(currentLevel.previewUrl, window.location.href).pathname;
+      serviceRoutePath(new URL(frame.src).pathname) ===
+        serviceRoutePath(new URL(currentLevel.previewUrl, window.location.href).pathname);
   });
   return { activeSource, ready };
 }

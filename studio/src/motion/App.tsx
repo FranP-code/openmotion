@@ -14,7 +14,7 @@ import { setCampaignsEnabled } from "./campaign";
 import { HostedCampaignProvider } from "./campaign/hostedCampaign";
 import { connectWorkspaceRouter, createAppRouter } from "./router/createAppRouter";
 import { MotionNotFoundPage } from "./navigation/MotionNotFoundPage";
-import { connectHostRuntime } from "./hostRuntime";
+import { connectHostRuntime, motionBasePath } from "./hostRuntime";
 import { bindMountedPreviewRoot } from "../player/previewReloading";
 import { connectMotionSession } from "./sessionSdk";
 import { readIconTokens } from "../styles/iconTokens";
@@ -72,61 +72,73 @@ export function mount(
   ctx: MountContext,
   standalone?: StandaloneMountOptions,
 ): MountHandle & { ready: Promise<void> } {
+  const basePath = motionBasePath(ctx.env, ctx.basePath);
+  if (basePath !== ctx.basePath) ctx = { ...ctx, basePath };
   let rendered: MountHandle | undefined;
   let unmounting: Promise<void> | undefined;
   const storage = startMotionStorage(ctx.bridge, standalone?.watchStorage);
-  const disconnectSwrCache = connectSwrCache(Boolean(standalone));
-  const session = connectMotionSession(
-    ctx.bridge,
-    Boolean(standalone),
-    ctx.env.features.diskless,
-    true,
-  );
-  const disconnectRuntime = connectHostRuntime(ctx.env, !standalone, ctx.basePath);
+  let disconnectSwrCache: (() => void) | undefined;
+  let disconnectSession: ReturnType<typeof connectMotionSession> | undefined;
+  let disconnectRuntime: (() => void) | undefined;
+  let exploreReturn: ReturnType<typeof startExploreReturn> | undefined;
   function unmount() {
     return (unmounting ??= (async () => {
       try {
-        exploreReturn?.release(session.isAnonymous());
+        exploreReturn?.release(disconnectSession?.isAnonymous() ?? false);
         rendered?.unmount();
       } finally {
-        session();
-        disconnectRuntime();
-        disconnectSwrCache();
+        disconnectSession?.();
+        disconnectRuntime?.();
+        disconnectSwrCache?.();
         await storage.unmount();
       }
     })());
   }
-  const locale = standalone
-    ? undefined
-    : negotiateLocale(
-        ctx.locale,
-        languages.map(({ locale }) => locale),
-      );
-  const localeReady =
-    locale &&
-    ensureLocaleLoaded(locale).catch(() => {
-      // fail-open: The language provider can render English when its dictionary cannot load.
-    });
-  const exploreReturn = !standalone ? startExploreReturn(ctx.basePath, el, locale) : undefined;
-  const ready = Promise.all([
-    storage.ready,
-    localeReady,
-    exploreReturn?.prepare?.(session.verifyAnonymous),
-  ])
-    .then(() => {
-      if (unmounting || !storage.isCurrent()) {
-        session();
-        return;
-      }
-      session.connect();
-      standalone?.beforeRender?.();
-      rendered = renderMotion(el, ctx, standalone, exploreReturn);
-    })
-    .catch(async (error: unknown) => {
-      await unmount();
-      throw error;
-    });
-  return { unmount, ready };
+  try {
+    disconnectSwrCache = connectSwrCache(Boolean(standalone));
+    const session = connectMotionSession(
+      ctx.bridge,
+      Boolean(standalone),
+      ctx.env.features.diskless,
+      true,
+    );
+    disconnectSession = session;
+    disconnectRuntime = connectHostRuntime(ctx.env, !standalone, basePath);
+    const locale = standalone
+      ? undefined
+      : negotiateLocale(
+          ctx.locale,
+          languages.map(({ locale }) => locale),
+        );
+    const localeReady =
+      locale &&
+      ensureLocaleLoaded(locale).catch(() => {
+        // fail-open: The language provider can render English when its dictionary cannot load.
+      });
+    exploreReturn = !standalone ? startExploreReturn(ctx.basePath, el, locale) : undefined;
+    const ready = Promise.all([
+      storage.ready,
+      localeReady,
+      exploreReturn?.prepare?.(session.verifyAnonymous),
+    ])
+      .then(() => {
+        if (unmounting || !storage.isCurrent()) {
+          session();
+          return;
+        }
+        session.connect();
+        standalone?.beforeRender?.();
+        rendered = renderMotion(el, ctx, standalone, exploreReturn);
+      })
+      .catch(async (error: unknown) => {
+        await unmount();
+        throw error;
+      });
+    return { unmount, ready };
+  } catch (error) {
+    void Promise.allSettled([storage.ready, unmount()]);
+    throw error;
+  }
 }
 
 function renderMotion(

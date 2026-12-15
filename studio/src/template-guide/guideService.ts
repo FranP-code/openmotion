@@ -1,4 +1,8 @@
-import { connectServiceBase, serviceBase, serviceUrl } from "../../../shared/motion-service-url";
+import {
+  connectServiceBase,
+  serviceMountPath,
+  serviceUrl,
+} from "../../../shared/motion-service-url";
 
 export function connectGuideService(doc: Document, viewer: Element | null) {
   const root = doc.documentElement;
@@ -26,6 +30,5 @@ export function connectGuideService(doc: Document, viewer: Element | null) {
 }
 
 export function guideLibraryPath(id: string) {
-  const mount = serviceBase().replace(/\/_svc$/, "");
-  return `${mount}/?templates=1&template=${encodeURIComponent(id)}`;
+  return `${serviceMountPath()}/?templates=1&template=${encodeURIComponent(id)}`;
 }

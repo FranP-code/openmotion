@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectServiceBase } from "../../../../shared/motion-service-url";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -57,7 +58,9 @@ it("keeps the current project's timeline controls and empty drop zone inert unti
   }
 });
 
-it("unlocks verified timeline rows before the first frame, only for the displayed composition", () => {
+it.for(["", "/motion/_svc"])("unlocks verified rows before the first frame only for the displayed composition (%s)", (base, { onTestFinished }) => {
+  onTestFinished(connectServiceBase(base));
+  playback.url = base + playback.url;
   const host = document.createElement("div");
   const root = createRoot(host);
   const store = usePlayerStore.getState();

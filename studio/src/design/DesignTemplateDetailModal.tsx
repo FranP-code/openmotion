@@ -113,7 +113,9 @@ export function DesignTemplateDetailModal({
                 <IconButton
                   aria-label={t("Open preview in new tab")}
                   icon={<RemixIcon name="external-link-line" size={14} />}
-                  onClick={() => window.open(template.previewUrl, "_blank", "noopener,noreferrer")}
+                  onClick={() =>
+                    window.open(serviceUrl(template.previewUrl), "_blank", "noopener,noreferrer")
+                  }
                 />
               </div>
 

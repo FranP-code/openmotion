@@ -571,7 +571,7 @@ it.each(["", "/motion/_svc"])(
     try {
       vi.mocked(fetch).mockResolvedValue(
         Response.json({
-          transport: { type: "streamable-http" },
+          transport: { type: "streamable-http", url: location.origin + base + "/mcp" },
           previewUrl: location.origin + (base ? "/motion" : ""),
         }),
       );

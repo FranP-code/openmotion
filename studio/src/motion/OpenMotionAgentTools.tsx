@@ -1,3 +1,4 @@
+import { serviceBase } from "../../../shared/motion-service-url";
 import { useEffect } from "react";
 import { studioApiFetch } from "../utils/studioApiFetch";
 import { resolvePendingCloudDisklessMode } from "./runtime/cloudRuntime";
@@ -35,7 +36,8 @@ export function OpenMotionAgentTools({ polyfillOnly = false }: { polyfillOnly?: 
           context,
           buildOpenMotionWebMcpTools(studioApiFetch, {
             cloud: resolvedCloudMode,
-            publicOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+            publicOrigin:
+              typeof window !== "undefined" ? window.location.origin + serviceBase() : undefined,
           }),
           controller.signal,
         );

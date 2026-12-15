@@ -132,7 +132,10 @@ it.for([undefined, "/motion/_svc"])(
     onTestFinished(connectMotionSession(fakeHost.bridge, false));
     fetcher.mockImplementation(async (url: string, init?: RequestInit) =>
       init?.method === "POST"
-        ? Response.json({ error: "Sign in required", errorCode: "auth_required" }, { status: 401 })
+        ? Response.json(
+            { state: "expired", error: "Sign in required", errorCode: "auth_required" },
+            { status: 401 },
+          )
         : Response.json(url.endsWith("/projects") ? { projects: [] } : status),
     );
     await mount(async () => {});
@@ -154,6 +157,11 @@ it.for([undefined, "/motion/_svc"])(
         .map((call) => call.method);
       expect(recoveryCalls, action).toEqual(["savePendingIntent", "reportAuthFailure"]);
       expect(fakeHost.state.pendingIntent).toMatchObject({ action });
+      const report = fakeHost.calls.find(
+        (call) => call.kind === "invoke" && call.method === "reportAuthFailure",
+      );
+      expect(report).toMatchObject({ params: { code: base ? "expired" : "auth_required" } });
+      expect(JSON.stringify(report)).not.toContain(base ? "Sign in required" : "expired");
     }
   },
 );
@@ -981,3 +989,51 @@ it("preserves a mutation authentication failure when a concurrent read detects s
     clearPrivateSwrCache();
   }
 });
+
+it.for([
+  { base: "/motion/_svc", status: 403, data: { state: "mismatch" }, paused: true },
+  { base: "/motion/_svc", status: 503, data: { state: "unavailable" }, paused: true },
+  { base: "/motion/_svc", status: 403, data: { code: "WORKSPACE_FORBIDDEN" }, paused: false },
+  { base: "", status: 403, data: { state: "mismatch" }, paused: false },
+  { base: "", status: 503, data: { state: "unavailable" }, paused: false },
+])(
+  "limits polling only for mounted gateway account failures %j",
+  async (failure, { onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const host = createFakeHost({ product: "motion" });
+    onTestFinished(connectServiceBase(failure.base));
+    onTestFinished(connectMotionSession(host.bridge, false));
+    fetcher.mockImplementation(async () => Response.json(failure.data, { status: failure.status }));
+    await mount(async () => {});
+    await advance(65_000);
+    if (failure.paused) {
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const reports = host.calls.filter(
+        (call) => call.kind === "invoke" && call.method === "reportAuthFailure",
+      );
+      expect(reports).toMatchObject([
+        { params: { status: failure.status, code: failure.data.state } },
+      ]);
+    } else {
+      expect(fetcher.mock.calls.length).toBeGreaterThan(2);
+    }
+    fetcher
+      .mockClear()
+      .mockImplementation(async (url: string) =>
+        Response.json(url.endsWith("/projects") ? { projects: [] } : status),
+      );
+    await act(async () => host.emit("session@1", "accountChanged", { state: "signed-out" }));
+    await advance(65_000);
+    if (failure.base) expect(fetcher).not.toHaveBeenCalled();
+    else expect(fetcher).toHaveBeenCalled();
+    fetcher.mockClear();
+    await act(async () =>
+      host.emit("session@1", "accountChanged", { state: "signed-in", user: { id: "next" } }),
+    );
+    await advance(0);
+    expect(fetcher).toHaveBeenCalled();
+  },
+);
