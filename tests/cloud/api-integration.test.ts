@@ -1148,6 +1148,21 @@ describe("Motion behind a prefix-stripping gateway", () => {
         authMode: "dev",
         authMethod: "dev_bypass",
       };
+      pgClient.seed("catalog_template_files", {
+        template_id: template.id,
+        path: "index.html",
+        sha256: createHash("sha256").update("<main/>").digest("hex"),
+        size_bytes: 7,
+        mime_type: "text/html",
+        is_project_file: true,
+        is_available: true,
+      });
+      const clone = await services.catalog.cloneTemplateToProject(auth, {
+        templateId: template.id,
+      });
+      const { sourceMeta } = await services.workspace.getProject(auth, clone.projectId);
+      assert.equal(sourceMeta?.posterUrl, template.posterUrl);
+      assert.equal(sourceMeta?.previewUrl, template.previewUrl);
       const media = Buffer.from("fixture");
       await services.files.commitChanges(auth, {
         projectId,

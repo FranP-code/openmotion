@@ -1375,6 +1375,7 @@ export class CatalogService implements CatalogPort {
       const gallery = projectRowToGalleryTemplate(
         templateRow,
         options.locale ?? this.defaultLocale,
+        this.serviceBase,
       );
       const sourceMeta: Record<string, unknown> = {
         id: templateRow.id,
