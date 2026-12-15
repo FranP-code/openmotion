@@ -1,6 +1,7 @@
 import type { CreativeSession } from "../../../shared/session";
 import { getCachedCloudDisklessMode, ensureCloudDisklessMode } from "./runtime/cloudRuntime";
 import { isolatedPreviewOrigin } from "../player/lib/previewLease";
+import { takeHostPreview } from "./hostRuntime";
 import { motionApi, type ProjectCatalog } from "./useWorkspace";
 import {
   confirmedRoute,
@@ -40,6 +41,24 @@ export async function resolveWorkspaceProject(
   return openPreview(id, signal);
 }
 
+function openingRoute(opened: OpenedPreview, projectId: string, sessionId: string | null) {
+  const route = confirmedRoute(opened, projectId, sessionId);
+  if (route)
+    return typeof opened.revision === "string" && opened.revision.trim()
+      ? { ...route, openingHead: { projectId, revision: opened.revision } }
+      : route;
+}
+
+function mountedRoute(projectId: string, sessionId: string | null) {
+  try {
+    const opened = takeHostPreview(projectId);
+    if (opened) return openingRoute(opened, projectId, sessionId);
+  } catch {
+    // fail-open: An incompatible host response must fall back to the scoped project request.
+    return undefined;
+  }
+}
+
 export async function resolveWorkspaceRoute(
   projectId: string | null,
   sessionId: string | null,
@@ -60,14 +79,13 @@ export async function resolveWorkspaceRoute(
   );
   signal.throwIfAborted();
   if (cloud && projectId) {
+    const verified = mountedRoute(projectId, sessionId);
+    if (verified) return verified;
     opened = await openPreview(projectId, signal);
     if (opened.projectId !== projectId)
       throw new Error("项目状态与当前页面不匹配，请重新打开对应项目。");
-    const route = confirmedRoute(opened, projectId, sessionId);
-    if (route)
-      return typeof opened.revision === "string" && opened.revision.trim()
-        ? { ...route, openingHead: { projectId, revision: opened.revision } }
-        : route;
+    const route = openingRoute(opened, projectId, sessionId);
+    if (route) return route;
   }
 
   let catalog: ProjectCatalog;
