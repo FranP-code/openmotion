@@ -1,3 +1,15 @@
+import type {
+  CatalogHead,
+  ResolvedCatalogAsset,
+  ResolveSourceAssetOptions,
+} from "./catalog-asset-types.ts";
+export type {
+  CatalogAssetHead,
+  CatalogHead,
+  ResolvedCatalogAsset,
+  ResolveSourceAssetOptions,
+} from "./catalog-asset-types.ts";
+import { publicBasePath } from "../infra/public-base.ts";
 import type { PrismMotionCatalog, PreparedCatalogTemplate } from "./prism-motion-catalog.ts";
 import {
   BUILTIN_TEMPLATES,
@@ -162,53 +174,6 @@ export interface CatalogTemplateDetail extends GalleryTemplate {
   motionDocument?: { path: string; content: string };
   workflowGuide: { workflow: "template" | "recreate"; section: "start"; status: "ready" };
   files: CatalogFileSummary[];
-}
-
-export interface CatalogAssetHead {
-  templateId: string;
-  path: string;
-  sha256: string;
-  sizeBytes: number;
-  mimeType: string;
-  etag: string;
-  metadata: BlobMetadata | null;
-  isAvailable: boolean;
-}
-
-export type ResolvedCatalogAsset =
-  | {
-      kind: "redirect";
-      location: string;
-      sha256?: string;
-      sizeBytes?: number;
-      mimeType: string;
-      etag?: string;
-      metadata: BlobMetadata | null;
-      cacheControl: string;
-      vary: string;
-    }
-  | {
-      kind: "inline";
-      body: Buffer;
-      sha256: string;
-      sizeBytes: number;
-      mimeType: string;
-      etag: string;
-      metadata: BlobMetadata | null;
-      cacheControl: string;
-      vary: string;
-      contentDisposition?: string;
-    };
-
-export type CatalogHead = CatalogAssetHead | Extract<ResolvedCatalogAsset, { kind: "redirect" }>;
-
-export interface ResolveSourceAssetOptions {
-  raw?: boolean;
-  stage?: boolean;
-  download?: boolean;
-  forceRedirect?: boolean;
-  locale?: string;
-  presignTtlSec?: number;
 }
 
 export interface CloneTemplateOptions {
@@ -454,6 +419,7 @@ type CatalogTemplateFileRow = typeof catalogTemplateFiles.$inferSelect;
 function projectRowToGalleryTemplate(
   row: CatalogTemplateRow,
   requestedLocale = "en",
+  serviceBase = "",
 ): GalleryTemplate {
   const meta = (row.metadata ?? {}) as StoredCatalogMetadata;
 
@@ -472,7 +438,7 @@ function projectRowToGalleryTemplate(
       ratio: meta.ratio ?? "16:9",
       width: typeof meta.width === "number" ? meta.width : undefined,
       height: typeof meta.height === "number" ? meta.height : undefined,
-      posterUrl: `/api/templates/${encodeURIComponent(row.id)}/poster`,
+      posterUrl: `${serviceBase}/api/templates/${encodeURIComponent(row.id)}/poster`,
       sourceUrl: typeof meta.sourceUrl === "string" ? meta.sourceUrl : undefined,
       author,
       sortOrder: row.sortOrder,
@@ -497,12 +463,12 @@ function projectRowToGalleryTemplate(
 
   const localMedia = meta.localMedia ?? null;
   const posterUrl = localMedia?.poster
-    ? `/api/templates/${encodeURIComponent(row.id)}/poster`
+    ? `${serviceBase}/api/templates/${encodeURIComponent(row.id)}/poster`
     : typeof entry.coverUrl === "string" && entry.coverUrl
       ? entry.coverUrl
       : undefined;
   const previewUrl = localMedia?.preview
-    ? `/api/templates/${encodeURIComponent(row.id)}/preview`
+    ? `${serviceBase}/api/templates/${encodeURIComponent(row.id)}/preview`
     : typeof entry.previewUrl === "string" && entry.previewUrl
       ? entry.previewUrl
       : undefined;
@@ -534,10 +500,10 @@ function projectRowToGalleryTemplate(
     posterUrl,
     motionDocumentUrl: published
       ? (localized?.motionDocumentUrl ?? entry.motionDocumentUrl ?? undefined)
-      : `/api/template-source/${encodeURIComponent(row.id)}/motion.md`,
+      : `${serviceBase}/api/template-source/${encodeURIComponent(row.id)}/motion.md`,
     motionGuideUrl: published
       ? (localized?.motionGuideUrl ?? entry.motionGuideUrl ?? undefined)
-      : `/api/template-source/${encodeURIComponent(row.id)}/preview.html`,
+      : `${serviceBase}/api/template-source/${encodeURIComponent(row.id)}/preview.html`,
     projectFileUrl: typeof entry.projectFileUrl === "string" ? entry.projectFileUrl : undefined,
     authorAvatarUrl: typeof entry.authorAvatarUrl === "string" ? entry.authorAvatarUrl : undefined,
     styleDescription: original.styleDescription || undefined,
@@ -594,6 +560,7 @@ function deriveDefaultProjectTitle(row: CatalogTemplateRow, locale = "en"): stri
 // ---------------------------------------------------------------------------
 
 export interface CatalogServiceDeps {
+  serviceBase?: string;
   prismCatalog?: Pick<PrismMotionCatalog, "getTemplates" | "getPublication">;
   db: Database;
   storage: StoragePort;
@@ -604,6 +571,7 @@ export interface CatalogServiceDeps {
 }
 
 export class CatalogService implements CatalogPort {
+  private readonly serviceBase: string;
   private readonly db: Database;
   private readonly storage: StoragePort;
   private readonly textCache?: HotTextCache;
@@ -619,6 +587,7 @@ export class CatalogService implements CatalogPort {
   private readonly runtimeAssets: RuntimeTemplateAssets;
 
   constructor(deps: CatalogServiceDeps) {
+    this.serviceBase = deps.serviceBase ?? publicBasePath();
     this.prismCatalog = deps.prismCatalog;
     this.runtimeAssets = new RuntimeTemplateAssets(deps.storage);
     this.db = deps.db;
@@ -647,7 +616,7 @@ export class CatalogService implements CatalogPort {
         const builtins =
           options.kind === "prism" ? [] : BUILTIN_TEMPLATES.map(builtinTemplateMetadata);
         const rows = [...cms].sort((a, b) => a.sortOrder - b.sortOrder).concat(builtins);
-        items = rows.map((row) => projectRowToGalleryTemplate(row, locale));
+        items = rows.map((row) => projectRowToGalleryTemplate(row, locale, this.serviceBase));
         cards.set(key, items);
         this.publishedCards.set(cms, cards);
       }
@@ -681,7 +650,7 @@ export class CatalogService implements CatalogPort {
       .filter((row) => row.kind === "builtin")
       .sort((a, b) => a.sortOrder - b.sortOrder);
     const ordered = [...prismRows, ...builtinRows];
-    const items = ordered.map((row) => projectRowToGalleryTemplate(row, locale));
+    const items = ordered.map((row) => projectRowToGalleryTemplate(row, locale, this.serviceBase));
     return { items, catalogVersion: ordered[0]?.catalogVersion ?? "empty", catalogReady: true };
   }
 
@@ -733,7 +702,7 @@ export class CatalogService implements CatalogPort {
       .where(eq(catalogTemplates.kind, "builtin"))
       .orderBy(asc(catalogTemplates.sortOrder), asc(catalogTemplates.id));
     const resolvedLocale = locale ?? this.defaultLocale;
-    return rows.map((row) => projectRowToGalleryTemplate(row, resolvedLocale));
+    return rows.map((row) => projectRowToGalleryTemplate(row, resolvedLocale, this.serviceBase));
   }
 
   private async getPreparedTemplateForClone(id: string): Promise<PreparedCatalogTemplate> {
@@ -765,7 +734,11 @@ export class CatalogService implements CatalogPort {
         .where(eq(catalogTemplateFiles.templateId, id))
         .orderBy(asc(catalogTemplateFiles.path)));
 
-    const gallery = projectRowToGalleryTemplate(row, options.locale ?? this.defaultLocale);
+    const gallery = projectRowToGalleryTemplate(
+      row,
+      options.locale ?? this.defaultLocale,
+      this.serviceBase,
+    );
     const instructions = row.instructionsMd ?? buildTemplateRecipe(gallery);
     const files: CatalogFileSummary[] = fileRows.map((file) => ({
       path: file.path,
@@ -784,7 +757,7 @@ export class CatalogService implements CatalogPort {
       ...(row.motionMd !== null
         ? {
             motionDocument: {
-              path: `/api/template-source/${encodeURIComponent(row.id)}/motion.md`,
+              path: `${this.serviceBase}/api/template-source/${encodeURIComponent(row.id)}/motion.md`,
               content: row.motionMd,
             },
           }
@@ -817,7 +790,11 @@ export class CatalogService implements CatalogPort {
         mimeType: file.mimeType,
         metadata: file.metadata,
       };
-    const card = projectRowToGalleryTemplate(template, locale ?? this.defaultLocale);
+    const card = projectRowToGalleryTemplate(
+      template,
+      locale ?? this.defaultLocale,
+      this.serviceBase,
+    );
     const links: Record<string, string | undefined> =
       template.kind === "prism"
         ? {
@@ -1108,19 +1085,27 @@ export class CatalogService implements CatalogPort {
     let transformed = false;
     if (normalizedPath === "preview.html") {
       if (!options.raw) {
-        const gallery = projectRowToGalleryTemplate(row, options.locale ?? this.defaultLocale);
+        const gallery = projectRowToGalleryTemplate(
+          row,
+          options.locale ?? this.defaultLocale,
+          this.serviceBase,
+        );
         const motionDocument =
           !authoredTemplateGuide(text) && row.motionMd !== null ? row.motionMd : undefined;
-        text = upgradeTemplateGuidePage(text, {
-          id: gallery.id,
-          title: gallery.title,
-          brand: gallery.brand,
-          sourceUrl: gallery.sourceUrl,
-          previewUrl: gallery.previewUrl,
-          posterUrl: gallery.posterUrl,
-          hasHtmlProject: gallery.hasHtmlProject,
-          ...(motionDocument !== undefined ? { motionDocument } : {}),
-        });
+        text = upgradeTemplateGuidePage(
+          text,
+          {
+            id: gallery.id,
+            title: gallery.title,
+            brand: gallery.brand,
+            sourceUrl: gallery.sourceUrl,
+            previewUrl: gallery.previewUrl,
+            posterUrl: gallery.posterUrl,
+            hasHtmlProject: gallery.hasHtmlProject,
+            ...(motionDocument !== undefined ? { motionDocument } : {}),
+          },
+          this.serviceBase,
+        );
         transformed = true;
       } else if (options.stage) {
         text = compactNativeGuideStage(text);

@@ -70,6 +70,7 @@ export interface DisklessStudioDeps {
   readonly fontCatalog?: ContainerFontCatalog;
   readonly fontsDir?: string;
   readonly runtimeRoot?: string;
+  readonly serviceBase?: string;
   readonly studioOrigin?: string;
   readonly resolveAuth?: (
     c: Context<{ Variables: StudioVariables }>,

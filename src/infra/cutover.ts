@@ -1,3 +1,4 @@
+import { motionMountPath } from "./public-base.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import {
   CURRENT_APP_GENERATION,
@@ -21,7 +22,8 @@ export function buildCutoverStatus(
     | "CUTOVER_MESSAGE"
     | "CUTOVER_TARGET_URL"
     | "CUTOVER_RELOAD_JITTER_MAX_SEC"
-  >,
+  > &
+    Partial<Pick<AppConfig, "MOTION_PUBLIC_BASE_PATH">>,
   generation: AppGeneration = CURRENT_APP_GENERATION,
 ): CutoverStatusPayload {
   return {
@@ -30,7 +32,11 @@ export function buildCutoverStatus(
     scheduledStartAt: config.CUTOVER_SCHEDULED_START_AT ?? null,
     estimatedDurationMinutes: config.CUTOVER_ESTIMATED_DURATION_MINUTES,
     message: config.CUTOVER_MESSAGE ?? null,
-    targetUrl: config.CUTOVER_TARGET_URL ?? config.APP_PUBLIC_ORIGIN,
+    targetUrl:
+      config.CUTOVER_TARGET_URL ??
+      (config.MOTION_PUBLIC_BASE_PATH
+        ? new URL(config.APP_PUBLIC_ORIGIN).origin + motionMountPath(config.MOTION_PUBLIC_BASE_PATH)
+        : config.APP_PUBLIC_ORIGIN),
     reloadJitterMaxSec: config.CUTOVER_RELOAD_JITTER_MAX_SEC,
   };
 }

@@ -489,6 +489,7 @@ export function createStudioSystemRoutes(
         diskless: true,
         multiProject: true,
         projectDir: projectId ? `/virtual/${projectId}` : "/virtual",
+        ...(deps.serviceBase && { serviceBase: deps.serviceBase }),
         previewOrigin,
         gamePlayOrigin: deps.gamePlayOrigin ?? null,
       });

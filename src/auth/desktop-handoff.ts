@@ -1,3 +1,4 @@
+import { publicBasePath } from "../infra/public-base.ts";
 import { Hono } from "hono";
 import {
   DESKTOP_HANDOFF_EXCHANGE_PATH,
@@ -13,17 +14,15 @@ import type { AppConfig } from "../infra/config.ts";
 import { resolveBrowserAuthHost, type BrowserAuthHost } from "./hosts.ts";
 import { authNoStore, type AuthEnv, type AuthMiddlewareDeps } from "./middleware.ts";
 import {
+  authCookies,
+  readBrowserSession,
   DEFAULT_SESSION_TTL_SEC,
-  DESKTOP_OIDC_CTX_COOKIE_NAME,
-  SESSION_COOKIE_NAME,
-  clearCookie,
   createBrowserSession,
   isHttpsOrigin,
   oidcEndSessionOnLogoutCacheKey,
   oidcIdTokenCacheKey,
   parseCookies,
   resolveBrowserSession,
-  serializeCookie,
   verifyCsrfOrigin,
 } from "./session.ts";
 import {
@@ -154,11 +153,12 @@ export class DesktopOidcProvenanceStore {
 
 export function parseDesktopStartReturnTo(
   returnTo: string,
+  base = publicBasePath(),
 ): { codeChallenge: string; redirectUri: string } | null {
-  if (!returnTo.startsWith(DESKTOP_HANDOFF_START_PATH)) return null;
+  if (!returnTo.startsWith(base + DESKTOP_HANDOFF_START_PATH)) return null;
   try {
     const parsed = new URL(returnTo, "https://desktop-return.invalid");
-    if (parsed.pathname !== DESKTOP_HANDOFF_START_PATH) return null;
+    if (parsed.pathname !== base + DESKTOP_HANDOFF_START_PATH) return null;
     const codeChallenge = parsed.searchParams.get("code_challenge") ?? "";
     const redirectUri = parsed.searchParams.get("redirect_uri") ?? "";
     if (!PKCE_BASE64URL_RE.test(codeChallenge)) return null;
@@ -458,6 +458,9 @@ export function mountDesktopHandoffRoutes(
   deps: AuthMiddlewareDeps,
   options: DesktopHandoffOptions = {},
 ): void {
+  const base = deps.config.MOTION_PUBLIC_BASE_PATH;
+  const { SESSION_COOKIE_NAME, DESKTOP_OIDC_CTX_COOKIE_NAME, clearCookie, serializeCookie } =
+    authCookies(deps.config);
   const codeStore = new DesktopHandoffCodeStore(deps.cache, options);
   const oidcProvenanceStore =
     options.oidcProvenanceStore ?? new DesktopOidcProvenanceStore(deps.cache, { now: options.now });
@@ -491,15 +494,19 @@ export function mountDesktopHandoffRoutes(
       state: validated.state,
     });
     const safeReturnTo = assertSafeReturnTo(
-      `${DESKTOP_HANDOFF_START_PATH}?${returnParams.toString()}`,
+      `${base}${DESKTOP_HANDOFF_START_PATH}?${returnParams.toString()}`,
+      base,
     );
 
     if (switchAccount) {
-      return c.redirect(`/auth/login?switch=1&returnTo=${encodeURIComponent(safeReturnTo)}`, 302);
+      return c.redirect(
+        `${base}/auth/login?switch=1&returnTo=${encodeURIComponent(safeReturnTo)}`,
+        302,
+      );
     }
 
     const cookies = parseCookies(c.req.header("cookie"));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSession(deps.config, cookies);
     const rawDesktopOidcCtx = cookies[DESKTOP_OIDC_CTX_COOKIE_NAME];
     let userId: string | null = null;
     let workspaceId: string | null = null;
@@ -550,7 +557,7 @@ export function mountDesktopHandoffRoutes(
     }
 
     if (!userId || !workspaceId) {
-      return c.redirect(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo)}`, 302);
+      return c.redirect(`${base}/auth/login?returnTo=${encodeURIComponent(safeReturnTo)}`, 302);
     }
 
     // Strictly verify AMR-issued One Tap provenance bound to this exact OIDC transaction
@@ -627,7 +634,7 @@ export function mountDesktopHandoffRoutes(
     const hasCrossSiteSignal =
       originHeader !== null ||
       (secFetchSite !== undefined && secFetchSite !== "" && secFetchSite !== "none");
-    if (hasCrossSiteSignal && !verifyCsrfOrigin(c.req.raw, host.origin)) {
+    if ((base || hasCrossSiteSignal) && !verifyCsrfOrigin(c.req.raw, host.origin, Boolean(base))) {
       return c.json(
         {
           code: "CSRF_FORBIDDEN",

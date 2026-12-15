@@ -1,3 +1,4 @@
+import { InMemoryStorage, InMemoryEventBus } from "./api-test-storage.fixture.ts";
 import { ApiTestPgClient } from "./api-test-pg.fixture.ts";
 import { assertContractResponse, assertContractRequest } from "./openapi-assertions.ts";
 import { applyProjectEdit } from "../../packages/edit-core/commands.ts";
@@ -6,7 +7,6 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -23,22 +23,14 @@ import {
   signPreviewToken,
   verifyPreviewToken,
 } from "../../src/auth/preview-token.ts";
+import { derivedAssetKey } from "../../src/infra/storage.ts";
 import { DEFAULT_PAT_SCOPES, type AuthContext } from "../../src/contracts/auth.ts";
 import { CloudError } from "../../src/contracts/errors.ts";
-import type { RenderWorkerHealth } from "../../src/contracts/events.ts";
-import type {
-  HeadObjectResult,
-  ObjectStreamResult,
-  PresignGetOptions,
-  PresignPutOptions,
-  StoragePort,
-} from "../../src/contracts/storage.ts";
 import type { Database } from "../../src/db/client.ts";
 import * as schema from "../../src/db/schema/index.ts";
 import {
   createApiApp,
   resolveApiCorsAllowedOrigins,
-  type ApiEventBusPort,
   type ApiQueuesPort,
   type CreateApiAppDeps,
 } from "../../src/entrypoints/api.ts";
@@ -52,140 +44,6 @@ import { processMediaGenerateJob } from "../../src/workers/media-generate.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SILENT_LOGGER = createLogger({ level: "error" });
-
-class InMemoryStorage implements StoragePort {
-  readonly objects = new Map<string, { body: Buffer; contentType: string }>();
-
-  async putObject(
-    key: string,
-    body: Buffer | Uint8Array | Readable | string,
-    contentType: string,
-  ): Promise<void> {
-    let buf: Buffer;
-    if (Buffer.isBuffer(body)) {
-      buf = Buffer.from(body);
-    } else if (typeof body === "string") {
-      buf = Buffer.from(body, "utf8");
-    } else if (body instanceof Uint8Array) {
-      buf = Buffer.from(body);
-    } else {
-      const chunks: Buffer[] = [];
-      for await (const chunk of body) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
-      }
-      buf = Buffer.concat(chunks);
-    }
-    this.objects.set(key, { body: buf, contentType });
-  }
-
-  async putBlobIfAbsent(
-    key: string,
-    body: Buffer,
-    contentType: string,
-  ): Promise<{ uploaded: boolean }> {
-    if (this.objects.has(key)) return { uploaded: false };
-    this.objects.set(key, { body: Buffer.from(body), contentType });
-    return { uploaded: true };
-  }
-
-  async getObjectBuffer(key: string): Promise<Buffer> {
-    const found = this.objects.get(key);
-    if (!found) throw new Error(`NoSuchKey: ${key}`);
-    return Buffer.from(found.body);
-  }
-
-  async getObjectStream(key: string): Promise<ObjectStreamResult> {
-    const buf = await this.getObjectBuffer(key);
-    return { stream: Readable.from([buf]), contentLength: buf.byteLength };
-  }
-
-  async headObject(key: string): Promise<HeadObjectResult | null> {
-    const found = this.objects.get(key);
-    if (!found) return null;
-    const sha = createHash("sha256").update(found.body).digest("hex");
-    return {
-      contentLength: found.body.byteLength,
-      contentType: found.contentType,
-      etag: `"${sha}"`,
-    };
-  }
-
-  async deleteObject(key: string): Promise<void> {
-    this.objects.delete(key);
-  }
-
-  async deletePrefix(prefix: string): Promise<number> {
-    let count = 0;
-    for (const key of [...this.objects.keys()]) {
-      if (key.startsWith(prefix)) {
-        this.objects.delete(key);
-        count++;
-      }
-    }
-    return count;
-  }
-
-  async presignPut(key: string, _opts: PresignPutOptions): Promise<string> {
-    return `https://s3.local.test/${encodeURIComponent(key)}?sig=put`;
-  }
-
-  async presignGet(key: string, opts?: PresignGetOptions): Promise<string> {
-    const query = opts?.responseContentType
-      ? `&ct=${encodeURIComponent(opts.responseContentType)}`
-      : "";
-    return `https://s3.local.test/${encodeURIComponent(key)}?sig=get${query}`;
-  }
-
-  async ensureBucketAndCors(): Promise<void> {}
-}
-
-class InMemoryEventBus implements ApiEventBusPort {
-  readonly published: Array<{ channel: string; payload: unknown }> = [];
-  workersHealth: RenderWorkerHealth[] = [
-    {
-      workerId: "render-worker-1",
-      ffmpeg: true,
-      ffprobe: true,
-      chromium: true,
-      concurrency: 2,
-      activeJobs: 0,
-      updatedAt: Date.now(),
-    },
-  ];
-  healthy = true;
-  private readonly channels = new Map<string, Set<(payload: unknown, ch: string) => void>>();
-
-  async publish(channel: string, payload: unknown): Promise<number> {
-    this.published.push({ channel, payload });
-    const listeners = this.channels.get(channel);
-    if (!listeners) return 0;
-    for (const listener of listeners) listener(payload, channel);
-    return listeners.size;
-  }
-
-  async subscribe(
-    channel: string,
-    listener: (payload: unknown, channel: string) => void,
-  ): Promise<() => Promise<void>> {
-    let bucket = this.channels.get(channel);
-    if (!bucket) {
-      bucket = new Set();
-      this.channels.set(channel, bucket);
-    }
-    bucket.add(listener);
-    return async () => {
-      bucket?.delete(listener);
-    };
-  }
-
-  async getRenderWorkersHealth(): Promise<RenderWorkerHealth[]> {
-    return this.workersHealth;
-  }
-
-  async checkHealth(): Promise<boolean> {
-    return this.healthy;
-  }
-}
 
 function createFakeQueues(): {
   queues: ApiQueuesPort;
@@ -1228,6 +1086,101 @@ it("logs verified authentication categories and preserves existing audit fields 
     for (const value of [session.token, pat.token, oauth]) {
       assert.ok(!line.includes(value), "Completion must not contain credentials");
     }
+  }
+});
+
+describe("Motion behind a prefix-stripping gateway", () => {
+  for (const serviceBase of ["", "/motion/_svc"]) {
+    it(`generates public links for ${serviceBase || "the standalone origin"}`, async () => {
+      const { app, config, services, pgClient, storage } = createApiFixture({
+        config: serviceBase
+          ? {
+              MOTION_PUBLIC_BASE_PATH: serviceBase,
+              AUTH_COOKIE_PREFIX: "omm_",
+              AUTH_COOKIE_PATH: "/motion",
+            }
+          : {},
+      });
+      const origin = config.APP_PUBLIC_ORIGIN;
+      const runtime = (await (await app.request("/api/motion/runtime-config")).json()) as {
+        serviceBase?: string;
+      };
+      assert.equal(runtime.serviceBase, serviceBase || undefined);
+      pgClient.seed("catalog_templates", {
+        id: "mounted-template",
+        kind: "prism",
+        sort_order: 1,
+        catalog_version: "fixture",
+        metadata: { localMedia: { poster: "poster.png", preview: "preview.mp4" } },
+        motion_md: "Content",
+        updated_at: new Date().toISOString(),
+      });
+      const template = await services.catalog.getTemplate("mounted-template");
+      assert.equal(template.posterUrl, serviceBase + "/api/templates/mounted-template/poster");
+      assert.equal(template.previewUrl, serviceBase + "/api/templates/mounted-template/preview");
+      assert.equal(
+        template.motionDocument?.path,
+        serviceBase + "/api/template-source/mounted-template/motion.md",
+      );
+      assert.equal(
+        template.motionGuideUrl,
+        serviceBase + "/api/template-source/mounted-template/preview.html",
+      );
+      const kits = await services.gameCatalog.listKits();
+      assert.ok(kits[0]!.fileEntries[0]!.url.startsWith(origin + serviceBase + "/api/games/kits/"));
+      const created = await app.request("/motion-api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Mounted" }),
+      });
+      assert.equal(created.status, 201);
+      const { projectId } = (await created.json()) as { projectId: string };
+      const preview = await app.request(`/api/projects/${projectId}/preview`);
+      assert.equal(preview.status, 200);
+      const html = await preview.text();
+      assert.ok(html.includes(`src="${serviceBase}/api/runtime.js"`));
+      assert.ok(html.includes(`href="${serviceBase}/api/projects/${projectId}/preview/"`));
+      const auth: AuthContext = {
+        workspaceId: config.DEV_WORKSPACE_ID,
+        userId: config.DEV_USER_ID,
+        role: "owner",
+        scopes: [...DEFAULT_PAT_SCOPES],
+        authMode: "dev",
+        authMethod: "dev_bypass",
+      };
+      const media = Buffer.from("fixture");
+      await services.files.commitChanges(auth, {
+        projectId,
+        source: "agent",
+        ops: [{ op: "upsert_binary", path: "assets/clip.mp4", data: media }],
+      });
+      const key = derivedAssetKey(
+        auth.workspaceId,
+        createHash("sha256").update(media).digest("hex"),
+        "sprite-manifest.json",
+      );
+      await storage.putBlobIfAbsent(
+        key,
+        Buffer.from(JSON.stringify({ sheets: [{ index: 0 }] })),
+        "application/json",
+      );
+      const sprite = await app.request(`/api/projects/${projectId}/sprite/assets/clip.mp4`);
+      assert.equal(sprite.status, 200);
+      assert.equal(
+        ((await sprite.json()) as { sheets: { url: string }[] }).sheets[0]!.url,
+        `${serviceBase}/api/projects/${projectId}/sprite-sheet/0/assets/clip.mp4`,
+      );
+      const input = { projectIds: [projectId], requestId: "mounted-archive" };
+      const archive = await services.archives.exportProjects(auth, input);
+      const path = `/motion-api/project-archives/${archive.archiveId}/file`;
+      assert.equal(archive.downloadUrl, origin + serviceBase + path);
+      assert.equal(
+        (await services.archives.exportProjects(auth, input)).downloadUrl,
+        archive.downloadUrl,
+      );
+      assert.equal((await app.request(path, { method: "HEAD" })).status, 200);
+      assert.equal((await app.request(path)).status, 302);
+    });
   }
 });
 

@@ -1,3 +1,4 @@
+import { resolveIncomingRequestHost, normalizeHostForOrigin } from "./request-host.ts";
 export { serveStaticAsset } from "./static-assets.ts";
 import {
   resolveSafeSubpath,
@@ -5,6 +6,7 @@ import {
   serveStaticAsset,
   DEFAULT_RUNTIME_ROOT,
 } from "./static-assets.ts";
+import { motionMountPath } from "../infra/public-base.ts";
 import { parseRenderFixtures } from "../render-execution/fixtures.ts";
 import { motionHttpPaths as httpPaths } from "../openapi/paths.ts";
 import { projectSourceReadUrl } from "../../shared/project-source-url.ts";
@@ -83,6 +85,9 @@ import {
   OidcService,
   amrIdentityClientFromAppConfig,
   authNoStore,
+  sessionCookieName,
+  readBrowserSession,
+  parseCookies,
   buildOAuth21Config,
   createAuthMiddleware,
   createAuthRoutes,
@@ -284,34 +289,6 @@ export function buildStudioDocumentSecurityHeaders(
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Content-Type-Options": "nosniff",
   };
-}
-
-function resolveIncomingRequestHost(request: Request, trustProxyHops: number): string {
-  if (trustProxyHops > 0) {
-    const forwardedHost = request.headers.get("x-forwarded-host");
-    if (forwardedHost) {
-      const first = forwardedHost.split(",")[0]?.trim().toLowerCase();
-      if (first) return first;
-    }
-  }
-  const hostHeader = request.headers.get("host")?.trim().toLowerCase();
-  if (hostHeader) return hostHeader;
-  try {
-    return new URL(request.url).host.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-function normalizeHostForOrigin(rawHost: string, expectedOrigin: URL): string {
-  const lower = rawHost.trim().toLowerCase();
-  if (expectedOrigin.protocol === "https:" && lower.endsWith(":443")) {
-    return lower.slice(0, -4);
-  }
-  if (expectedOrigin.protocol === "http:" && lower.endsWith(":80")) {
-    return lower.slice(0, -3);
-  }
-  return lower;
 }
 
 function applyIsolatedPreviewHeaders(
@@ -2468,6 +2445,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       : undefined;
 
   const catalog = new CatalogService({
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     prismCatalog: config.PRISM_CONTENT_ENV
       ? new PrismMotionCatalog(config.PRISM_CONTENT_ENV, {
           publicOrigin: config.PRISM_PUBLIC_ORIGIN,
@@ -2501,6 +2479,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gameCatalog =
     deps.gameCatalog ??
     new GameCatalogService({
+      serviceBase: config.MOTION_PUBLIC_BASE_PATH,
       runtimeRoot,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       gamePlayPublicOrigin: config.GAME_PLAY_PUBLIC_ORIGIN,
@@ -2553,6 +2532,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const assetNames = new AssetNamesService({ db, files });
   const workRounds = new WorkRoundsService(db, { cloudTracking });
   const archives = new ProjectArchiveService({
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     db,
     storage,
     workspace,
@@ -2805,7 +2785,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
         // Build from the configured origin and assign path/query separately so a network-path
         // reference such as `//attacker.example/x` can never replace the destination origin.
         const destination = new URL(appOriginUrl.origin);
-        destination.pathname = requestUrl.pathname.replace(/^\/{2,}/, "/");
+        const internalPath = requestUrl.pathname.replace(/^\/{2,}/, "/");
+        destination.pathname = config.MOTION_PUBLIC_BASE_PATH + internalPath;
         destination.search = requestUrl.search;
         // 301 lets clients turn POST into GET and drop the body; 308 keeps API and MCP writes intact.
         const method = c.req.method.toUpperCase();
@@ -2815,7 +2796,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             Location: destination.href,
             // The normalized path may be an auth endpoint even when the original path did not match /auth/*.
             "Cache-Control":
-              destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")
+              internalPath === "/auth" || internalPath.startsWith("/auth/")
                 ? "no-store"
                 : "public, max-age=300",
             Vary: "Host",
@@ -3314,6 +3295,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ready: true,
       managed: false,
       mode: "cloud-container",
+      ...(config.MOTION_PUBLIC_BASE_PATH && { serviceBase: config.MOTION_PUBLIC_BASE_PATH }),
       capabilities: { media: true, export: true },
     });
   });
@@ -3610,7 +3592,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (isPublicCatalogRead && config.AUTH_MODE === "oidc") {
       const hasAuthHeader = c.req.header("authorization") !== undefined;
       const cookieHeader = c.req.header("cookie") ?? "";
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const cookies = parseCookies(cookieHeader);
+      const hasSessionCookie =
+        Object.hasOwn(cookies, sessionCookieName(config)) ||
+        Boolean(readBrowserSession(config, cookies));
       if (!hasAuthHeader && !hasSessionCookie) {
         return next();
       }
@@ -3871,7 +3856,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       previewTokenSecret,
     );
     const previewOrigin = previewOriginUrl ? previewOriginUrl.origin : null;
-    const targetOrigin = previewOrigin ?? appOriginUrl.origin;
+    const targetOrigin = previewOrigin ?? appOriginUrl.origin + config.MOTION_PUBLIC_BASE_PATH;
     const previewUrl = `${targetOrigin}/api/projects/${encodeURIComponent(projectId)}/preview?${PREVIEW_TOKEN_QUERY_PARAM}=${encodeURIComponent(signed.token)}`;
 
     c.header("Cache-Control", "no-store");
@@ -3890,6 +3875,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const detectedFontsDir = deps.fontsDir ?? (existsSync("/app/fonts") ? "/app/fonts" : undefined);
 
   const studioDeps: DisklessStudioDeps = {
+    serviceBase: config.MOTION_PUBLIC_BASE_PATH,
     db,
     storage,
     hotTextCache: deps.hotTextCache,
@@ -3929,7 +3915,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const redirectLegacyGameRoute = (c: Context) => {
     const requestUrl = new URL(c.req.url);
     const tail = requestUrl.pathname.slice("/game".length);
-    const targetPath = `/studios/game${tail}${requestUrl.search}`;
+    const targetPath = `${motionMountPath(config.MOTION_PUBLIC_BASE_PATH)}/studios/game${tail}${requestUrl.search}`;
     c.header("Cache-Control", "no-store");
     return c.redirect(targetPath, 301);
   };
@@ -4008,7 +3994,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         isUuid(projectId) &&
         (!sessionId || isUuid(sessionId)) &&
         requestUrl.searchParams.get("templates") !== "1"
-          ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${projectSourceReadUrl(projectId, "index.html")}">`
+          ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${config.MOTION_PUBLIC_BASE_PATH}/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${config.MOTION_PUBLIC_BASE_PATH}${projectSourceReadUrl(projectId, "index.html")}">`
           : "";
       const studioHtml = renderedHtml.replace(
         "</head>",

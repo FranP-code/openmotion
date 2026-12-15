@@ -1,3 +1,4 @@
+export { assertSafeReturnTo } from "./return-to.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import {
@@ -90,20 +91,6 @@ export function intersectScopesWithRole(
     }
   }
   return out;
-}
-
-export function assertSafeReturnTo(raw: string | undefined | null): string {
-  if (!raw) return "/";
-  const trimmed = raw.trim();
-  if (
-    !trimmed.startsWith("/") ||
-    trimmed.startsWith("//") ||
-    trimmed.includes("\\") ||
-    /[\x00-\x1f]/.test(trimmed)
-  ) {
-    return "/";
-  }
-  return trimmed;
 }
 
 // ---------------------------------------------------------------------------

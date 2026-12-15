@@ -163,14 +163,14 @@ export function compactNativeGuideStage(source: string): string {
 export function upgradeTemplateGuidePage(
   source: string,
   template: Omit<TemplateGuidePage, "authored">,
+  serviceBase = "",
 ): string {
   const config = { ...template, authored: Boolean(authoredTemplateGuide(source)) };
-  const head =
-    '<link rel="stylesheet" href="/design-system/ui.css"><link rel="stylesheet" href="/design-system/studio/feedback.css"><link rel="stylesheet" href="/guide-assets/viewer.css">';
+  const head = `<link rel="stylesheet" href="${serviceBase}/design-system/ui.css"><link rel="stylesheet" href="${serviceBase}/design-system/studio/feedback.css"><link rel="stylesheet" href="${serviceBase}/guide-assets/viewer.css">`;
   const scripts =
     '<script type="application/json" id="openmotion-guide-page">' +
     jsonForHtml(config) +
-    '</script><script defer src="/guide-assets/viewer.js"></script>';
+    `</script><script defer src="${serviceBase}/guide-assets/viewer.js"></script>`;
   if (!config.authored)
     return (
       '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
