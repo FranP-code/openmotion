@@ -16,7 +16,7 @@ export function llmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig | nul
     baseUrl: baseUrl.replace(/\/+$/, ''), apiKey,
     model: env.LLM_MODEL?.trim() || 'minimax/MiniMax-M3',
     fallbackModel: env.LLM_MODEL_FALLBACK?.trim() || 'go/deepseek-v4.1-flash',
-    maxSteps: Number(env.LLM_MAX_STEPS) || 25,
+    maxSteps: Number(env.LLM_MAX_STEPS) || 30,
     turnTimeoutMs: Number(env.LLM_TURN_TIMEOUT_MS) || 600_000,
     requestTimeoutMs: Number(env.LLM_REQUEST_TIMEOUT_MS) || 180_000,
   };
@@ -77,10 +77,10 @@ export const agentTools: ToolSpec[] = [
     parameters: { type: 'object', properties: { templateId: str('Template id from list_templates'), title: str('Short project title'), requirements: str('What the user wants, in their words') }, required: ['templateId', 'title', 'requirements'] } },
   { name: 'list_files', description: 'List the text files of a project (html, css, js, json...).',
     parameters: { type: 'object', properties: { projectId: str('Project id') }, required: ['projectId'] } },
-  { name: 'read_file', description: 'Read one text file of a project. Large files are returned in windows; pass offset to continue.',
-    parameters: { type: 'object', properties: { projectId: str('Project id'), path: str('Relative path, e.g. index.html'), offset: { type: 'integer', description: 'Character offset' } }, required: ['projectId', 'path'] } },
-  { name: 'replace_in_file', description: 'Replace an exact text snippet in a project file and save a new version. old_text must occur exactly once unless replace_all is true. Prefer this for small edits.',
-    parameters: { type: 'object', properties: { projectId: str('Project id'), path: str('Relative path'), old_text: str('Exact existing text'), new_text: str('Replacement text'), replace_all: { type: 'boolean' } }, required: ['projectId', 'path', 'old_text', 'new_text'] } },
+  { name: 'read_files', description: 'Read one or more text files of a project in a single call (pass every file you need at once). Large files come in windows; pass offset with a single path to continue.',
+    parameters: { type: 'object', properties: { projectId: str('Project id'), paths: { type: 'array', items: { type: 'string' }, description: 'Relative paths, e.g. ["index.html","compositions/scene1.html"]' }, offset: { type: 'integer', description: 'Character offset (single path only)' } }, required: ['projectId', 'paths'] } },
+  { name: 'edit_files', description: 'Apply MANY exact text replacements across one or more project files and save them together as ONE new version. Put every change of the request in one call. Each old_text must occur exactly once in its file unless replace_all is true. All edits are checked first; if any fails nothing is saved and you get the list of problems.',
+    parameters: { type: 'object', properties: { projectId: str('Project id'), edits: { type: 'array', items: { type: 'object', properties: { path: str('Relative path'), old_text: str('Exact existing text'), new_text: str('Replacement text'), replace_all: { type: 'boolean' } }, required: ['path', 'old_text', 'new_text'] } } }, required: ['projectId', 'edits'] } },
   { name: 'write_file', description: 'Overwrite (or create) a whole text file in a project and save a new version. Use only for new files or full rewrites.',
     parameters: { type: 'object', properties: { projectId: str('Project id'), path: str('Relative path'), content: str('Full new file content') }, required: ['projectId', 'path', 'content'] } },
   { name: 'export_video', description: 'Start rendering the current project version to an MP4. Returns a jobId; then call export_status until it is completed or failed.',
@@ -103,40 +103,67 @@ export async function runTool(backend: AgentBackend, name: string, args: any, ef
         .filter((row: any) => row.kind === 'builtin' || row.localSource || row.kind === 'prism');
       const words = String(args.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const hits = rows.filter((row: any) => words.every(word => JSON.stringify([row.name, row.summary, row.tags, row.category]).toLowerCase().includes(word)));
-      return { total: hits.length, templates: hits.slice(0, 40).map((row: any) => ({ id: row.templateId, name: row.name, summary: String(row.summary ?? '').slice(0, 160), seconds: row.durationSeconds, portrait: row.shortForm || undefined })) };
+      return { nextStep: 'Pick one id from this list now; do not call list_templates again.', total: hits.length, templates: hits.slice(0, 40).map((row: any) => ({ id: row.templateId, name: row.name, summary: String(row.summary ?? '').slice(0, 160), seconds: row.durationSeconds, portrait: row.shortForm || undefined })) };
     }
     case 'create_project_from_template': {
       const created = await backend.call('openmotion_create_project', { requestId: randomUUID(), projectType: 'template', templateId: String(args.templateId),
         title: String(args.title || 'Mi video').slice(0, 100), requirements: String(args.requirements || args.title || 'Adapt the template').slice(0, 8000) });
       effects.createdProjectId = created.projectId; effects.changedProjectId = created.projectId; effects.sessionId = created.sessionId;
-      return { projectId: created.projectId, files: await listScoped(backend.projectDirectory(created.projectId), 80) };
+      return { projectId: created.projectId, files: await listScoped(backend.projectDirectory(created.projectId), 80),
+        nextStep: 'Read the html files you need with ONE read_files call, then make every requested change with ONE edit_files call.' };
     }
     case 'list_files': return { files: await listScoped(backend.projectDirectory(needProject(args))) };
-    case 'read_file': {
-      const file = await resolveScoped(backend.projectDirectory(needProject(args)), args.path);
-      const content = await readFile(file, 'utf8'), offset = Math.max(0, Number(args.offset) || 0);
-      const slice = content.slice(offset, offset + READ_WINDOW);
-      return { path: args.path, content: slice, totalChars: content.length, nextOffset: offset + slice.length < content.length ? offset + slice.length : null };
+    case 'read_file': case 'read_files': {
+      const root = backend.projectDirectory(needProject(args));
+      const paths: unknown[] = Array.isArray(args.paths) ? args.paths : [args.path];
+      if (!paths.length || paths.length > 20) throw new Error('paths must list 1 to 20 files');
+      const offset = Math.max(0, Number(args.offset) || 0), window = paths.length === 1 ? READ_WINDOW : Math.max(8_000, Math.floor(READ_WINDOW * 2 / paths.length));
+      const files = [];
+      for (const item of paths) {
+        try {
+          const content = await readFile(await resolveScoped(root, item), 'utf8'), start = paths.length === 1 ? offset : 0;
+          const slice = content.slice(start, start + window);
+          files.push({ path: item, content: slice, totalChars: content.length, nextOffset: start + slice.length < content.length ? start + slice.length : null });
+        } catch (error) { files.push({ path: item, error: (error as Error).message }); }
+      }
+      return { files };
     }
-    case 'replace_in_file': case 'write_file': {
-      const projectId = needProject(args), root = backend.projectDirectory(projectId);
-      const file = await resolveScoped(root, args.path);
-      const relative = path.relative(await realpath(root), file).split(path.sep).join('/');
-      let content: string;
-      if (name === 'write_file') content = String(args.content ?? '');
-      else {
-        const current = await readFile(file, 'utf8'), oldText = String(args.old_text ?? ''), newText = String(args.new_text ?? '');
-        if (!oldText) throw new Error('old_text is empty');
+    case 'replace_in_file': case 'edit_files': case 'write_file': {
+      const projectId = needProject(args), root = backend.projectDirectory(projectId), base = await realpath(root);
+      const edits: any[] = name === 'replace_in_file' ? [args] : name === 'write_file' ? [] : Array.isArray(args.edits) ? args.edits : [];
+      if (name === 'edit_files' && !edits.length) throw new Error('edits is empty');
+      if (edits.length > 200) throw new Error('too many edits in one call (max 200)');
+      const contents = new Map<string, string>(), problems: string[] = [];
+      if (name === 'write_file') {
+        const file = await resolveScoped(root, args.path);
+        contents.set(path.relative(base, file).split(path.sep).join('/'), String(args.content ?? ''));
+      }
+      for (const [index, edit] of edits.entries()) {
+        let relative: string;
+        try { relative = path.relative(base, await resolveScoped(root, edit.path)).split(path.sep).join('/'); }
+        catch (error) { problems.push(`edit ${index + 1}: ${(error as Error).message}`); continue; }
+        let current = contents.get(relative);
+        if (current === undefined) {
+          try { current = await readFile(path.join(base, relative), 'utf8'); }
+          catch { problems.push(`edit ${index + 1}: ${relative} does not exist`); continue; }
+        }
+        const oldText = String(edit.old_text ?? ''), newText = String(edit.new_text ?? '');
+        if (!oldText) { problems.push(`edit ${index + 1}: old_text is empty`); continue; }
         const count = current.split(oldText).length - 1;
-        if (count === 0) throw new Error('old_text not found in ' + relative + '. Read the file again and copy the exact text.');
-        if (count > 1 && !args.replace_all) throw new Error(`old_text occurs ${count} times in ${relative}; add more surrounding text or set replace_all`);
-        content = args.replace_all ? current.split(oldText).join(newText) : current.replace(oldText, () => newText);
+        if (count === 0) { problems.push(`edit ${index + 1}: old_text not found in ${relative} (copy it exactly from read_files output; it may already be changed)`); continue; }
+        if (count > 1 && !edit.replace_all) { problems.push(`edit ${index + 1}: old_text occurs ${count} times in ${relative}; add surrounding text or set replace_all`); continue; }
+        contents.set(relative, edit.replace_all ? current.split(oldText).join(newText) : current.replace(oldText, () => newText));
+      }
+      if (problems.length) {
+        if (name === 'replace_in_file') throw new Error(problems[0].replace(/^edit 1: /, ''));
+        throw new Error('Nothing saved. Fix these and send the whole batch again:\n' + problems.join('\n'));
       }
       const detail = await backend.call('openmotion_get_project', { projectId });
+      const files = [...contents].map(([file, content]) => ({ path: file, content }));
       const saved = await backend.call('openmotion_edit_project', { projectId, requestId: randomUUID(), expectedRevision: detail.revision,
-        expectedVersionId: detail.currentVersionId, presentation: 'background', summary: `Agent edit: ${relative}`.slice(0, 300), files: [{ path: relative, content }] });
+        expectedVersionId: detail.currentVersionId, presentation: 'background', summary: `Agent edit: ${files.map(file => file.path).join(', ')}`.slice(0, 300), files });
       effects.changedProjectId = projectId; effects.sessionId ??= detail.sessionId;
-      return { saved: true, path: relative, version: saved.version?.versionNumber ?? saved.version?.label };
+      return { saved: true, files: files.map(file => file.path), edits: edits.length || 1, version: saved.version?.versionNumber ?? saved.version?.label };
     }
     case 'export_video': {
       const projectId = needProject(args), detail = await backend.call('openmotion_get_project', { projectId });
@@ -192,19 +219,21 @@ async function completionWithFallback(config: LlmConfig, messages: Message[], si
 
 export const systemPrompt = `You are the friendly video helper inside OpenMotion, a tool that makes short animated videos from editable HTML templates (HyperFrames: HTML + CSS + GSAP timelines; data-start / data-duration attributes in seconds control timing, data-composition-id marks compositions).
 The person talking to you is not technical. Reply in the same language they write in (if they write Spanish, answer in simple Rioplatense Spanish). Use short, plain sentences. Never mention HTML, CSS, code, files, tools, JSON or ids unless they ask. Say what you changed in everyday words.
-How to work:
-- If there is no current project and they want a video, call list_templates, choose the best fit (or ask one short question if truly unclear), then create_project_from_template.
-- Before editing, list_files and read the relevant file(s). Make focused edits with replace_in_file, copying old_text exactly from what you read. Keep the existing structure, ids, classes and animation code working.
-- Texts: change visible text content. Colors: change CSS color values (and matching inline styles / GSAP color tweens). Duration: change data-duration on the root composition and keep scenes/animations inside the new length (shorten or stretch scene data-start/data-duration and tween timings proportionally).
-- After edits, read back the changed part to confirm it is right.
-- Only export when they ask for the video/MP4 or say they are done. Then call export_video and poll export_status until completed or failed; tell them the video is ready to download.
+How to work (be efficient, you have a limited number of steps):
+- If there is no current project and they want a video, call list_templates ONCE (no query, or one short query), choose the best fit yourself (or ask one short question if truly unclear), then create_project_from_template.
+- Read what you need with ONE read_files call listing every relevant file (index.html and the files in compositions/).
+- Then make ALL the requested changes in ONE edit_files call (many edits, several files). Copy old_text exactly from what you read. Keep the existing structure, ids, classes and animation code working.
+- Texts: change visible text content (headings, captions), not only the <title>. Colors: change CSS color values, inline styles and GSAP color tweens in every file so the whole video matches. Duration: change data-duration on the root composition (index.html #root) and keep scenes/animations inside the new length (shorten scene data-start/data-duration proportionally).
+- If edit_files reports problems, nothing was saved: fix only those edits and send the batch again.
+- Do not re-read files just to double-check; finish with a short reply.
+- Only export when they ask for the video/MP4 or say they are done. Then call export_video and poll export_status until completed or failed; tell them the video is ready to download with the button below.
 - If something fails, try another way; if you cannot, explain simply what happened.`;
 
 export interface TurnEvent { kind: 'status' | 'tool' | 'reply' | 'error'; text: string; at: number }
 export interface TurnResult { reply: string; effects: ToolEffects; steps: number }
 
 const toolLabels: Record<string, string> = {
-  list_templates: 'Buscando plantillas', create_project_from_template: 'Creando el proyecto', list_files: 'Mirando el proyecto', read_file: 'Leyendo el diseño',
+  list_templates: 'Buscando plantillas', create_project_from_template: 'Creando el proyecto', list_files: 'Mirando el proyecto', read_file: 'Leyendo el diseño', read_files: 'Leyendo el diseño', edit_files: 'Aplicando cambios',
   replace_in_file: 'Aplicando cambios', write_file: 'Aplicando cambios', export_video: 'Empezando a crear el video', export_status: 'Revisando el video',
 };
 

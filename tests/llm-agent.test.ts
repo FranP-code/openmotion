@@ -47,7 +47,7 @@ test('llmConfig needs base URL and key and applies defaults', () => {
   assert.equal(value.baseUrl, 'http://litellm:4000/v1');
   assert.equal(value.model, 'minimax/MiniMax-M3');
   assert.equal(value.fallbackModel, 'go/deepseek-v4.1-flash');
-  assert.equal(value.maxSteps, 25);
+  assert.equal(value.maxSteps, 30);
 });
 
 test('allowedHost accepts loopback and ALLOWED_HOSTS entries only', () => {
@@ -69,12 +69,12 @@ test('tool loop: creates a project from a template, edits a text and replies', (
     () => toolCall('create_project_from_template', { templateId: 'product-promo', title: 'Promo de Ana', requirements: 'Poné mi nombre' }),
     body => { projectId = JSON.parse(body.messages.at(-1).content).projectId; return toolCall('read_file', { projectId, path: 'index.html' }); },
     body => {
-      const content: string = JSON.parse(body.messages.at(-1).content).content;
+      const content: string = JSON.parse(body.messages.at(-1).content).files[0].content;
       assert.match(content, /<title>Product Promo<\/title>/);
       return toolCall('replace_in_file', { projectId, path: 'index.html', old_text: '<title>Product Promo</title>', new_text: '<title>Promo de Ana</title>' });
     },
     body => { assert.equal(JSON.parse(body.messages.at(-1).content).saved, true); return toolCall('read_file', { projectId, path: '../../projects.json' }); },
-    body => { assert.match(JSON.parse(body.messages.at(-1).content).error, /PATH_OUTSIDE_PROJECT/); return { content: '<think>ok</think>¡Listo! Puse tu nombre.' }; },
+    body => { assert.match(JSON.parse(body.messages.at(-1).content).files[0].error, /PATH_OUTSIDE_PROJECT/); return { content: '<think>ok</think>¡Listo! Puse tu nombre.' }; },
   ]);
   const events: string[] = [];
   const result = await runAgentTurn({ config, backend, history: [], userText: 'Poné mi nombre: Ana', fetchImpl, onEvent: event => events.push(event.kind) });
@@ -84,7 +84,7 @@ test('tool loop: creates a project from a template, edits a text and replies', (
   assert.equal(calls[0].auth, 'Bearer test-key');
   assert.equal(calls[0].url, 'http://llm.test/v1/chat/completions');
   assert.equal(calls[0].body.model, 'primary');
-  assert.ok(calls[0].body.tools.some((tool: any) => tool.function.name === 'replace_in_file'));
+  assert.ok(calls[0].body.tools.some((tool: any) => tool.function.name === 'edit_files'));
   assert.equal(calls[0].body.messages[0].role, 'system');
   assert.ok(events.includes('reply'));
   const saved = await readFile(path.join(store.projectDirectoryFor(projectId), 'index.html'), 'utf8');
@@ -145,4 +145,37 @@ test('conversation store runs a turn in the background and exposes the reply', a
   assert.equal(done.messages.at(-1)!.text, 'Hola, ¿qué video querés?');
   assert.ok(!('history' in done));
   assert.throws(() => new AgentConversations(() => ({ call: async () => ({}), projectDirectory: () => '' }), () => null).start({ text: 'x' }), /AGENT_NOT_CONFIGURED/);
+});
+
+test('edit_files applies a multi-file batch as one save, or nothing when any edit fails', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'agent-batch-'));
+  try {
+    await mkdir(path.join(root, 'compositions'));
+    await writeFile(path.join(root, 'index.html'), '<h1>Hola</h1><div data-duration="20">');
+    await writeFile(path.join(root, 'compositions', 'a.html'), 'color: #000; color: #000;');
+    const saves: any[] = [];
+    const backend: AgentBackend = { projectDirectory: () => root, call: async (name, args) => { if (name === 'openmotion_edit_project') saves.push(args); return { revision: 'r', currentVersionId: 'v', sessionId: 's', version: { versionNumber: 2 } }; } };
+    const id = '11111111-2222-3333-4444-555555555555';
+    await assert.rejects(runTool(backend, 'edit_files', { projectId: id, edits: [
+      { path: 'index.html', old_text: 'Hola', new_text: 'Marta' },
+      { path: 'index.html', old_text: 'missing', new_text: 'x' },
+      { path: '../escape.html', old_text: 'a', new_text: 'b' },
+    ] }, {}), (error: Error) => /Nothing saved/.test(error.message) && /edit 2/.test(error.message) && /edit 3: PATH_OUTSIDE_PROJECT/.test(error.message));
+    assert.equal(saves.length, 0);
+    const effects: any = {};
+    const result: any = await runTool(backend, 'edit_files', { projectId: id, edits: [
+      { path: 'index.html', old_text: 'Hola', new_text: 'Marta' },
+      { path: 'index.html', old_text: 'data-duration="20"', new_text: 'data-duration="10"' },
+      { path: 'compositions/a.html', old_text: '#000', new_text: '#ff69b4', replace_all: true },
+    ] }, effects);
+    assert.equal(saves.length, 1);
+    assert.deepEqual(result.files.sort(), ['compositions/a.html', 'index.html']);
+    const byPath = Object.fromEntries(saves[0].files.map((file: any) => [file.path, file.content]));
+    assert.equal(byPath['index.html'], '<h1>Marta</h1><div data-duration="10">');
+    assert.equal(byPath['compositions/a.html'], 'color: #ff69b4; color: #ff69b4;');
+    assert.equal(effects.changedProjectId, id);
+    const read: any = await runTool(backend, 'read_files', { projectId: id, paths: ['index.html', 'compositions/a.html', '../x'] }, {});
+    assert.equal(read.files.length, 3);
+    assert.match(read.files[2].error, /PATH_OUTSIDE_PROJECT/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
