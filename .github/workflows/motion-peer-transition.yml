@@ -56,7 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Keep the alpha.1 and alpha.2 host commits frozen. The guard below also checks alpha.3 and alpha.4.
+          # Keep the alpha.1 and alpha.2 host commits frozen. The guard below also checks alpha.3 through alpha.5.
           - version: 0.1.0-alpha.1
             commit: 7ee94c076dcffc0a6cfda639d27867ed70eeb3bd
           - version: 0.1.0-alpha.2
@@ -136,14 +136,14 @@ jobs:
           assert.equal(release.source, process.env.MOTION_SOURCE);
           checkMotionHost(release, host, service);
           for (const name of ["@opendesignai/contracts", "@opendesignai/shell-sdk", "@opendesignai/shell-sdk/react"]) {
-            assert.equal(release.shared[name], "0.1.0-alpha.1 || 0.1.0-alpha.2 || 0.1.0-alpha.3 || 0.1.0-alpha.4");
+            assert.equal(release.shared[name], "0.1.0-alpha.1 || 0.1.0-alpha.2 || 0.1.0-alpha.3 || 0.1.0-alpha.4 || 0.1.0-alpha.5");
             assert.equal(host.imports[name].version, process.env.HOST_VERSION);
-            for (const version of ["0.1.0-alpha.3", "0.1.0-alpha.4"]) {
+            for (const version of ["0.1.0-alpha.3", "0.1.0-alpha.4", "0.1.0-alpha.5"]) {
               const compatible = structuredClone(host);
               compatible.imports[name].version = version;
               assert.doesNotThrow(() => checkMotionHost(release, compatible, service));
             }
-            for (const version of ["0.1.0-alpha.0", "0.1.0-alpha.5", "0.1.0"]) {
+            for (const version of ["0.1.0-alpha.0", "0.1.0-alpha.6", "0.1.0"]) {
               const incompatible = structuredClone(host);
               incompatible.imports[name].version = version;
               assert.throws(() => checkMotionHost(release, incompatible, service), /Motion requires/);
