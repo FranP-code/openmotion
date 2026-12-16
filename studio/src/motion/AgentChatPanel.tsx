@@ -18,6 +18,13 @@ const STORAGE_KEY = 'openmotion-agent-conversation';
 const POLL_MS = 1500;
 const examples = ['Poné mi nombre en el título', 'Cambiá los colores a rosa', 'Que dure 10 segundos', 'Quiero descargar el video'];
 
+// Replies may use light markdown; show **bold** as bold and drop other markers.
+function ReplyText({ text }: { text: string }) {
+  const clean = text.replace(/^#{1,6}\s+/gm, '').replace(/`([^`]+)`/g, '$1');
+  return <>{clean.split(/(\*\*[^*]+\*\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**') && part.length > 4
+    ? <strong key={index}>{part.slice(2, -2)}</strong> : part)}</>;
+}
+
 function readStored(): string | null { try { return sessionStorage.getItem(STORAGE_KEY); } catch { return null; } }
 function writeStored(id: string | null) { try { if (id) sessionStorage.setItem(STORAGE_KEY, id); else sessionStorage.removeItem(STORAGE_KEY); } catch { /* storage unavailable */ } }
 
@@ -125,7 +132,7 @@ export function AgentChatPanel({ projectId }: { projectId?: string }) {
         <div className={styles.examples}>{examples.map(example => <Button key={example} variant="plain" className={`om-button ${styles.example}`} onClick={() => void send(example)}>{example}</Button>)}</div>
       </div>}
       {conversation?.messages.map((message, index) => <div key={index} className={message.role === 'user' ? styles.user : styles.assistant}>
-        {message.role === 'user' && message.text.length > 600 ? message.text.slice(0, 600) + '…' : message.text}
+        {message.role === 'user' ? (message.text.length > 600 ? message.text.slice(0, 600) + '…' : message.text) : <ReplyText text={message.text} />}
       </div>)}
       {running && <div className={styles.progress} role="status"><span className={styles.dot} aria-hidden="true" />{lastEvent?.text ?? 'Pensando'}…</div>}
       {download && <a className={`om-button ${styles.download}`} data-primary href={download} download><MotionIcon name="download" size={16} />Descargar el video</a>}
