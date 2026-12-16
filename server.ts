@@ -5,6 +5,7 @@ import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
+import { AgentConversations, llmConfig } from './gateway/llm-agent.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { getWorkflow } from './shared/workflow.ts';
 import { isMain } from './shared/entry.ts';
@@ -55,7 +56,7 @@ import { brandKitsFor } from './gateway/brand-kits.ts';
 import { designHttp } from './design-projects.ts';
 
 const sharedStore = new WorkspaceStore();
-export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking };
+export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; agent?: AgentConversations; phase1Mutation?: Promise<void>; tracking?: OmTracking };
 const service: Service = {};
 const working = new Set<string>();
 const runningExports = new Map<string, AbortController>();
@@ -344,6 +345,30 @@ async function legacyCreation(store: WorkspaceStore, context: Service, origin: s
   return createArtifact(store, context, origin, session, data);
 }
 
+function phase1For(store: WorkspaceStore, context: Service, editorUrl: string) {
+  if (!context.runtimeRoot) throw new Error('RUNTIME_NOT_READY');
+  const authority = store.workspaceStore ?? store;
+  return context.phase1 ??= new Phase1Service(authority, context.runtimeRoot, {
+    origin: () => new URL(editorUrl).origin,
+    nativeUrl: () => context.studio?.alive() ? context.studio.url : undefined,
+    openProject: async projectId => { await openProject(authority, context, new URL(editorUrl).origin, (await authority.get()).revision, { projectId }, authority.projectId); },
+    mutation: async task => {
+      let release!: () => void;
+      context.phase1Mutation = new Promise<void>(resolve => { release = resolve; });
+      try { return await task(); } finally { release(); context.phase1Mutation = undefined; }
+    },
+    cancel: (projectId, jobId) => cancelExport(authority, projectId, jobId, context.tracking),
+    tracking: context.tracking,
+  });
+}
+// Hosts allowed to reach the Studio. Loopback always; ALLOWED_HOSTS (comma list of hostnames or host:port) adds remote names.
+export function allowedHost(host: string, environment: NodeJS.ProcessEnv = process.env) {
+  let parsed: URL; try { parsed = new URL('http://' + host); } catch { return false; }
+  if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) return true;
+  const extra = (environment.ALLOWED_HOSTS ?? '').split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
+  return extra.includes(parsed.host.toLowerCase()) || extra.includes(parsed.hostname.toLowerCase());
+}
+
 // These GET routes start server-side work (CLI refresh, catalogue refresh, export recovery,
 // captured brand covers), so they follow the same caller rule as the mutating verbs below.
 // /api/models forwards refresh=true into provider discovery, which reads stored keys and rewrites caches.
@@ -354,7 +379,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
   try {
     const host = req.headers.host;
-    if (host && !['localhost', '127.0.0.1', '[::1]'].includes(new URL('http://' + host).hostname)) return json(res, 403, { error: '只允许本地访问' });
+    if (host && !allowedHost(host)) return json(res, 403, { error: '只允许本地访问' });
     if (!['GET', 'HEAD'].includes(req.method || '') && (!req.headers.origin || new URL(req.headers.origin).host !== host)) return json(res, 403, { error: '仅允许当前预览页面发起修改' });
     const projectHeader = req.headers['x-opendesign-project-id'];
     if (projectHeader !== undefined) {
@@ -474,21 +499,30 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         ['queued', 'duplicate'].includes(statuses[i]) ? workRounds.studioEdited(event) : undefined));
       return json(res, statuses.includes('full') ? 429 : 200, { accepted: statuses.filter((status: string) => status === 'queued').length });
     }
+    if (url.pathname === '/api/agent/status' && req.method === 'GET') {
+      const config = llmConfig();
+      return json(res, 200, { configured: Boolean(config), model: config?.model });
+    }
+    const agentRoute = url.pathname.match(/^\/api\/agent\/(chat|conversations\/([0-9a-f-]{36})(?:\/(stop))?)$/);
+    if (agentRoute) {
+      const authority = store.workspaceStore ?? store;
+      const chats = context.agent ??= new AgentConversations(() => ({
+        call: (name, args) => phase1For(authority, context, editorUrl).call(name, args),
+        projectDirectory: projectId => authority.projectDirectoryFor(projectId),
+      }), llmConfig);
+      try {
+        if (agentRoute[1] === 'chat' && req.method === 'POST') return json(res, 202, { conversation: chats.public(chats.start(await input(req, 64 * 1024))) });
+        if (agentRoute[2] && agentRoute[3] === 'stop' && req.method === 'POST') return json(res, 200, { conversation: chats.public(chats.stop(agentRoute[2])) });
+        if (agentRoute[2] && !agentRoute[3] && req.method === 'GET') return json(res, 200, { conversation: chats.public(chats.get(agentRoute[2])) });
+      } catch (error) {
+        const message = (error as Error).message;
+        return json(res, /NOT_FOUND/.test(message) ? 404 : /NOT_CONFIGURED/.test(message) ? 503 : /IN_PROGRESS/.test(message) ? 409 : 400, { error: message });
+      }
+      return json(res, 405, { error: 'Unsupported agent request' });
+    }
     if (motionRequest && url.pathname === '/api/phase1/call' && req.method === 'POST') {
       if (!context.runtimeRoot) throw new Error('RUNTIME_NOT_READY');
-      const authority = store.workspaceStore ?? store;
-      context.phase1 ??= new Phase1Service(authority, context.runtimeRoot, {
-        origin: () => new URL(editorUrl).origin,
-        nativeUrl: () => context.studio?.alive() ? context.studio.url : undefined,
-        openProject: async projectId => { await openProject(authority, context, new URL(editorUrl).origin, (await authority.get()).revision, { projectId }, authority.projectId); },
-        mutation: async task => {
-          let release!: () => void;
-          context.phase1Mutation = new Promise<void>(resolve => { release = resolve; });
-          try { return await task(); } finally { release(); context.phase1Mutation = undefined; }
-        },
-        cancel: (projectId, jobId) => cancelExport(authority, projectId, jobId, context.tracking),
-        tracking: context.tracking,
-      });
+      phase1For(store, context, editorUrl);
       const data = await input(req);
       try {
         const host = validHostContext(data.trackingHost) ? data.trackingHost : unknownHost;
@@ -880,7 +914,7 @@ export async function startServer(store = sharedStore, port = Number(process.env
     void transcriptsFor(store).tick().catch(() => console.error('Transcription queue could not be processed'));
   };
   const timer = setInterval(tick, 500); tick();
-  return { server, get activeToolCalls() { return (context.phase1?.pending ?? 0) + assetConversations(store).pending; }, openProject: async (projectId: string) => openProject(store, context, origin, (await store.get()).revision, { projectId }, store.projectId), get studio() { return context.studio!; }, ensureStudio: context.ensureStudio,
+  return { server, get activeToolCalls() { return (context.phase1?.pending ?? 0) + (context.agent?.pending ?? 0) + assetConversations(store).pending; }, openProject: async (projectId: string) => openProject(store, context, origin, (await store.get()).revision, { projectId }, store.projectId), get studio() { return context.studio!; }, ensureStudio: context.ensureStudio,
     info: async () => ({ previewUrl: origin, studioUrl: context.studio?.alive() ? `${origin}/#project/${store.projectId}` : undefined, engine: 'hyperframes', ready: true, editorReady: Boolean(context.studio?.alive()), ffmpeg, revision: (await store.get()).revision, dataDirectory: store.directory, browserOpened: false, nativeRuntime: await nativeRuntimeStatus(pluginRoot), authoringGuide: path.join(runtimeRoot, 'node_modules/hyperframes/dist/skills/hyperframes/SKILL.md'), hyperframesCli: cliPath(runtimeRoot) }),
     close: async () => { clearInterval(timer); await closeTranscripts(store); await context.browser?.close(); await brandKitsFor(store.directory).close(); await gateway.close(); await assetConversations(store).close(); server.closeAllConnections(); server.close(); await context.studio?.close(); await closeTracking(context.tracking); } };
 }
