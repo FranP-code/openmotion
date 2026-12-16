@@ -66,6 +66,8 @@ export interface AgentBackend {
   /** Calls one Phase1Service tool (openmotion_*). */
   call(name: string, args: Record<string, unknown>): Promise<any>;
   projectDirectory(projectId: string): string;
+  /** True when the template can be copied into an editable project (optional; defaults to builtin only). */
+  editableTemplate?(templateId: string): Promise<boolean>;
 }
 
 type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
@@ -99,15 +101,33 @@ export async function runTool(backend: AgentBackend, name: string, args: any, ef
   switch (name) {
     case 'list_templates': {
       const index = await backend.call('openmotion_list_templates', {});
-      const rows = (await readFile(index.indexPath, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line))
-        .filter((row: any) => row.kind === 'builtin' || row.localSource || row.kind === 'prism');
+      const rows = (await readFile(index.indexPath, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
       const words = String(args.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-      const hits = rows.filter((row: any) => words.every(word => JSON.stringify([row.name, row.summary, row.tags, row.category]).toLowerCase().includes(word)));
-      return { nextStep: 'Pick one id from this list now; do not call list_templates again.', total: hits.length, templates: hits.slice(0, 40).map((row: any) => ({ id: row.templateId, name: row.name, summary: String(row.summary ?? '').slice(0, 160), seconds: row.durationSeconds, portrait: row.shortForm || undefined })) };
+      const matches = (row: any) => words.every(word => JSON.stringify([row.templateId, row.name, row.summary, row.tags, row.category]).toLowerCase().includes(word));
+      const editable = async (row: any) => row.kind === 'builtin' || (backend.editableTemplate ? await backend.editableTemplate(row.templateId).catch(() => false) : false);
+      // Only templates that copy into an editable project; builtins first. Guide-only catalog entries cannot be used.
+      const ordered = [...rows.filter((row: any) => row.kind === 'builtin'), ...rows.filter((row: any) => row.kind !== 'builtin')];
+      const hits: any[] = [];
+      for (const row of ordered) {
+        if (hits.length >= 25) break;
+        if (matches(row) && await editable(row)) hits.push(row);
+      }
+      if (!hits.length && words.length) return runTool(backend, name, {}, effects);
+      return { nextStep: 'Pick one id from this list now (only these can be used); do not call list_templates again.', total: hits.length,
+        templates: hits.map((row: any) => ({ id: row.templateId, name: row.name, summary: String(row.summary ?? '').slice(0, 160), seconds: row.durationSeconds, portrait: row.shortForm || undefined })) };
     }
     case 'create_project_from_template': {
-      const created = await backend.call('openmotion_create_project', { requestId: randomUUID(), projectType: 'template', templateId: String(args.templateId),
-        title: String(args.title || 'Mi video').slice(0, 100), requirements: String(args.requirements || args.title || 'Adapt the template').slice(0, 8000) });
+      // One new project per turn: repeated or parallel calls get the project already made.
+      if (effects.createdProjectId) return { projectId: effects.createdProjectId, alreadyCreated: true, files: await listScoped(backend.projectDirectory(effects.createdProjectId), 80),
+        nextStep: 'The project already exists; do not create another. Edit this projectId.' };
+      let created;
+      try {
+        created = await backend.call('openmotion_create_project', { requestId: randomUUID(), projectType: 'template', templateId: String(args.templateId),
+          title: String(args.title || 'Mi video').slice(0, 100), requirements: String(args.requirements || args.title || 'Adapt the template').slice(0, 8000) });
+      } catch (error) {
+        if (/TEMPLATE_NOT_COPYABLE|模板不存在|TEMPLATE_NOT_FOUND|Skill/.test((error as Error).message)) throw new Error(`Template "${args.templateId}" cannot be used. Use exactly one id returned by list_templates (for example "product-promo").`);
+        throw error;
+      }
       effects.createdProjectId = created.projectId; effects.changedProjectId = created.projectId; effects.sessionId = created.sessionId;
       return { projectId: created.projectId, files: await listScoped(backend.projectDirectory(created.projectId), 80),
         nextStep: 'Read the html files you need with ONE read_files call, then make every requested change with ONE edit_files call.' };
@@ -252,7 +272,8 @@ export async function runAgentTurn(options: {
   while (steps < config.maxSteps) {
     steps++;
     const message = await completionWithFallback(config, messages(), signal, fetchImpl, model => onEvent({ kind: 'status', text: 'Cambiando a otro modelo (' + model + ')', at: Date.now() }));
-    const calls = message.tool_calls?.filter(call => call?.function?.name) ?? [];
+    // Some models emit dozens of parallel calls; answer the first few and tell the model to wait for results.
+    const calls = (message.tool_calls?.filter(call => call?.function?.name) ?? []).slice(0, 6);
     history.push({ role: 'assistant', content: message.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
     if (!calls.length) {
       const reply = (message.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim() || 'Listo.';

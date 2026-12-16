@@ -509,6 +509,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const chats = context.agent ??= new AgentConversations(() => ({
         call: (name, args) => phase1For(authority, context, editorUrl).call(name, args),
         projectDirectory: projectId => authority.projectDirectoryFor(projectId),
+        editableTemplate: async templateId => isEditableTemplate(await templateCatalogFor(authority.directory).get(templateId)),
       }), llmConfig);
       try {
         if (agentRoute[1] === 'chat' && req.method === 'POST') return json(res, 202, { conversation: chats.public(chats.start(await input(req, 64 * 1024))) });

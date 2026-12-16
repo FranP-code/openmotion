@@ -179,3 +179,37 @@ test('edit_files applies a multi-file batch as one save, or nothing when any edi
     assert.match(read.files[2].error, /PATH_OUTSIDE_PROJECT/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('list_templates offers only copyable templates and create runs once per turn', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'agent-templates-'));
+  try {
+    const indexPath = path.join(dir, 'index.jsonl');
+    await writeFile(indexPath, [
+      { templateId: 'motion-guide-only', name: 'Guide', kind: 'prism' },
+      { templateId: 'motion-editable', name: 'Cakes promo', kind: 'prism' },
+      { templateId: 'product-promo', name: 'Product Promo', kind: 'builtin' },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const creates: any[] = [];
+    const backend: AgentBackend = {
+      projectDirectory: () => dir,
+      editableTemplate: async id => id === 'motion-editable',
+      call: async (name, args) => {
+        if (name === 'openmotion_list_templates') return { indexPath };
+        if (name === 'openmotion_create_project') {
+          if (args.templateId === 'motion-guide-only') throw new Error('TEMPLATE_NOT_COPYABLE: 请在 Studio 选择可编辑原生模板');
+          creates.push(args); return { projectId: '11111111-2222-3333-4444-555555555555', sessionId: 's' };
+        }
+        return {};
+      },
+    };
+    const listed: any = await runTool(backend, 'list_templates', {}, {});
+    assert.deepEqual(listed.templates.map((row: any) => row.id), ['product-promo', 'motion-editable']);
+    const effects: any = {};
+    await assert.rejects(runTool(backend, 'create_project_from_template', { templateId: 'motion-guide-only', title: 't', requirements: 'r' }, effects), /cannot be used.*list_templates/);
+    const first: any = await runTool(backend, 'create_project_from_template', { templateId: 'product-promo', title: 't', requirements: 'r' }, effects);
+    const second: any = await runTool(backend, 'create_project_from_template', { templateId: 'product-promo', title: 't', requirements: 'r' }, effects);
+    assert.equal(creates.length, 1);
+    assert.equal(second.projectId, first.projectId);
+    assert.equal(second.alreadyCreated, true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
