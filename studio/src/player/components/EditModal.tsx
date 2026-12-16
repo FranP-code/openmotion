@@ -8,6 +8,7 @@ import { formatTime } from "../lib/time";
 import { buildPromptCopyText, buildTimelineAgentPrompt } from "./timelineEditing";
 import { copyTextToClipboard } from "../../utils/clipboard";
 import { useMediaPopoverPosition } from "../../motion/useMediaPopoverPosition";
+import { agentAvailable, sendToAgent } from "../../motion/agentChat";
 
 interface EditPopoverProps {
   rangeStart: number;
@@ -111,7 +112,16 @@ export function EditPopover({ rangeStart, rangeEnd, anchorX, anchorY, onClose, i
     });
   }, [start, end, elementsInRange, prompt]);
 
+  const [agentReady, setAgentReady] = useState(false);
+  useMountEffect(() => { void agentAvailable().then(setAgentReady); });
+
   const handleCopy = useCallback(async () => {
+    if (agentReady) {
+      sendToAgent(buildClipboardText());
+      writeDraft(storageKey, "");
+      onClose();
+      return;
+    }
     const copied = await copyTextToClipboard(buildClipboardText());
     if (!copied) {
       setCopyError(true);
@@ -124,7 +134,7 @@ export function EditPopover({ rangeStart, rangeEnd, anchorX, anchorY, onClose, i
       setCopiedAgentPrompt(false);
       onClose();
     }, 800);
-  }, [buildClipboardText, onClose, storageKey]);
+  }, [agentReady, buildClipboardText, onClose, storageKey]);
 
   const handleCopyPrompt = useCallback(async () => {
     const promptText = buildPromptCopyText(prompt);
@@ -219,7 +229,7 @@ export function EditPopover({ rangeStart, rangeEnd, anchorX, anchorY, onClose, i
                 : "bg-studio-accent/15 text-accent-ink border border-studio-accent/25 hover:bg-studio-accent/25"
             }`}
           >
-            {copiedAgentPrompt ? t("Copied!") : t("Copy to Agent")}
+            {copiedAgentPrompt ? t("Copied!") : agentReady ? "Pedirle a la IA" : t("Copy to Agent")}
             {!copiedAgentPrompt && (
               <span className="text-[9px] text-text-muted ml-1.5">Cmd+Enter</span>
             )}

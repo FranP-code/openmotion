@@ -1,0 +1,119 @@
+/* In-app AI helper: an opaque floating panel on the shared feedback layer. */
+.launcher {
+  position: fixed;
+  right: var(--motion-space-24);
+  bottom: var(--motion-space-24);
+  z-index: 90;
+  gap: var(--motion-space-8);
+  min-height: 48px;
+  padding-inline: var(--motion-space-20);
+  border-radius: var(--motion-radius-full);
+  font-size: var(--motion-text-md);
+  font-weight: var(--motion-weight-semibold);
+  box-shadow: var(--motion-shadow-lg);
+}
+
+.panel {
+  position: fixed;
+  right: var(--motion-space-24);
+  bottom: var(--motion-space-24);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 2 * var(--motion-space-16)));
+  height: min(620px, calc(100vh - 2 * var(--motion-space-24)));
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-xl);
+  background: var(--motion-floating-surface);
+  color: var(--motion-text);
+  box-shadow: var(--motion-shadow-lg);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-12) var(--motion-space-16);
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-8);
+  font-size: var(--motion-text-title);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-strong);
+}
+
+.headerActions { display: flex; align-items: center; gap: var(--motion-space-8); }
+
+.close { border-radius: var(--motion-radius-md); padding: var(--motion-space-6); color: var(--motion-muted); }
+.close:hover { background: var(--motion-hover); color: var(--motion-strong); }
+
+.messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-10);
+  padding: var(--motion-space-16);
+  overflow-y: auto;
+  font-size: var(--motion-text-md);
+  line-height: var(--motion-leading-body);
+}
+
+.intro p { margin: 0 0 var(--motion-space-12); color: var(--motion-muted); }
+.examples { display: flex; flex-wrap: wrap; gap: var(--motion-space-8); }
+.example { min-height: var(--motion-control); font-size: var(--motion-text-md); }
+
+.user, .assistant {
+  max-width: 88%;
+  padding: var(--motion-space-10) var(--motion-space-12);
+  border-radius: var(--motion-radius-lg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.user { align-self: flex-end; background: var(--motion-accent-soft); color: var(--motion-text); }
+.assistant { align-self: flex-start; background: var(--motion-panel); color: var(--motion-text); border: 1px solid var(--motion-border-subtle); }
+
+.progress { display: flex; align-items: center; gap: var(--motion-space-8); color: var(--motion-muted); }
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-accent);
+  animation: agent-pulse 1.2s var(--motion-ease-out) infinite;
+}
+@keyframes agent-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+
+.download { align-self: flex-start; gap: var(--motion-space-8); min-height: 44px; }
+.error { margin: 0; color: var(--motion-danger); }
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-12);
+  border-top: 1px solid var(--motion-border-subtle);
+}
+
+.input {
+  flex: 1;
+  resize: none;
+  min-height: 44px;
+  max-height: 140px;
+  padding: var(--motion-space-10) var(--motion-space-12);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+  font: inherit;
+  font-size: var(--motion-text-md);
+}
+.input:focus { outline: none; border-color: var(--motion-focus); }
+.input::placeholder { color: var(--motion-placeholder); }
+
+.send { width: 44px; min-height: 44px; padding: 0; border-radius: var(--motion-radius-md); }

@@ -8,6 +8,7 @@ import { liveMarkupWithoutPreviewMarks } from "../utils/authoredSource";
 import { buildElementAgentPrompt, type DomEditSelection } from "../components/editor/domEditing";
 import { usePlayerStore } from "../player";
 import { studioApiFetch } from "../utils/studioApiFetch";
+import { agentAvailable, sendToAgent } from "../motion/agentChat";
 
 // ── Types ──
 
@@ -87,7 +88,7 @@ export function useAskAgentModal({
   }, [domEditSelection, preloadAgentPromptSnippet]);
 
   const handleAgentModalSubmit = useCallback(
-    async (userInstruction: string) => {
+    async (userInstruction: string, copyOnly = false) => {
       if (!domEditSelection) return;
 
       const targetPath = domEditSelection.sourceFile || activeCompPath || "index.html";
@@ -103,6 +104,13 @@ export function useAskAgentModal({
         sourceFilePath: toProjectAbsolutePath(projectDir, targetPath),
       });
 
+      if (!copyOnly && (await agentAvailable())) {
+        sendToAgent(prompt, domEditSelection.label);
+        setAgentModalOpen(false);
+        setAgentPromptSelectionContext(undefined);
+        setAgentModalAnchorPoint(null);
+        return;
+      }
       const copied = await copyTextToClipboard(prompt);
       if (!copied) {
         showToast("Could not copy prompt to clipboard.", "error");

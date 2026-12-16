@@ -5,6 +5,7 @@ import { useState, useRef, type CSSProperties } from "react";
 import { useMountEffect } from "../hooks/useMountEffect";
 import { type AgentModalAnchorPoint, clampNumber } from "../utils/studioHelpers";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
+import { agentAvailable } from "../motion/agentChat";
 
 function getAgentModalPositionStyle(
   anchorPoint: AgentModalAnchorPoint | null,
@@ -32,7 +33,7 @@ export interface AskAgentModalProps {
   selectionLabel: string;
   contextPreview?: string;
   anchorPoint?: AgentModalAnchorPoint | null;
-  onSubmit: (instruction: string) => void;
+  onSubmit: (instruction: string, copyOnly?: boolean) => void;
   onClose: () => void;
 }
 
@@ -57,13 +58,15 @@ export function AskAgentModal({
     canClose: () => !value.trim(),
   });
 
+  const [agentReady, setAgentReady] = useState(false);
   useMountEffect(() => {
     requestAnimationFrame(() => inputRef.current?.focus());
+    void agentAvailable().then(setAgentReady);
   });
 
-  const handleSubmit = () => {
+  const handleSubmit = (copyOnly = false) => {
     if (!value.trim()) return;
-    onSubmit(value.trim());
+    onSubmit(value.trim(), copyOnly);
   };
 
   return (
@@ -137,13 +140,23 @@ export function AskAgentModal({
         </div>
         <div className="flex items-center justify-between px-5 py-3 border-t border-neutral-800/60">
           <span className="text-[11px] text-neutral-600">
-            {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}{t("+Enter to copy")}</span>
-          <Button variant="plain"
-            className="px-4 py-1.5 rounded-lg bg-accent text-xs font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
-            disabled={!value.trim()}
-            onClick={handleSubmit}
-          >
-            {t("Copy prompt")}</Button>
+            {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}{agentReady ? "+Enter" : t("+Enter to copy")}</span>
+          <div className="flex items-center gap-3">
+            {agentReady && (
+              <Button variant="plain"
+                className="text-[11px] text-neutral-500 underline hover:text-neutral-300 disabled:opacity-40"
+                disabled={!value.trim()}
+                onClick={() => handleSubmit(true)}
+              >
+                {t("Copy prompt")}</Button>
+            )}
+            <Button variant="plain"
+              className="px-4 py-1.5 rounded-lg bg-accent text-xs font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+              disabled={!value.trim()}
+              onClick={() => handleSubmit()}
+            >
+              {agentReady ? "Pedirle a la IA" : t("Copy prompt")}</Button>
+          </div>
         </div>
       </div>
     </div>
