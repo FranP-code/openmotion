@@ -6,6 +6,7 @@ import { modelKinds, publicProviderConnection, type DirectoryModel, type ModelKi
 import { modelMetadata } from './model-metadata.ts';
 import { modalities, type Model, type Modality, type ProviderState } from '../shared/gateway.ts';
 import type { WorkspaceStore } from '../workspace.ts';
+import { listGatewayModels } from './llm-agent.ts';
 import { allowedPrivateProviderHost, apiJson, providerOrigin, publicProviderFetch, type Fetcher } from './network.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 
@@ -52,7 +53,8 @@ export class ProviderConnections {
     const config = await readSettings<Config>(this.file('connections.json'), emptyConfig());
     const managed = managedProvider();
     if (!managed) return config;
-    const seeded = managed.models.map(modelId => ({ id: MANAGED_PROVIDER_ID + ':' + modelId, provider: MANAGED_PROVIDER_ID, modelId, label: modelId,
+    const live = await listGatewayModels({ baseUrl: managed.baseUrl, apiKey: managed.key });
+    const seeded = [...new Set([...managed.models, ...live])].map(modelId => ({ id: MANAGED_PROVIDER_ID + ':' + modelId, provider: MANAGED_PROVIDER_ID, modelId, label: modelId,
       kind: 'text', source: 'live', enabled: true, capabilities: ['tools'] }) as DirectoryModel);
     const have = new Set(config.models.map(model => model.id));
     return { ...config, models: [...config.models, ...seeded.filter(model => !have.has(model.id))], defaults: { text: seeded[0].id, ...config.defaults } };

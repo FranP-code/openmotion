@@ -26,3 +26,9 @@ test('managed provider needs base URL, key and an allow-listed host', () => {
   assert.deepEqual(managed?.models, ['minimax/MiniMax-M3', 'go/deepseek-v4.1-flash']);
   for (const key of ['LLM_BASE_URL', 'LLM_API_KEY', 'ALLOW_PRIVATE_PROVIDER_HOSTS']) delete process.env[key];
 });
+
+test("gateway model list keeps chat ids only", async () => {
+  const { listGatewayModels } = await import("../gateway/llm-agent.ts");
+  const fetchImpl = (async () => new Response(JSON.stringify({ data: [{ id: "claude/claude-sonnet-5-5" }, { id: "local/nomic-embed-text" }, { id: "go/kimi-k3.1-pro" }] }))) as typeof fetch;
+  assert.deepEqual(await listGatewayModels({ baseUrl: "http://t/v1", apiKey: "k-models" }, fetchImpl), ["claude/claude-sonnet-5-5", "go/kimi-k3.1-pro"]);
+});

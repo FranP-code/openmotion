@@ -2,7 +2,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionIcon } from './icons';
-import { AGENT_PROMPT_EVENT, agentAvailable, type AgentPromptDetail } from './agentChat';
+import { AGENT_PROMPT_EVENT, agentStatus, type AgentPromptDetail } from './agentChat';
 import { sessionPath } from '../../../shared/workspace-url';
 import styles from './AgentChatPanel.module.css';
 
@@ -16,6 +16,8 @@ type Conversation = {
 
 const STORAGE_KEY = 'openmotion-agent-conversation';
 const POLL_MS = 1500;
+const MODEL_KEY = 'openmotion-agent-model';
+function readModel(): string { try { return localStorage.getItem(MODEL_KEY) ?? ''; } catch { return ''; } }
 const examples = ['Poné mi nombre en el título', 'Cambiá los colores a rosa', 'Que dure 10 segundos', 'Quiero descargar el video'];
 
 // Replies may use light markdown; show **bold** as bold and drop other markers.
@@ -42,13 +44,19 @@ export function AgentChatPanel({ projectId }: { projectId?: string }) {
   const [draft, setDraft] = useState('');
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [error, setError] = useState('');
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState('');
   const conversationId = useRef<string | null>(readStored());
   const seenChanges = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const running = conversation?.state === 'running';
 
-  useEffect(() => { void agentAvailable().then(setAvailable); }, []);
+  useEffect(() => { void agentStatus().then(info => {
+    setAvailable(info.configured); const list = info.models ?? []; setModels(list);
+    const saved = readModel(); setModel(saved && list.includes(saved) ? saved : info.model ?? '');
+  }); }, []);
+  const pickModel = (value: string) => { setModel(value); try { localStorage.setItem(MODEL_KEY, value); } catch { /* storage unavailable */ } };
 
   // Restore a conversation from this tab after a reload (e.g. after the agent created a project).
   useEffect(() => {
@@ -89,7 +97,7 @@ export function AgentChatPanel({ projectId }: { projectId?: string }) {
     setError(''); setOpen(true);
     try {
       const started = await agentRequest('chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: value, conversationId: conversationId.current ?? undefined, projectId: projectId ?? undefined }) });
+        body: JSON.stringify({ text: value, conversationId: conversationId.current ?? undefined, projectId: projectId ?? undefined, model: model || undefined }) });
       conversationId.current = started.id; writeStored(started.id);
       if (seenChanges.current === null) seenChanges.current = started.changeCounter;
       setConversation(started); setDraft('');
@@ -97,7 +105,7 @@ export function AgentChatPanel({ projectId }: { projectId?: string }) {
       if ((err as { status?: number }).status === 404 && conversationId.current) { conversationId.current = null; writeStored(null); return send(value); }
       setError((err as Error).message);
     }
-  }, [projectId, running]);
+  }, [projectId, running, model]);
 
   // Other parts of the Studio (element and timeline edit prompts, templates) send here.
   useEffect(() => {
@@ -138,6 +146,7 @@ export function AgentChatPanel({ projectId }: { projectId?: string }) {
       {download && <a className={`om-button ${styles.download}`} data-primary href={download} download><MotionIcon name="download" size={16} />Descargar el video</a>}
       {error && <p className={styles.error} role="alert">{error}</p>}
     </div>
+    {models.length > 1 && <div className={styles.modelRow}><label>Modelo de IA <select aria-label="Modelo de IA" data-testid="agent-model-select" className={styles.modelSelect} value={model} disabled={running} onChange={event => pickModel(event.target.value)}>{models.map(id => <option key={id} value={id}>{id}</option>)}</select></label></div>}
     <form className={styles.composer} onSubmit={event => { event.preventDefault(); void send(draft); }}>
       <textarea ref={inputRef} className={styles.input} rows={2} value={draft} placeholder="Escribí lo que querés cambiar…" disabled={running}
         onChange={event => setDraft(event.target.value)}

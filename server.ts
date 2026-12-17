@@ -5,7 +5,7 @@ import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
-import { AgentConversations, llmConfig } from './gateway/llm-agent.ts';
+import { AgentConversations, listGatewayModels, llmConfig } from './gateway/llm-agent.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { getWorkflow } from './shared/workflow.ts';
 import { isMain } from './shared/entry.ts';
@@ -501,7 +501,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (url.pathname === '/api/agent/status' && req.method === 'GET') {
       const config = llmConfig();
-      return json(res, 200, { configured: Boolean(config), model: config?.model });
+      return json(res, 200, { configured: Boolean(config), model: config?.model, models: config ? await listGatewayModels(config) : [] });
     }
     const agentRoute = url.pathname.match(/^\/api\/agent\/(chat|conversations\/([0-9a-f-]{36})(?:\/(stop))?)$/);
     if (agentRoute) {
@@ -512,12 +512,18 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         editableTemplate: async templateId => isEditableTemplate(await templateCatalogFor(authority.directory).get(templateId)),
       }), llmConfig);
       try {
-        if (agentRoute[1] === 'chat' && req.method === 'POST') return json(res, 202, { conversation: chats.public(chats.start(await input(req, 64 * 1024))) });
+        const agentChatInput = async (request: typeof req) => {
+          const body = await input(request, 64 * 1024); const picked = typeof body.model === 'string' ? body.model.trim() : '';
+          const base = llmConfig();
+          if (picked && base && picked !== base.model && !(await listGatewayModels(base)).includes(picked)) throw new Error('INVALID_MODEL: ' + picked.slice(0, 80));
+          return body;
+        };
+        if (agentRoute[1] === 'chat' && req.method === 'POST') return json(res, 202, { conversation: chats.public(chats.start(await agentChatInput(req))) });
         if (agentRoute[2] && agentRoute[3] === 'stop' && req.method === 'POST') return json(res, 200, { conversation: chats.public(chats.stop(agentRoute[2])) });
         if (agentRoute[2] && !agentRoute[3] && req.method === 'GET') return json(res, 200, { conversation: chats.public(chats.get(agentRoute[2])) });
       } catch (error) {
         const message = (error as Error).message;
-        return json(res, /NOT_FOUND/.test(message) ? 404 : /NOT_CONFIGURED/.test(message) ? 503 : /IN_PROGRESS/.test(message) ? 409 : 400, { error: message });
+        return json(res, /NOT_FOUND/.test(message) ? 404 : /NOT_CONFIGURED/.test(message) ? 503 : /INVALID_MODEL/.test(message) ? 400 : /IN_PROGRESS/.test(message) ? 409 : 400, { error: message });
       }
       return json(res, 405, { error: 'Unsupported agent request' });
     }

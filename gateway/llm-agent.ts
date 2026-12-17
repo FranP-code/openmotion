@@ -22,6 +22,20 @@ export function llmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig | nul
   };
 }
 
+/** Chat models the gateway key may call (GET <base>/models), cached for a minute; [] when it cannot be read. */
+let modelCache: { at: number; key: string; ids: string[] } | null = null;
+export async function listGatewayModels(config: Pick<LlmConfig, 'baseUrl' | 'apiKey'>, fetchImpl: Fetch = fetch): Promise<string[]> {
+  const cacheKey = config.baseUrl + '\0' + config.apiKey;
+  if (modelCache && modelCache.key === cacheKey && Date.now() - modelCache.at < 60_000) return modelCache.ids;
+  try {
+    const response = await fetchImpl(config.baseUrl + '/models', { headers: { Authorization: 'Bearer ' + config.apiKey }, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return modelCache?.key === cacheKey ? modelCache.ids : [];
+    const data = await response.json() as { data?: { id?: unknown }[] };
+    const ids = (data.data ?? []).map(item => typeof item.id === 'string' ? item.id : '').filter(id => id && !/embed|speech|tts|whisper|image-only/i.test(id));
+    modelCache = { at: Date.now(), key: cacheKey, ids }; return ids;
+  } catch { return modelCache?.key === cacheKey ? modelCache.ids : []; }
+}
+
 // ── Path scoping ──
 // Every file path the model supplies is resolved inside one project directory. Absolute paths,
 // `..`, hidden segments and symlinks that escape the directory are refused.
@@ -318,9 +332,11 @@ export class AgentConversations {
   get pending() { return this.controllers.size; }
   public(conversation: AgentConversation) { const { history: _history, ...visible } = conversation; return visible; }
   get(id: string) { const item = this.items.get(id); if (!item) throw new Error('CONVERSATION_NOT_FOUND'); return item; }
-  start(data: { conversationId?: string; text?: string; projectId?: string }) {
-    const config = this.config();
-    if (!config) throw new Error('AGENT_NOT_CONFIGURED: set LLM_BASE_URL and LLM_API_KEY');
+  start(data: { conversationId?: string; text?: string; projectId?: string; model?: string }) {
+    const base = this.config();
+    if (!base) throw new Error('AGENT_NOT_CONFIGURED: set LLM_BASE_URL and LLM_API_KEY');
+    // The HTTP route validates `model` against the gateway list before calling start().
+    const config = typeof data.model === 'string' && data.model.trim() ? { ...base, model: data.model.trim() } : base;
     const text = typeof data.text === 'string' ? data.text.trim() : '';
     if (!text || text.length > 20_000) throw new Error('INVALID_MESSAGE');
     if (data.projectId !== undefined && (typeof data.projectId !== 'string' || !projectIdPattern.test(data.projectId))) throw new Error('PROJECT_ID_INVALID');

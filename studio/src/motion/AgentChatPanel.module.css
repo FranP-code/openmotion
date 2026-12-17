@@ -117,3 +117,7 @@
 .input::placeholder { color: var(--motion-placeholder); }
 
 .send { width: 44px; min-height: 44px; padding: 0; border-radius: var(--motion-radius-md); }
+
+.modelRow { padding: var(--motion-space-8) var(--motion-space-12) 0; font-size: 12px; color: var(--motion-placeholder); }
+.modelRow label { display: flex; align-items: center; gap: var(--motion-space-8); }
+.modelSelect { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--motion-border); border-radius: var(--motion-radius-md); background: transparent; color: inherit; font: inherit; }
