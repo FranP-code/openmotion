@@ -51,7 +51,7 @@ function templateShelfTarget(value: ExploreTemplateFilter | null) {
 }
 
 const templateVideoDestination = mediaEditorDestination('text-to-video');
-const discoveryStudios = [motionStudio, ...creativeStudios.filter(studio => studio.surface !== 'editor')];
+const discoveryStudios = MANAGED ? [motionStudio] : [motionStudio, ...creativeStudios.filter(studio => studio.surface !== 'editor')];
 const mediaCollections = {
   image: { title: 'Image creation', description: 'Create an image from a description or edit a reference image.' },
   video: { title: 'Cinematic shots', description: 'Create a video shot from text or bring a still frame to life.' },
