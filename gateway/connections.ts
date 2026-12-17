@@ -6,7 +6,7 @@ import { modelKinds, publicProviderConnection, type DirectoryModel, type ModelKi
 import { modelMetadata } from './model-metadata.ts';
 import { modalities, type Model, type Modality, type ProviderState } from '../shared/gateway.ts';
 import type { WorkspaceStore } from '../workspace.ts';
-import { apiJson, providerOrigin, publicProviderFetch, type Fetcher } from './network.ts';
+import { allowedPrivateProviderHost, apiJson, providerOrigin, publicProviderFetch, type Fetcher } from './network.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 
 type SavedConnection = { label?: string; protocol?: ProviderProtocol; baseUrl?: string; enabled?: boolean; custom?: boolean; revision?: string };
@@ -19,7 +19,16 @@ export type GatewayConfig = { version: 1; providers: Record<string, { enabled?: 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 
 /** Preserve path prefixes, while applying the same public HTTPS boundary as media providers. */
+export const MANAGED_PROVIDER_ID = 'bifrost';
+/** Operator-managed text provider: LLM_BASE_URL/LLM_API_KEY from the server env, shown as connected. The key never reaches the browser. */
+export function managedProvider() {
+  const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, ''), key = process.env.LLM_API_KEY?.trim();
+  if (!baseUrl || !key || !allowedPrivateProviderHost(baseUrl)) return null;
+  const models = [process.env.LLM_MODEL?.trim() || 'minimax/MiniMax-M3', process.env.LLM_MODEL_FALLBACK?.trim() || 'go/deepseek-v4.1-flash'];
+  return { baseUrl, key, models: [...new Set(models)] };
+}
 export function connectionBaseUrl(value: unknown): string {
+  if (typeof value === 'string' && value.length <= 2048 && allowedPrivateProviderHost(value)) return new URL(value).href.replace(/\/+$/, '');
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Enter a public HTTPS API URL');
   let url: URL;
   try { url = new URL(value); providerOrigin(url.origin); } catch { throw new Error('Enter a public HTTPS API URL'); }
@@ -39,12 +48,21 @@ export class ProviderConnections {
   readonly fetcher: Fetcher;
   constructor(store: WorkspaceStore, fetcher: Fetcher = publicProviderFetch) { this.store = store; this.fetcher = fetcher; }
   private file(name: string) { return path.join(this.store.directory, 'model-gateway', name); }
-  config() { return readSettings<Config>(this.file('connections.json'), emptyConfig()); }
+  async config(): Promise<Config> {
+    const config = await readSettings<Config>(this.file('connections.json'), emptyConfig());
+    const managed = managedProvider();
+    if (!managed) return config;
+    const seeded = managed.models.map(modelId => ({ id: MANAGED_PROVIDER_ID + ':' + modelId, provider: MANAGED_PROVIDER_ID, modelId, label: modelId,
+      kind: 'text', source: 'live', enabled: true, capabilities: ['tools'] }) as DirectoryModel);
+    const have = new Set(config.models.map(model => model.id));
+    return { ...config, models: [...config.models, ...seeded.filter(model => !have.has(model.id))], defaults: { text: seeded[0].id, ...config.defaults } };
+  }
   gatewayConfig() { return readSettings<GatewayConfig>(this.file('config.json'), { version: 1, providers: {}, routes: {}, customModels: [] }); }
   private keys() { return readSettings<Record<string, string>>(this.file('connection-secrets.json'), {}); }
   private gatewayKeys() { return readSettings<Record<string, string>>(this.file('secrets.json'), {}); }
   async identity(id: string) { return (await this.config()).providers[id]?.revision; }
   async resolveCredential(id: string) {
+    if (id === MANAGED_PROVIDER_ID) { const managed = managedProvider(); if (managed) return { key: managed.key, source: 'environment' as const }; }
     const definition = registeredProvider(id);
     if (definition?.integration === 'account' || definition?.integration === 'agent') return { key: '', source: 'none' as const };
     const saved = isGatewayProvider(id) ? (await this.gatewayKeys())[id] : (await this.keys())[id];
@@ -65,14 +83,18 @@ export class ProviderConnections {
     const custom: ProviderDefinition[] = Object.entries(config.providers).filter(([, p]) => p.custom).map(([id, p]) => ({
       id, label: p.label!, protocol: p.protocol!, baseUrl: p.baseUrl!, kinds: ['text'], category: 'custom', baseUrlEditable: true,
     }));
-    return [...definitions, ...custom].map(definition => {
+    const managed = managedProvider();
+    const managedDefinition: ProviderDefinition[] = managed ? [{ id: MANAGED_PROVIDER_ID, label: 'IA de casa (Bifrost)', protocol: 'openai', baseUrl: managed.baseUrl,
+      kinds: ['text'], category: 'language', baseUrlEditable: false }] : [];
+    return [...managedDefinition, ...definitions, ...custom].map(definition => {
+      const isManaged = Boolean(managed) && definition.id === MANAGED_PROVIDER_ID;
       const saved = config.providers[definition.id] ?? {};
-      const configured = Boolean(keys[definition.id]), enabled = saved.enabled ?? configured;
+      const configured = isManaged || Boolean(keys[definition.id]), enabled = isManaged ? saved.enabled !== false : saved.enabled ?? configured;
       const baseUrl = saved.baseUrl ?? definition.baseUrl;
       const available = configured && enabled && Boolean(baseUrl) && !definition.setupRequired;
       const kinds = [...new Set([...definition.kinds, ...config.models.filter(model => model.provider === definition.id).map(model => model.kind)])];
       return publicProviderConnection({ ...definition, ...saved, baseUrl, kinds, custom: !!saved.custom, configured, enabled, available,
-        credentialSource: configured ? 'stored' : 'none', reason: definition.setupRequired ? 'This provider requires a dedicated integration. Use a compatible API endpoint as a custom provider.' : !configured ? 'API key required' : !enabled ? 'Disabled' : 'Configured; availability and quota are checked when generating' });
+        credentialSource: isManaged ? 'environment' : configured ? 'stored' : 'none', reason: definition.setupRequired ? 'This provider requires a dedicated integration. Use a compatible API endpoint as a custom provider.' : !configured ? 'API key required' : !enabled ? 'Disabled' : 'Configured; availability and quota are checked when generating' });
     });
   }
   async configure(id: string | null, input: Record<string, unknown>) {

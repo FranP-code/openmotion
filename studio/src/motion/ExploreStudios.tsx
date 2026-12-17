@@ -21,6 +21,7 @@ import { editingPresets, motionSkills, skillCategories, type SkillCategory, type
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { ExploreActionLabel, ExploreTemplateCard, TemplatePromptAction, useExploreTemplates, useExploreTemplateShelf, type ExploreTemplateFilter } from './ExploreTemplates';
 import { ClaudeStories, ExploreHighlights, ModelCollection } from './ExploreStories';
+import { MANAGED } from './managed';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
 import { SkillMedia } from './SkillMedia';
@@ -306,7 +307,7 @@ function ExploreCollection({ community, root, firstPages, ...props }: ExplorePro
   const skills = skillIds ? skillIds.flatMap(id => motionSkills.filter(skill => skill.id === id)) : editingPresets;
   const medium = community ? null : filters.medium;
   const home = !community && !medium;
-  const showModelStories = !community && medium !== 'audio';
+  const showModelStories = !MANAGED && !community && medium !== 'audio';
   const gateway = useMediaCatalog(active && showModelStories);
   const scenes = studioScenes.filter(scene => (!medium || scene.modality === medium) && (!community ||
     (community.source === 'templates' && community.scenes.some(id => id === scene.id))));
@@ -357,7 +358,7 @@ function ExploreCollection({ community, root, firstPages, ...props }: ExplorePro
   const feedEmpty = !templates.error && !templates.loading && !firstPage.length;
   const templateError = <div className="om-discovery-empty"><span>{t('Templates could not be loaded.')}</span><Button variant="ghost" className="om-button h-auto" onClick={templates.retry}>{t('Retry')}</Button></div>;
   return <>
-    {!medium && <div className="om-explore-features" data-split={Boolean(featuredTemplate || initialTemplateError || initialLoading)}>
+    {!medium && !MANAGED && <div className="om-explore-features" data-split={Boolean(featuredTemplate || initialTemplateError || initialLoading)}>
       {community ? <CommunitySpotlight community={community} skill={skills[0]} onChooseStudio={onChooseStudio} /> :
         <ExploreSpotlight active={active} onOpenBlackFriday={props.onOpenBlackFriday} onNavigate={onNavigate}
           onOpenMotionEditor={props.onOpenMotionEditor} motionEditorDisabled={props.motionEditorDisabled} onModelHub={props.onModelHub} />}
@@ -365,7 +366,7 @@ function ExploreCollection({ community, root, firstPages, ...props }: ExplorePro
       {initialTemplateError && templateError}
       {initialLoading && <CoverPlaceholder className="om-featured-template-skeleton" />}
     </div>}
-    {home && <>
+    {home && !MANAGED && <>
       <ExploreHighlights onChooseStudio={onChooseStudio} onOpenBlackFriday={props.onOpenBlackFriday} />
       <ClaudeStories onClaude={example => props.onMcp('claude', example)} />
     </>}
@@ -377,7 +378,7 @@ function ExploreCollection({ community, root, firstPages, ...props }: ExplorePro
       {communityPicks.length > 0 && <div className="om-community-picks">{communityPicks.map(templateCard)}</div>}
     </section>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
-    {home && studioSection(findMediaStudio('design')!)}
+    {home && !MANAGED && studioSection(findMediaStudio('design')!)}
     {showModelStories && medium !== 'video' && <ModelCollection story={gptImageStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     <section className="om-explore-feed" aria-labelledby="om-feed-heading">
       <header className="om-discovery-heading">

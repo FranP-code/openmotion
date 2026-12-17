@@ -20,6 +20,7 @@ import { discord, feishu } from './CommunityLink';
 import { GITHUB_REPOSITORY, repositorySupportLinks } from './githubRepository';
 import { SettingsSurfaceBoundary } from './SettingsSurfaceBoundary';
 
+import { MANAGED } from './managed';
 import type { SettingsSection } from './workspacePageRouting';
 export type { SettingsSection } from './workspacePageRouting';
 const sections: { id: SettingsSection; label: string; icon: string; group: string }[] = [
@@ -35,6 +36,7 @@ const sections: { id: SettingsSection; label: string; icon: string; group: strin
   { id: 'help', label: 'Help', icon: 'question-line', group: 'Resources' },
   { id: 'about', label: 'About OpenMotion', icon: 'information-line', group: 'Resources' },
 ];
+const managedSections = ['providers', 'models', 'general', 'appearance'];
 export function settingsSectionLabel(section: SettingsSection) {
   return sections.find(item => item.id === section)?.label ?? 'Settings';
 }
@@ -42,7 +44,7 @@ export function settingsSectionLabel(section: SettingsSection) {
 export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openConnections, providerId, onProviderChange, mcp, hasProject = false }: { hasProject?: boolean; section: SettingsSection; onSection: (section: SettingsSection) => void; onBack?: () => void; openConnections: (entry: McpEntry) => void; providerId?: string | null; onProviderChange?: (id: string | null) => void; mcp?: ReactNode }) {
   const { t } = useI18n();
   const [search, setSearch] = useState('');
-  const filtered = sections.filter(item => t(item.label).toLowerCase().includes(search.toLowerCase()));
+  const filtered = sections.filter(item => (!MANAGED || managedSections.includes(item.id)) && t(item.label).toLowerCase().includes(search.toLowerCase()));
   // One view per section shown; the section is remounted for each route.
   useEffect(() => { tracking.reportSettingsPageView(section, hasProject); }, [section]);
   const onSection = (next: SettingsSection) => { if (next !== section) tracking.reportSettingsClick('settings_nav', 'section_select', { settings_section: next }); onSectionRaw(next); };
@@ -52,7 +54,7 @@ export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openC
         {onBack
           ? <Button variant="plain" type="button" className="om-nav-item" onClick={onBack}><RemixIcon name="arrow-left-line" size={16} />{t('Go back')}</Button>
           : <h1 className="om-navigation-title">{t('Settings')}</h1>}
-        <div className="om-settings-mobile-navigation"><Select label={t('Settings')} value={section} onCommit={value => onSection(value as SettingsSection)} options={sections.map(item => ({ value: item.id, label: t(item.label), icon: <RemixIcon name={item.icon} size={16} /> }))} /></div>
+        <div className="om-settings-mobile-navigation"><Select label={t('Settings')} value={section} onCommit={value => onSection(value as SettingsSection)} options={sections.filter(item => !MANAGED || managedSections.includes(item.id)).map(item => ({ value: item.id, label: t(item.label), icon: <RemixIcon name={item.icon} size={16} /> }))} /></div>
       </div>
       <label className="om-field"><RemixIcon name="search-line" size={16} /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t('Search settings…')} aria-label={t('Search settings')} /></label>
       <nav aria-label={t('Settings')} className="om-settings-sections">{filtered.map((item, index) => <div key={item.id}>{filtered[index - 1]?.group !== item.group && <p className="om-eyebrow">{t(item.group)}</p>}<Button variant="plain" className="om-nav-item" aria-current={section === item.id ? 'page' : undefined} onClick={event => { if (item.id === 'privacy' && section !== 'privacy') trackStudioClick('settings', 'privacy_settings', undefined, clickMethod(event)); onSection(item.id); }}><RemixIcon name={item.icon} size={16} /><span>{t(item.label)}</span></Button></div>)}{!filtered.length && <p className="om-muted">{t('No matching settings')}</p>}</nav>
@@ -72,8 +74,8 @@ export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openC
 }
 function DefaultModels({ openProviders }: { openProviders: () => void }) {
   const { t, locale } = useI18n(), directory = useProviderDirectory();
-  return <div className="om-settings-page"><h1 className="om-title">{t('Default Agent & models')}</h1><p className="om-muted">{t('Choose a provider and model for each capability. Account models and BYOK work together.')}</p><DefaultAgentCard />
-    {directory.error ? <SettingsError retry={directory.refresh} /> : !directory.data ? <SettingsLoading /> : <div className="om-card">{modelKinds.map(kind => {
+  return <div className="om-settings-page"><h1 className="om-title">{t('Default Agent & models')}</h1><p className="om-muted">{t('Choose a provider and model for each capability. Account models and BYOK work together.')}</p>{!MANAGED && <DefaultAgentCard />}
+    {directory.error ? <SettingsError retry={directory.refresh} /> : !directory.data ? <SettingsLoading /> : <div className="om-card">{modelKinds.filter(kind => !MANAGED || kind === 'text').map(kind => {
       const model = directory.data?.models.find(model => model.id === directory.data?.defaults[kind]);
       const provider = directory.data?.providers.find(provider => provider.id === model?.provider);
       return <div className="om-preference-row" key={kind}><div><h2 className="om-subtitle">{modelKindLabel(kind, t, locale)}</h2><p className="om-muted">{model ? `${provider?.label} · ${model.label}${!provider?.available || !model.enabled ? ' · ' + t('Unavailable') : ''}` : t(directory.data?.defaults[kind] ? 'Unavailable model' : 'No default selected')}</p></div><ModelSwitcher capability={kind} label={t('Choose model')} openSettings={openProviders} /></div>;

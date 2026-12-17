@@ -1,4 +1,5 @@
 import { McpClientAvatar } from './McpClientAvatar';
+import { MANAGED } from './managed';
 import { Button } from 'open-design-ui/button';
 import type { CreativeStudio, MediaStudio, TechniqueStudio } from '../../../shared/studio-catalog';
 import { useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -91,6 +92,7 @@ function MediaChoices({ studio, destination, onNavigate, onSelectModel, catalog 
 export function CreativeNavigation({ specialty, onChooseStudio, destination, soundTab, motionActive, designActive, cinemaActive, onNavigate, onNavigateSound, currentPage, onOpenPage, overflowActions, trackingPage }: CreativeNavigationProps & { overflowActions?: (close: () => void) => ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<Modality | 'mcp' | null>(null);
+  const studios = (MANAGED ? creativeStudios.filter(studio => studio.surface === 'editor') : creativeStudios) as typeof creativeStudios;
   const [popupHost, setPopupHost] = useState<HTMLElement>();
   const navId = useId();
   const rail = useRef<HTMLElement>(null);
@@ -146,7 +148,7 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
     action();
   };
   const menuDestinations = [
-    ...creativeStudios.filter((studio): studio is MediaStudio => studio.surface === 'media').map(studio => {
+    ...studios.filter((studio): studio is MediaStudio => studio.surface === 'media').map(studio => {
       const kind = studio.primaryModality;
       const label = t(mediaLabels[kind]);
       const studioSceneList = scenesForStudio(studio);
@@ -165,12 +167,12 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
           onNavigate(sceneDestination(scene, null, model));
         } };
     }),
-    { id: 'mcp' as const, studio: null, label: 'MCP', current: currentPage === 'mcp' ? 'page' as const : undefined,
-      menuLabel: 'Generate with Open Design MCP', onActivate: () => onOpenPage('mcp') },
+    ...(MANAGED ? [] : [{ id: 'mcp' as const, studio: null, label: 'MCP', current: currentPage === 'mcp' ? 'page' as const : undefined,
+      menuLabel: 'Generate with Open Design MCP', onActivate: () => onOpenPage('mcp') }]),
   ];
   const splitStart = 1;
   const studioStart = splitStart + menuDestinations.length;
-  const count = studioStart + creativeStudios.length;
+  const count = studioStart + studios.length;
   const hasMore = visibleCount < count || Boolean(overflowActions);
 
   useLayoutEffect(() => {
@@ -224,7 +226,7 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
       <RemixIcon name="global-line" size={17} /><span>{t('Explore')}</span>
     </Button>;
     if (index < studioStart) return splitItem(index, inPanel);
-    const studio = creativeStudios[index - studioStart];
+    const studio = studios[index - studioStart];
     const isCurrent = studio.surface === 'editor' ? motionActive
       : (studio.id === 'design' && Boolean(designActive)) || (studio.id === 'cinema' && Boolean(cinemaActive))
         || (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) || studio.id === specialty?.id;

@@ -18,6 +18,7 @@ import { ModelEditor, modelKindLabel } from './ModelEditor';
 import { modelDisplayLabel, modelMediaCapabilities, shouldShowInlineModelId } from './modelMediaCapabilities';
 import { ModelCatalog } from './ModelCatalog';
 import { apiKeyError, apiUrlError, providerNameError } from './settingsValidation';
+import { MANAGED, MANAGED_PROVIDER } from './managed';
 import { AccountStatus, UpgradeGuide, upgradePlan, useAccountSignIn } from './AccountSettings';
 export { kindLabels, modelKindLabel } from './ModelEditor';
 const categories = [{ id: 'all', label: 'All providers' }, { id: 'configured', label: 'Configured' }, { id: 'multimodal', label: 'Multimodal' }, { id: 'language', label: 'Language' }, { id: 'media', label: 'Media' }, { id: 'local', label: 'Local' }, { id: 'custom', label: 'Custom' }];
@@ -60,16 +61,17 @@ function providerSubtitle(provider: ProviderConnection, t: ReturnType<typeof use
 
 export function ModelSettings({ onClose, openAccount, initialCategory = 'all', providerId, onProviderChange }: { onClose?: () => void; openAccount?: () => void; initialCategory?: string; providerId?: string | null; onProviderChange?: (id: string | null) => void }) {
   const { t, locale } = useI18n(), directory = useProviderDirectory(), toast = useToast();
-  const [localSelected, setSelected] = useState(initialCategory === 'local' ? 'codex' : 'account'), [query, setQuery] = useState(''), [category, setCategory] = useState(initialCategory);
+  const [localSelected, setSelected] = useState(MANAGED ? MANAGED_PROVIDER : initialCategory === 'local' ? 'codex' : 'account'), [query, setQuery] = useState(''), [category, setCategory] = useState(initialCategory);
   const [status, setStatus] = useState('all'), [protocol, setProtocol] = useState('all');
   const [adding, setAdding] = useState(false), [localDetailOpen, setDetailOpen] = useState(false);
   const [handoffProvider, setHandoffProvider] = useState<string>();
   const handledHandoff = useRef(false);
   const entry = tracking.settingsEntryFrom();
-  const requestedProvider = providerId ?? handoffProvider ?? (providerId === undefined ? localSelected : 'account');
+  const requestedProvider = providerId ?? handoffProvider ?? (providerId === undefined ? localSelected : MANAGED ? MANAGED_PROVIDER : 'account');
   const detailOpen = Boolean(providerId ?? handoffProvider) || (providerId === undefined && localDetailOpen);
   const data = directory.data;
   const visibleProviders = data?.providers.filter(provider => {
+    if (MANAGED) return provider.id === MANAGED_PROVIDER;
     const models = data.models.filter(model => model.provider === provider.id);
     const textOnly = provider.kinds.length > 0 && provider.kinds.every(kind => kind === 'text') && models.every(model => model.kind === 'text');
     // New custom connections need to remain configurable before their first model sync.
@@ -85,7 +87,7 @@ export function ModelSettings({ onClose, openAccount, initialCategory = 'all', p
       setHandoffProvider(rejectedProvider);
     }
   }, [entry, providerId, rejectedProvider]);
-  const selected = visibleProviders.some(provider => provider.id === requestedProvider) ? requestedProvider : 'account';
+  const selected = visibleProviders.some(provider => provider.id === requestedProvider) ? requestedProvider : MANAGED ? MANAGED_PROVIDER : 'account';
   const providers = visibleProviders.filter(provider => {
     const matches = category === 'all' || category === 'configured' && provider.configured || category === 'multimodal' && provider.kinds.length > 1
       || category === 'language' && provider.kinds.includes('text') || category === 'media' && provider.kinds.some(kind => ['image', 'video', 'audio', 'transcription'].includes(kind))
@@ -133,7 +135,7 @@ export function ModelSettings({ onClose, openAccount, initialCategory = 'all', p
         </> : providers.map(renderProviderItem)}
         {directory.data && !providers.length && <p className="om-empty om-muted">{t('No matching providers')}</p>}
       </nav>
-      <Button variant="plain" className="om-button om-add-provider" onClick={() => { tracking.reportSettingsClick('provider_list', 'add_provider'); setAdding(true); }}><RemixIcon name="add-line" size={16} />{t('Add provider')}</Button>
+      {!MANAGED && <Button variant="plain" className="om-button om-add-provider" onClick={() => { tracking.reportSettingsClick('provider_list', 'add_provider'); setAdding(true); }}><RemixIcon name="add-line" size={16} />{t('Add provider')}</Button>}
     </aside>
     <div className="om-provider-detail">
       <Button variant="plain" className="om-button om-provider-back" onClick={closeDetail}><RemixIcon name="arrow-left-line" size={16} />{t('Providers')}</Button>
@@ -281,6 +283,7 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
       {!provider.setupRequired && <Toggle label={t('Enable provider')} checked={provider.enabled} disabled={busy || !provider.configured && provider.protocol !== 'agent'} onChange={enabled => void change(() => gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { enabled }), 'Provider updated')} />}
     </header>}
     {provider.protocol === 'account' ? null
+      : provider.id === MANAGED_PROVIDER ? <div className="om-provider-notice" role="status"><RemixIcon name="checkbox-circle-line" size={16} /><span>Conectado a la IA de casa (Bifrost). No hace falta configurar nada.</span></div>
       : provider.protocol === 'agent' ? <div className="om-provider-notice om-agent-status-bar" role="status">
         <RemixIcon name={provider.available ? 'checkbox-circle-line' : 'information-line'} size={16} />
         <span className="om-agent-status-copy">{t(provider.reason)}</span>

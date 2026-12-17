@@ -8,6 +8,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# Family deployment: hide studios/providers that need accounts or media APIs (see studio/src/motion/managed.ts).
+ENV VITE_OM_MANAGED=1
 RUN npm run build:studio
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime

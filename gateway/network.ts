@@ -60,6 +60,16 @@ export async function readCappedText(response: Response, maximum: number): Promi
   // TextDecoder strips a leading BOM, which Buffer#toString kept and which made valid JSON fail.
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
+/** Operator opt-in (env ALLOW_PRIVATE_PROVIDER_HOSTS=host1,host2): these exact host names may be used as a
+ * plain-HTTP/HTTPS provider base URL even though they resolve to a private address (e.g. the homelab AI gateway). */
+export function allowedPrivateProviderHost(raw: string | URL): boolean {
+  const hosts = (process.env.ALLOW_PRIVATE_PROVIDER_HOSTS ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean);
+  if (!hosts.length) return false;
+  try {
+    const url = raw instanceof URL ? raw : new URL(String(raw));
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && hosts.includes(url.hostname.toLowerCase());
+  } catch { return false; }
+}
 export function isPublicAddress(address: string) {
   if (isIP(address) === 4) {
     const [a, b, c] = address.split('.').map(Number);
@@ -92,6 +102,7 @@ export function providerOrigin(raw: unknown): string {
 }
 /** Custom Cloud origins use pinned public DNS and never forward credentials on redirects. */
 export async function publicProviderFetch(raw: Parameters<Fetcher>[0], init: RequestInit = {}, idleTimeoutMs = 60_000, maxBytes = MAX_MEDIA_BYTES): Promise<Response> {
+  if (allowedPrivateProviderHost(String(raw))) return fetch(raw, { ...init, redirect: 'error' });
   const url = new URL(String(raw)); providerOrigin(url.origin);
   const addresses = await lookup(url.hostname, { all: true });
   if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error('Provider points to a non-public address');
