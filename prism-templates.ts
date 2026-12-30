@@ -1,5 +1,5 @@
 import { blackFridayReference } from './shared/black-friday-collection.ts';
-import { loadLibrarySkills, assertSkillIds, skillUsage, skillNextStep } from './shared/library-skill-catalog.ts';
+import { loadAllSkills, loadLibrarySkills, assertSkillIds, skillUsage, skillNextStep } from './shared/library-skill-catalog.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -197,15 +197,16 @@ export class TemplateCatalog {
   }
 
   private async skills(snapshot: Snapshot) {
-    // CMS publishes templates only; Skills come from the library/skills shipped with this application.
-    const skills = this.source === 'hosted' ? snapshot.hosted?.skills ?? [] : await loadLibrarySkills();
+    // CMS publishes templates only; Skills come from the library/skills shipped with this application
+    // plus the ones synced from outside it.
+    const skills = this.source === 'hosted' ? snapshot.hosted?.skills ?? [] : await loadAllSkills(this.templates(snapshot).map(item => item.id));
     assertSkillIds(skills, this.templates(snapshot).map(item => item.id));
     return skills;
   }
 
   // CMS Skill reads never wait on (or fail with) a template publication download.
   private async skillSource() {
-    if (this.source === 'cms') return { skills: await loadLibrarySkills(), snapshot: undefined };
+    if (this.source === 'cms') return { skills: await loadAllSkills(), snapshot: undefined };
     const snapshot = await this.refresh();
     return { skills: await this.skills(snapshot), snapshot };
   }
