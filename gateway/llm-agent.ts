@@ -103,6 +103,10 @@ export const agentTools: ToolSpec[] = [
     parameters: { type: 'object', properties: { projectId: str('Project id') }, required: ['projectId'] } },
   { name: 'export_status', description: 'Read the state of an export job (pending, running, completed, failed) and, when done, its download link.',
     parameters: { type: 'object', properties: { projectId: str('Project id'), jobId: str('Export job id') }, required: ['projectId', 'jobId'] } },
+  { name: 'list_skills', description: 'List the video Skills you can use: id, name and what each one is for. Use it when the request needs a technique, a recipe or a rule you do not know yet. Optional query filters by words in the name or description.',
+    parameters: { type: 'object', properties: { query: str('Optional words to filter by') } } },
+  { name: 'read_skill', description: 'Read one Skill by id: its full instructions plus the list of files it references. Follow the instructions and use only the files it lists.',
+    parameters: { type: 'object', properties: { skillId: str('Skill id from list_skills') }, required: ['skillId'] } },
 ];
 
 const projectIdPattern = /^(project|[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
@@ -211,6 +215,18 @@ export async function runTool(backend: AgentBackend, name: string, args: any, ef
       if (job.state === 'completed') { effects.exportJobId = job.id; effects.downloadUrl = `/api/exports/${job.id}/file`; }
       return { jobId: job.id, state: job.state, stage: job.stage, error: job.error, download: job.state === 'completed' ? `/api/exports/${job.id}/file` : undefined };
     }
+    case 'list_skills': {
+      const index = await backend.call('openmotion_list_skills', {});
+      const rows = (await readFile(index.indexPath, 'utf8')).split('\n').filter(Boolean).map((line: string) => JSON.parse(line));
+      const words = String(args.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = rows.filter((row: any) => !words.length || words.every(word => JSON.stringify([row.skillId, row.title, row.description, row.tags]).toLowerCase().includes(word)));
+      return { total: hits.length, skills: hits.map((row: any) => ({ id: row.skillId, name: row.title, description: String(row.description ?? '').slice(0, 200) })) };
+    }
+    case 'read_skill': {
+      const skill = await backend.call('openmotion_get_skill', { skillId: String(args.skillId) });
+      return { id: skill.skillId ?? args.skillId, name: skill.title, instructions: skill.instructions,
+        files: (skill.files ?? []).slice(0, 40), localSource: skill.localSource };
+    }
   }
   throw new Error('Unknown tool: ' + name);
 }
@@ -261,6 +277,7 @@ How to work (be efficient, you have a limited number of steps):
 - If edit_files reports problems, nothing was saved: fix only those edits and send the batch again.
 - Do not re-read files just to double-check; finish with a short reply.
 - Only export when they ask for the video/MP4 or say they are done. Then call export_video and poll export_status until completed or failed; tell them the video is ready to download with the button below.
+- If the request needs a technique, a recipe or a rule you are not sure about (art direction, timing, editing, effects, scripts), call list_skills ONCE, pick the best match and read it with read_skill before you plan. Follow the instructions you read and use only the files it lists.
 - If something fails, try another way; if you cannot, explain simply what happened.`;
 
 export interface TurnEvent { kind: 'status' | 'tool' | 'reply' | 'error'; text: string; at: number }
@@ -269,6 +286,7 @@ export interface TurnResult { reply: string; effects: ToolEffects; steps: number
 const toolLabels: Record<string, string> = {
   list_templates: 'Buscando plantillas', create_project_from_template: 'Creando el proyecto', list_files: 'Mirando el proyecto', read_file: 'Leyendo el diseño', read_files: 'Leyendo el diseño', edit_files: 'Aplicando cambios',
   replace_in_file: 'Aplicando cambios', write_file: 'Aplicando cambios', export_video: 'Empezando a crear el video', export_status: 'Revisando el video',
+  list_skills: 'Buscando técnicas', read_skill: 'Leyendo la técnica',
 };
 
 export async function runAgentTurn(options: {

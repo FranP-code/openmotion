@@ -213,3 +213,31 @@ test('list_templates offers only copyable templates and create runs once per tur
     assert.equal(second.alreadyCreated, true);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('list_skills filters by words and read_skill returns the instructions', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'agent-skills-'));
+  try {
+    const indexPath = path.join(dir, 'skills.jsonl');
+    await writeFile(indexPath, [
+      { skillId: 'engineering__ffmpeg', title: 'ffmpeg', description: 'Video and audio processing with FFmpeg', tags: ['external'] },
+      { skillId: 'openmotion-ad-script', title: 'Ad Script', description: 'Write a short product video script', tags: ['Product ads'] },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const backend: AgentBackend = {
+      projectDirectory: () => dir,
+      call: async (name, args) => {
+        if (name === 'openmotion_list_skills') return { indexPath };
+        if (name === 'openmotion_get_skill') return { skillId: args.skillId, title: 'ffmpeg', instructions: '# Cut and trim', files: ['SKILL.md', 'references/presets.md'], localSource: '/skills/ffmpeg' };
+        return {};
+      },
+    };
+    const all: any = await runTool(backend, 'list_skills', {}, {});
+    assert.equal(all.total, 2);
+    assert.deepEqual(all.skills.map((row: any) => row.id), ['engineering__ffmpeg', 'openmotion-ad-script']);
+    const filtered: any = await runTool(backend, 'list_skills', { query: 'script' }, {});
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.skills[0].id, 'openmotion-ad-script');
+    const read: any = await runTool(backend, 'read_skill', { skillId: 'engineering__ffmpeg' }, {});
+    assert.equal(read.instructions, '# Cut and trim');
+    assert.deepEqual(read.files, ['SKILL.md', 'references/presets.md']);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

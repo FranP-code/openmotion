@@ -22,6 +22,23 @@ function frontmatter(content: string, key: string): string {
   }
   return value.replace(/^[>|][-+]?\s*/, '').replace(/\s*\n\s*/g, ' ').replace(/^(['"])(.*)\1$/, '$2');
 }
+/**
+ * Roots of skills that arrive from outside the application: a synced skill library
+ * (the operator's own skill repository) mounted next to the data directory.
+ * `MOTION_EXTERNAL_SKILLS_DIR` wins; otherwise `<data>/skills` is used when the data
+ * directory is known. Every root holds one folder per skill, each with a SKILL.md.
+ */
+export function externalSkillRoots(env: NodeJS.ProcessEnv = process.env): string[] {
+  const roots: string[] = [];
+  for (const value of (env.MOTION_EXTERNAL_SKILLS_DIR ?? '').split(path.delimiter)) {
+    const root = value.trim();
+    if (root) roots.push(path.resolve(root));
+  }
+  const data = env.MOTION_DATA_DIR?.trim();
+  if (data) roots.push(path.join(path.resolve(data), 'skills'));
+  return [...new Set(roots)];
+}
+
 export async function loadLibrarySkills(appRoot = root, local = true): Promise<LibrarySkill[]> {
   const directory = path.join(appRoot, 'library/skills');
   let entries;
@@ -51,6 +68,50 @@ export async function loadLibrarySkills(appRoot = root, local = true): Promise<L
       instructions, files: files.sort(), ...(local ? { localSource: base } : {}) });
   }
   return result;
+}
+
+/**
+ * Skills synced from outside the application: one folder per skill under each
+ * external root. They are indexed and read like packaged ones, so an agent that
+ * finds one can follow its SKILL.md and the files it references.
+ */
+export async function loadExternalSkills(env: NodeJS.ProcessEnv = process.env): Promise<LibrarySkill[]> {
+  const result: LibrarySkill[] = [];
+  for (const root of externalSkillRoots(env)) {
+    let entries;
+    try { entries = await readdir(root, { withFileTypes: true }); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const base = path.join(root, entry.name);
+      let instructions: string;
+      try { instructions = await readFile(path.join(base, 'SKILL.md'), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+      const files: string[] = [];
+      const walk = async (relative: string) => {
+        for (const child of await readdir(path.join(base, relative), { withFileTypes: true })) {
+          const name = relative ? relative + '/' + child.name : child.name;
+          if (child.isDirectory()) await walk(name);
+          else if (child.isFile()) files.push(name);
+        }
+      };
+      await walk('');
+      result.push({ id: entry.name, kind: 'skill', title: frontmatter(instructions, 'name') || entry.name,
+        description: frontmatter(instructions, 'description'), tags: ['external'],
+        instructions, files: files.sort(), localSource: base });
+    }
+  }
+  return result;
+}
+
+/**
+ * Every Skill an agent may read: the packaged ones plus the synced external ones.
+ * An external Skill whose id collides with a packaged Skill or a template is left
+ * out: the packaged one keeps the id, and a broken sync never shadows it.
+ */
+export async function loadAllSkills(templateIds: string[] = [], appRoot = root): Promise<LibrarySkill[]> {
+  const packaged = await loadLibrarySkills(appRoot);
+  const taken = new Set([...packaged.map(skill => skill.id), ...templateIds]);
+  const external = (await loadExternalSkills()).filter(skill => !taken.has(skill.id));
+  return [...packaged, ...external];
 }
 export function assertSkillIds(skills: LibrarySkill[], templateIds: string[]) {
   const ids = new Set(templateIds);
